@@ -1,2 +1,2 @@
-# Toktik
-Toktik (AC215 Project)
+# Scriptcue
+AC215 Project (Kaiyuan, Nate, Krystal, Frank)
