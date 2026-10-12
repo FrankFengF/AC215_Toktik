@@ -1,0 +1,51 @@
+# ---- Secrets: never commit. Keys live in ../secrets/ (outside the repo) ----
+.env
+secrets/
+*.json.key
+*service-account*.json
+application_default_credentials.json
+
+# ---- Data: only data/sample/ is tracked (via DVC, see M2.12) ----
+data/*
+!data/sample/
+data/sample/*
+!data/sample/.gitkeep
+!data/sample/*.dvc
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+coverage.xml
+htmlcov/
+*.egg-info/
+build/
+dist/
+
+# ---- Notebooks ----
+.ipynb_checkpoints/
+
+# ---- Frontend ----
+node_modules/
+src/frontend/dist/
+
+# ---- Model artifacts / experiment tracking (stored in GCS / W&B) ----
+models/
+wandb/
+outputs/
+*.safetensors
+*.bin
+*.joblib
+
+# ---- OS / editor ----
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# ---- Plan PDF (Chinese) is shared in the team chat, not tracked ----
+docs/plan/ScriptCue_AC215_Project_Plan.pdf

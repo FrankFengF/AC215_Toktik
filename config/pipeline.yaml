@@ -1,0 +1,84 @@
+# =============================================================================
+# ScriptCue pipeline configuration
+# All thresholds / hyperparameters live here (never hard-coded in scripts).
+# Values come from the project plan (sections 3.4 and M2.4-M2.10); M2.4 EDA may
+# revise the filter thresholds -- record every change in docs/decisions.md.
+# =============================================================================
+
+data_version: v1
+
+# ---- M2.5 data_ingestion ----------------------------------------------------
+dataset:
+  hf_repo_id: Shofo/shofo-tiktok-general-small
+  repo_type: dataset
+  allow_patterns: ["*.parquet"]   # metadata only -- never download videos
+  drop_columns: []                # filled in after EDA (video / binary columns)
+  sample_seed: 42                 # used when SAMPLE_N is set
+
+# ---- M2.6 preprocess: filters (plan 3.4 step 1) ------------------------------
+filters:
+  min_views: 1000
+  languages: ["en"]
+  min_transcript_words: 15
+  min_duration_s: 5
+  max_duration_s: 180
+  exclude_ai_generated: true
+
+# ---- M2.6 preprocess: engagement signals (plan 3.4 steps 2-5) ---------------
+engagement:
+  metrics:                        # rate name -> count column in engagement_metrics
+    shares: share_count
+    comments: comment_count
+    saves: collect_count
+  # Smoothed rate = (count + alpha) / (views + beta), alpha = global_mean_rate * beta
+  prior_beta: 1000
+  # Bucketed percentiles: log10(views) bins x duration bins
+  log10_view_bin_width: 1.0
+  duration_bins_s: [15, 30, 60]   # -> <=15, 15-30, 30-60, >60
+  # Creator residual: only for creators with at least this many videos
+  min_creator_videos: 3
+  # Labels per metric: top 30% of bucket = high, bottom 30% = low, rest = mid
+  high_quantile: 0.70
+  low_quantile: 0.30
+
+marketing:
+  # Matched (case-insensitive) against caption + hashtags; extend after EDA.
+  keywords: ["#ad", "#sponsored", "link in bio", "tiktokshop", "use code"]
+
+split:
+  group_by: creator               # no creator appears in more than one split
+  train: 0.8
+  val: 0.1
+  test: 0.1
+  seed: 42
+
+# ---- M2.7 brief_builder ------------------------------------------------------
+brief_builder:
+  n_train: 2000                   # MS2: 2,000-5,000
+  n_val: 300
+  n_test: 300
+  prefer_marketing: true
+  max_retries: 2
+  max_concurrency: 8
+  temperature: 0.2
+
+# ---- M2.8 preference_builder -------------------------------------------------
+preference_builder:
+  embedding_model: sentence-transformers/all-MiniLM-L6-v2
+  n_clusters: 100                 # 50-150, scale with sample size
+  min_brief_similarity: 0.6
+  max_pairs_per_video: 3
+  seed: 42
+
+# ---- M2.9 scorer -------------------------------------------------------------
+scorer:
+  tfidf_ngram_range: [1, 2]
+  tfidf_max_features: 50000
+  logreg_C: 1.0
+
+# ---- M2.10 baseline generation ----------------------------------------------
+baseline:
+  base_model: Qwen/Qwen2.5-1.5B-Instruct
+  n_eval_briefs: 100
+  max_new_tokens: 1024
+  temperature: 0.7

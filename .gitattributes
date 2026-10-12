@@ -1,0 +1,6 @@
+# Always check out text files with LF so scripts written on Windows run on the Linux VM / containers.
+* text=auto eol=lf
+*.pdf binary
+*.png binary
+*.jpg binary
+*.parquet binary

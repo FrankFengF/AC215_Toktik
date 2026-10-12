@@ -1,0 +1,78 @@
+# Status checklist
+
+Tick a step when its "done criteria" in the plan is met, and add one line: what was done / where the output is.
+Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
+
+| Role | Owner |
+|---|---|
+| A Infrastructure | Frank (tentative) |
+| B Data | TBD |
+| C Synthetic data | TBD |
+| D Modeling & app | TBD |
+
+## Milestone 2 — MLOps infrastructure (due 10/20 22:00 ET)
+
+- [ ] **M2.1** GCP & team setup
+  - [x] Project `scriptcue-ac215`, budget alerts, APIs, bucket, Artifact Registry, service account — 2026-10-12, see docs/setup.md
+  - [x] GitHub repo `FrankFengF/Scriptcue`
+  - [x] Teammates invited to GitHub (collaborators) — 2026-10-12
+  - [ ] Teammates added to GCP (IAM)
+  - [ ] Branch protection on `main`
+  - [ ] GPU quota request (needs billing upgrade, ~10/20)
+  - [ ] W&B team project `scriptcue`
+- [ ] **M2.2** VMs & dev environment
+  - [x] CPU VM `scriptcue-dev` (e2-standard-4) with Docker, uv, Claude Code — 2026-10-12
+  - [x] docs/setup.md
+  - [ ] Screenshot `docs/ms2/screenshots/vm_running.png` + `docker ps` on VM
+  - [ ] A teammate follows docs/setup.md end-to-end in < 30 min
+  - [ ] GPU VM (after quota)
+- [x] **M2.3** Repo skeleton & shared modules — 2026-10-12: directory layout, .gitignore, .env.example, config/pipeline.yaml, src/shared/{schemas,io_utils,manifest}.py, tests/unit/test_shared.py, CLAUDE.md
+- [ ] **M2.4** EDA (notebooks/01_eda.ipynb, figures in docs/ms2/eda/)
+- [ ] **M2.5** Container data_ingestion
+- [ ] **M2.6** Container preprocess
+- [ ] **M2.7** Container brief_builder
+- [ ] **M2.8** Container preference_builder
+- [ ] **M2.9** Baseline 1: engagement scorer
+- [ ] **M2.10** Baseline 2: open LLM zero-shot (optional SFT)
+- [ ] **M2.11** One-command pipeline (docker compose + Makefile)
+- [ ] **M2.12** Data version tracking (manifests + DVC)
+- [ ] **M2.13** App skeleton: api_service + frontend
+- [ ] **M2.14** Docs, evidence, `milestone2` branch, commit hash on Canvas
+- [ ] **M2.15** 15-min slides & Q&A rehearsal (10/19)
+
+## Milestone 3 — Integration & deployment (due 11/12)
+
+- [ ] M3.1 W&B integration
+- [ ] M3.2 trainer: SFT → DPO
+- [ ] M3.3 Vertex AI serverless training
+- [ ] M3.4 evaluator
+- [ ] M3.5 (optional) GRPO
+- [ ] M3.6 Vertex AI Pipelines
+- [ ] M3.7 model_server on Cloud Run GPU
+- [ ] M3.8 api_service upgrade & deploy
+- [ ] M3.9 Monitoring
+- [ ] M3.10 API tests
+- [ ] M3.11 Docs, screenshots, `milestone3` branch, slides
+
+## Milestone 4 — Design & development (due 12/1)
+
+- [ ] M4.1 Design doc
+- [ ] M4.2 Frontend
+- [ ] M4.3 Backend refactor
+- [ ] M4.4 One-command local start
+- [ ] M4.5 CI (GitHub Actions)
+- [ ] M4.6 Tests (coverage ≥ 50%)
+- [ ] M4.7 Testing doc, `milestone4` branch, slides
+
+## Milestone 5 — Deployment & final delivery (due 12/11, Showcase 12/10)
+
+- [ ] M5.1 Pulumi IaC
+- [ ] M5.2 Kubernetes deployment
+- [ ] M5.3 Scaling demo
+- [ ] M5.4 CI/CD (coverage ≥ 70%)
+- [ ] M5.5 Auto-retrain & gate
+- [ ] M5.6 Final README
+- [ ] M5.7 6-min video
+- [ ] M5.8 Medium blog
+- [ ] M5.9 Showcase prep
+- [ ] M5.10 Submission
