@@ -1,4 +1,4 @@
-[preprocess] read 57,960 raw rows from /app/data/raw/v1
+[preprocess] read 57,960 rows from /app/data/raw/v1
 [preprocess]   parsed                  57,960
 [preprocess]   after_dedupe            57,960
 [preprocess]   after_counts_present    57,960
@@ -7,7 +7,7 @@
 [preprocess]   after_language          36,466
 [preprocess]   after_duration          35,209
 [preprocess]   after_not_ai            35,142
-[preprocess]   after_min_text          34,464
-[preprocess] splits: {'train': 27747, 'val': 3390, 'test': 3327}; has_transcript: 25.9%
-[preprocess] wrote 34,464 rows to /app/data/processed/v1/videos.parquet
+[preprocess]   after_min_text          34,525
+[preprocess] splits: {'train': 27761, 'test': 3422, 'val': 3342}, has_transcript: 29.9%
+[preprocess] saved 34,525 rows to /app/data/processed/v1/videos.parquet
 [preprocess] manifest: /app/data/processed/v1/manifest.json

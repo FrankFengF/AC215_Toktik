@@ -1,4 +1,4 @@
-[ingest] downloading Shofo/shofo-tiktok-general-small @ 93625fe8042be012276b2d88fd27860c4ee68200 (patterns=['*.parquet'])
-[ingest] read 57,960 rows x 17 columns from ['metadata.parquet']
-[ingest] wrote 57,960 rows to /app/data/raw/v1/metadata.parquet
+[ingest] downloading Shofo/shofo-tiktok-general-small @ 93625fe8042be012276b2d88fd27860c4ee68200
+[ingest] read 57,960 rows, 17 columns
+[ingest] saved 57,960 rows to /app/data/raw/v1/metadata.parquet
 [ingest] manifest: /app/data/raw/v1/manifest.json
