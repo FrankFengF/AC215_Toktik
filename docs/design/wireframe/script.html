@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<!--
+  script.html -- Screen 2 "Generated script" (MS1 proposal, Interface 2).
+
+  Purpose : Wireframe of the result page. It is rendered from SAMPLE_RESPONSE below,
+            whose `brief` and `variants[].script` follow shared.schemas.Brief / Script
+            exactly, so this file doubles as the render spec for src/frontend.
+  Inputs  : SAMPLE_RESPONSE (placeholder text; scores are illustrative, not results).
+  Outputs : None.
+  Run     : Open in a browser (fonts load from Google Fonts).
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ScriptCue · Generated script</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Hanken+Grotesk:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="wireframe.css">
+</head>
+<body>
+<div class="page">
+
+  <!-- ---- 1. Header ---- -->
+  <header class="site-header">
+    <div class="brand">
+      <span class="brand-mark"><svg width="12" height="12" viewBox="0 0 14 14"><path d="M3 2l9 5-9 5V2z" fill="#14110f"/></svg></span>
+      scriptcue
+    </div>
+    <nav class="site-nav">
+      <a href="brief.html" class="active">New script</a>
+      <a href="#">History</a>
+      <a href="#">Templates</a>
+      <button class="avatar" aria-label="Account">U1</button>
+    </nav>
+  </header>
+
+  <!-- ---- 2. Title, brief summary tags, variant picker ---- -->
+  <div class="script-head">
+    <div class="script-head-left">
+      <a class="eyebrow" href="brief.html">← 02 / SCRIPT · EDIT BRIEF</a>
+      <h1>Generated script</h1>
+      <div class="tags" id="brief-tags"></div>
+    </div>
+    <div class="variants" id="variants"></div>
+  </div>
+
+  <main class="script-main">
+    <!-- ---- 3. Actions (not wired in the wireframe) ---- -->
+    <div class="toolbar">
+      <div>
+        <button class="btn">Shorten</button>
+        <button class="btn">Stronger hook</button>
+        <button class="btn">Change tone ▾</button>
+        <button class="btn">↻ Regenerate</button>
+      </div>
+      <div>
+        <button class="btn btn-lg">Export</button>
+        <button class="btn-primary small">Copy script</button>
+      </div>
+    </div>
+
+    <!-- ---- 4. Script.hook ---- -->
+    <div class="card hook-card">
+      <div class="hook-meta"><span class="badge">HOOK</span><span class="muted" id="hook-time"></span></div>
+      <div class="hook-text" id="hook-text"></div>
+    </div>
+
+    <!-- ---- 5. Timeline: one segment per Script.scenes[i], width = its duration ---- -->
+    <div class="timeline">
+      <div class="timeline-bar" id="timeline-bar"></div>
+      <div class="timeline-axis" id="timeline-axis"></div>
+    </div>
+
+    <!-- ---- 6. Scene table: Scene.shot / voiceover / on_screen_text ---- -->
+    <div class="card scene-table" id="scene-table">
+      <div class="scene-row head"><span>SCENE</span><span>SHOT</span><span>VOICEOVER</span><span>ON-SCREEN</span></div>
+    </div>
+
+    <!-- ---- 7. Script.cta, engagement score, Script.estimated_duration_s ---- -->
+    <div class="footer-row">
+      <div class="card cta-card"><span class="cta-label">CTA</span><span class="cta-text" id="cta-text"></span></div>
+      <div class="card stat-card score">
+        <div class="stat-label"><span id="score-label"></span><span id="score-base"></span></div>
+        <span class="stat-value" id="score-value"></span>
+        <div class="meter"><div class="meter-fill" id="meter-fill"></div><div class="meter-base" id="meter-base"></div></div>
+      </div>
+      <div class="card stat-card runtime">
+        <span class="stat-label">RUNTIME</span>
+        <span class="stat-value" id="runtime"></span>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script>
+  // ---- 8. Sample data ----
+  // `brief` = shared.schemas.Brief, `variants[].script` = shared.schemas.Script.
+  // `variants`, `score` and `baseline_score` are NOT in schemas.py yet: they are the
+  // proposed API response wrapper (scores would come from the M2.9 engagement scorer).
+  const placeholderScenes = [
+    { id: 1, start_s: 0, end_s: 3, label: "Hook" },
+    { id: 2, start_s: 3, end_s: 12, label: "Reveal" },
+    { id: 3, start_s: 12, end_s: 24, label: "Payoff" },
+    { id: 4, start_s: 24, end_s: 30, label: "CTA" },
+  ].map((s) => ({
+    ...s,  // `label` is not a Scene field either -- see README "Gaps"
+    shot: "Shot text shot text",
+    voiceover: "Voiceover text voiceover text",
+    on_screen_text: "Caption text",
+  }));
+
+  const makeScript = () => ({
+    hook: { start_s: 0, end_s: 3, text: "Hook text hook text hook text hook text" },
+    scenes: placeholderScenes,
+    cta: { start_s: 24, end_s: 30, text: "CTA text CTA text CTA text" },
+    estimated_duration_s: 30,
+    hashtags: [],
+  });
+
+  const SAMPLE_RESPONSE = {
+    brief: { product: "Product", target_audience: "Audience", product_details: "",
+             tone: "playful", tone_custom: null, length_s: 30, optimize_for: "shares" },
+    baseline_score: 0.48,
+    variants: [
+      { id: "A", score: 0.72, script: makeScript() },
+      { id: "B", score: 0.65, script: makeScript() },
+      { id: "C", score: 0.58, script: makeScript() },
+    ],
+  };
+
+  // ---- 9. Helpers ----
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined) node.textContent = text;  // textContent: never inject model output as HTML
+    return node;
+  };
+  // 3 -> "0:03", 75 -> "1:15"
+  const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
+  const span = (t) => `${fmt(t.start_s)}–${fmt(t.end_s)}`;
+  const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+  // optimize_for is plural ("shares"); the score card uses the singular ("SHARE SCORE")
+  const singular = { shares: "share", comments: "comment", saves: "save" };
+
+  // ---- 10. Render: brief tags + variant buttons (once) ----
+  function renderHeader(res) {
+    const b = res.brief;
+    const tags = $("brief-tags");
+    tags.replaceChildren(
+      el("span", "tag", b.product),
+      el("span", "tag", b.target_audience),
+      el("span", "tag", b.tone === "custom" ? b.tone_custom : cap(b.tone)),
+      el("span", "tag mono", `${b.length_s}s`),
+      el("span", "tag accent", `Optimizing for ${b.optimize_for}`),
+    );
+    const box = $("variants");
+    res.variants.forEach((v, i) => {
+      const btn = el("button", "variant");
+      btn.setAttribute("aria-pressed", String(i === 0));
+      btn.append(el("span", "variant-name", `Variant ${v.id}`), el("span", "variant-score", `score ${v.score.toFixed(2)}`));
+      btn.addEventListener("click", () => {
+        box.querySelectorAll(".variant").forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+        renderVariant(res, v);
+      });
+      box.append(btn);
+    });
+  }
+
+  // ---- 11. Render: one variant's script ----
+  function renderVariant(res, v) {
+    const sc = v.script;
+    $("hook-time").textContent = span(sc.hook);
+    $("hook-text").textContent = sc.hook.text;
+
+    // Timeline segments grow in proportion to scene duration.
+    $("timeline-bar").replaceChildren(...sc.scenes.map((s) => {
+      const seg = el("div", "timeline-seg", `${s.id} · ${s.label ?? "Scene " + s.id}`);
+      seg.style.flexGrow = s.end_s - s.start_s;
+      return seg;
+    }));
+    const total = sc.estimated_duration_s;
+    $("timeline-axis").replaceChildren(...[0, 1 / 3, 2 / 3].map((f) => el("span", "", fmt(total * f))), el("span", "", `~${fmt(total)}`));
+
+    // Scene table: keep the header row, replace the body rows.
+    const table = $("scene-table");
+    table.querySelectorAll(".scene-row:not(.head)").forEach((r) => r.remove());
+    sc.scenes.forEach((s) => {
+      const row = el("div", "scene-row");
+      const id = el("div", "scene-id");
+      id.append(el("span", "n", String(s.id).padStart(2, "0")), el("span", "t", span(s)));
+      const ost = el("span");
+      if (s.on_screen_text) ost.append(el("span", "ost", s.on_screen_text));
+      row.append(id, el("span", "", s.shot), el("span", "vo", s.voiceover), ost);
+      table.append(row);
+    });
+
+    $("cta-text").textContent = sc.cta.text;
+    $("score-label").textContent = `${singular[res.brief.optimize_for].toUpperCase()} SCORE`;
+    $("score-base").textContent = `base ${res.baseline_score.toFixed(2)}`;
+    $("score-value").textContent = v.score.toFixed(2);
+    $("meter-fill").style.width = `${v.score * 100}%`;
+    $("meter-base").style.left = `${res.baseline_score * 100}%`;
+    $("runtime").textContent = `${Math.round(total)}s`;
+  }
+
+  renderHeader(SAMPLE_RESPONSE);
+  renderVariant(SAMPLE_RESPONSE, SAMPLE_RESPONSE.variants[0]);
+</script>
+</body>
+</html>

@@ -1,0 +1,188 @@
+/*
+ * wireframe.css -- shared styles for the ScriptCue UI wireframes.
+ *
+ * Purpose : Design tokens (colors, fonts) and the components used by brief.html
+ *           and script.html. src/frontend should reuse these tokens so the real
+ *           app matches the wireframe.
+ * Inputs  : None.
+ * Outputs : None (stylesheet).
+ * Run     : Open brief.html or script.html in a browser.
+ */
+
+/* ---- 1. Design tokens ---- */
+:root {
+  --bg: #14110f;            /* page background, input background */
+  --surface: #1a1715;       /* cards */
+  --surface-active: #221e1b;/* selected card / variant */
+  --chip: #24201d;          /* inactive icon tile, timeline bar */
+  --border: #2a2622;        /* card borders, dividers */
+  --border-input: #2e2a26;  /* inputs, buttons */
+  --row-divider: #231f1c;   /* table rows */
+  --text: #e9e5db;
+  --text-label: #c9c4b9;
+  --text-muted: #a39e94;
+  --text-faint: #7d786f;    /* placeholders, axis ticks */
+  --accent: #e8466f;        /* alternatives from the design tool: #f2a93b, #5ec8b0 */
+
+  --font-sans: "Hanken Grotesk", system-ui, sans-serif;
+  --font-mono: "DM Mono", ui-monospace, monospace;
+  --radius-sm: 6px;
+  --radius: 8px;
+  --radius-lg: 12px;
+}
+
+/* ---- 2. Base ---- */
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--font-sans); }
+a { color: var(--text); text-decoration: none; }
+a:hover { color: #fff; }
+input, textarea, button { font: inherit; color: inherit; }
+input::placeholder, textarea::placeholder { color: var(--text-faint); }
+button { cursor: pointer; }
+.mono { font-family: var(--font-mono); }
+.muted { color: var(--text-muted); }
+
+.page { max-width: 1280px; min-height: 100vh; margin: 0 auto; display: flex; flex-direction: column; }
+
+/* ---- 3. Header (shared by both screens) ---- */
+.site-header {
+  height: 68px; padding: 0 40px; display: flex; align-items: center; justify-content: space-between;
+  border-bottom: 1px solid var(--border);
+}
+.brand { display: flex; align-items: center; gap: 10px; font-size: 17px; font-weight: 700; letter-spacing: -0.5px; }
+.brand-mark {
+  width: 26px; height: 26px; border-radius: 7px; background: var(--accent);
+  display: flex; align-items: center; justify-content: center;
+}
+.site-nav { display: flex; align-items: center; gap: 28px; font-size: 14px; }
+.site-nav a { color: var(--text-muted); }
+.site-nav a.active { color: var(--text); }
+.avatar {
+  width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--border-input);
+  background: #1c1917; font-size: 12px; font-weight: 600;
+}
+
+/* ---- 4. Shared building blocks ---- */
+.eyebrow { font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.06em; color: var(--text-muted); }
+h1 { margin: 0; font-size: 34px; font-weight: 600; letter-spacing: -1.2px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); }
+.label { font-size: 13px; font-weight: 500; color: var(--text-label); }
+.field { display: flex; flex-direction: column; gap: 8px; }
+
+.btn {
+  height: 38px; padding: 0 14px; border: 1px solid var(--border-input); border-radius: var(--radius);
+  background: transparent; font-size: 13px;
+}
+.btn-lg { height: 42px; padding: 0 16px; font-size: 14px; background: var(--bg); }
+.btn-primary {
+  height: 46px; padding: 0 22px; border: none; border-radius: var(--radius);
+  background: var(--text); color: var(--bg); font-size: 15px; font-weight: 600;
+  display: inline-flex; align-items: center; gap: 10px;
+}
+.btn-primary:hover { color: var(--bg); }
+.btn-primary.small { height: 42px; padding: 0 18px; font-size: 14px; }
+
+.tag { padding: 5px 10px; border-radius: var(--radius-sm); border: 1px solid var(--border-input); color: var(--text-label); font-size: 13px; }
+.tag.accent { border-color: var(--accent); color: var(--accent); }
+
+/* ---- 5. Screen 1: campaign brief form ---- */
+.brief-main { flex-grow: 1; padding: 40px 40px 48px; display: flex; justify-content: center; }
+.brief-section { width: 820px; display: flex; flex-direction: column; gap: 24px; }
+.brief-form { padding: 28px; display: flex; flex-direction: column; gap: 22px; }
+.grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+
+.input, .textarea {
+  border: 1px solid var(--border-input); border-radius: var(--radius); background: var(--bg); font-size: 15px;
+}
+.input { height: 46px; padding: 0 14px; }
+.textarea { height: 88px; padding: 12px 14px; resize: none; line-height: 1.5; }
+
+.row-split { display: flex; gap: 32px; align-items: flex-end; }
+.chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.chip {
+  height: 38px; padding: 0 14px; border: 1px solid var(--border-input); border-radius: var(--radius);
+  background: transparent; font-size: 14px;
+}
+.chip[aria-pressed="true"] { background: var(--text); border-color: var(--text); color: var(--bg); }
+
+.segmented { display: flex; gap: 2px; padding: 3px; border: 1px solid var(--border-input); border-radius: 9px; background: var(--bg); }
+.segmented button {
+  width: 62px; height: 34px; border: none; border-radius: var(--radius-sm); background: transparent;
+  color: var(--text-muted); font-family: var(--font-mono); font-size: 13px;
+}
+.segmented button[aria-pressed="true"] { background: var(--border-input); color: var(--text); }
+
+.metric {
+  height: 74px; padding: 0 16px; text-align: left; border: 1px solid var(--border-input);
+  border-radius: 10px; background: transparent; display: flex; align-items: center; gap: 14px;
+}
+.metric-icon {
+  width: 38px; height: 38px; flex-shrink: 0; border-radius: var(--radius); background: var(--chip);
+  color: var(--text-label); display: flex; align-items: center; justify-content: center;
+}
+.metric-text { display: flex; flex-direction: column; gap: 2px; }
+.metric-title { font-size: 15px; font-weight: 600; }
+.metric-hint { font-size: 12px; color: var(--text-muted); }
+.metric[aria-pressed="true"] { background: var(--surface-active); border-color: var(--accent); }
+.metric[aria-pressed="true"] .metric-icon { background: var(--accent); color: var(--bg); }
+
+/* ---- 6. Screen 2: generated script ---- */
+.script-head { padding: 32px 40px 24px; display: flex; align-items: flex-end; justify-content: space-between; }
+.script-head-left { display: flex; flex-direction: column; gap: 10px; }
+.tags { display: flex; gap: 8px; }
+
+.variants { display: flex; gap: 8px; }
+.variant {
+  width: 124px; height: 60px; padding: 0 14px; text-align: left; border: 1px solid var(--border-input);
+  border-radius: 10px; background: transparent; display: flex; flex-direction: column; justify-content: center; gap: 2px;
+}
+.variant[aria-pressed="true"] { background: var(--surface-active); border-color: var(--text); }
+.variant-name { font-size: 14px; font-weight: 600; }
+.variant-score { font-family: var(--font-mono); font-size: 11px; color: var(--text-muted); }
+
+.script-main { flex-grow: 1; padding: 0 40px 40px; display: flex; flex-direction: column; gap: 16px; }
+.toolbar { display: flex; align-items: center; justify-content: space-between; }
+.toolbar > div { display: flex; gap: 8px; }
+
+.hook-card { padding: 24px 26px; display: flex; flex-direction: column; gap: 12px; }
+.hook-meta { display: flex; align-items: center; gap: 10px; font-family: var(--font-mono); font-size: 12px; }
+.badge { padding: 3px 8px; border-radius: 5px; background: var(--accent); color: var(--bg); font-weight: 500; }
+.hook-text { font-size: 28px; font-weight: 600; line-height: 1.25; letter-spacing: -0.8px; }
+
+.timeline { display: flex; flex-direction: column; gap: 8px; }
+.timeline-bar { display: flex; gap: 3px; height: 32px; }
+.timeline-seg {
+  flex-basis: 0; padding: 0 10px; border-radius: var(--radius-sm); background: var(--chip); color: var(--text-muted);
+  display: flex; align-items: center; font-family: var(--font-mono); font-size: 11px; white-space: nowrap; overflow: hidden;
+}
+.timeline-seg:first-child { background: var(--accent); color: var(--bg); }
+.timeline-axis { display: flex; justify-content: space-between; font-family: var(--font-mono); font-size: 11px; color: var(--text-faint); }
+
+.scene-table { overflow: hidden; }
+.scene-row {
+  display: grid; grid-template-columns: 112px repeat(3, minmax(0, 1fr)); gap: 20px;
+  padding: 16px 22px; border-top: 1px solid var(--row-divider); font-size: 14px; line-height: 1.5; align-items: start;
+}
+.scene-row.head {
+  padding: 12px 22px; border-top: none; border-bottom: 1px solid var(--border);
+  font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.06em; color: var(--text-muted);
+}
+.scene-id { display: flex; align-items: center; gap: 10px; font-family: var(--font-mono); }
+.scene-id .n { font-size: 13px; }
+.scene-id .t { font-size: 12px; color: var(--text-muted); }
+.vo { color: var(--text-label); }
+.ost { padding: 2px 8px; border-radius: 5px; background: var(--border); font-weight: 500; }
+
+.footer-row { display: flex; gap: 16px; }
+.cta-card { flex-grow: 1; padding: 18px 22px; display: flex; align-items: center; gap: 16px; }
+.cta-card .cta-label { font-family: var(--font-mono); font-size: 12px; color: var(--accent); }
+.cta-card .cta-text { font-size: 17px; font-weight: 600; }
+.stat-card { padding: 14px 22px; display: flex; flex-direction: column; justify-content: center; gap: 8px; }
+.stat-card.score { width: 260px; }
+.stat-card.runtime { width: 150px; gap: 2px; }
+.stat-label { display: flex; justify-content: space-between; font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.05em; color: var(--text-muted); }
+.stat-value { font-size: 26px; font-weight: 600; letter-spacing: -0.8px; }
+.meter { position: relative; height: 6px; border-radius: 3px; background: var(--border-input); }
+.meter-fill { height: 6px; border-radius: 3px; background: var(--accent); }
+.meter-base { position: absolute; top: -4px; width: 2px; height: 14px; background: var(--text); }

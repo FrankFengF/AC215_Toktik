@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<!--
+  brief.html -- Screen 1 "Campaign brief" (MS1 proposal, Interface 1).
+
+  Purpose : Static wireframe of the brief form. Field ids/values match
+            shared.schemas.Brief so the real frontend can POST the form as-is.
+  Inputs  : None (no backend; "Generate script" just links to script.html).
+  Outputs : None.
+  Run     : Open in a browser (fonts load from Google Fonts).
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ScriptCue · Campaign brief</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Hanken+Grotesk:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="wireframe.css">
+</head>
+<body>
+<div class="page">
+
+  <!-- ---- 1. Header ---- -->
+  <header class="site-header">
+    <div class="brand">
+      <span class="brand-mark"><svg width="12" height="12" viewBox="0 0 14 14"><path d="M3 2l9 5-9 5V2z" fill="#14110f"/></svg></span>
+      scriptcue
+    </div>
+    <nav class="site-nav">
+      <a href="brief.html" class="active">New script</a>
+      <a href="#">History</a>
+      <a href="#">Templates</a>
+      <button class="avatar" aria-label="Account">U1</button>
+    </nav>
+  </header>
+
+  <!-- ---- 2. Brief form (one input per Brief field) ---- -->
+  <main class="brief-main">
+    <section class="brief-section">
+      <div class="field">
+        <div class="eyebrow">01 / BRIEF</div>
+        <h1>Campaign brief</h1>
+      </div>
+
+      <form class="card brief-form" action="script.html">
+        <div class="grid-2">
+          <div class="field">
+            <label class="label" for="product">Product</label>
+            <input class="input" id="product" name="product" placeholder="[Product name]" required>
+          </div>
+          <div class="field">
+            <label class="label" for="target_audience">Target audience</label>
+            <input class="input" id="target_audience" name="target_audience" placeholder="[e.g. college students, 18–24]">
+          </div>
+        </div>
+
+        <div class="field">
+          <label class="label" for="product_details">Product details &amp; key message</label>
+          <textarea class="textarea" id="product_details" name="product_details" placeholder="[What it is, why it matters, any must-say claims]"></textarea>
+        </div>
+
+        <div class="row-split">
+          <!-- Brief.tone -->
+          <div class="field" style="flex-grow: 1">
+            <div class="label">Tone</div>
+            <div class="chips" data-group="tone">
+              <button type="button" class="chip" data-value="playful" aria-pressed="true">Playful</button>
+              <button type="button" class="chip" data-value="informative" aria-pressed="false">Informative</button>
+              <button type="button" class="chip" data-value="emotional" aria-pressed="false">Emotional</button>
+              <button type="button" class="chip" data-value="bold" aria-pressed="false">Bold</button>
+              <button type="button" class="chip" data-value="custom" aria-pressed="false">+ Custom</button>
+            </div>
+          </div>
+          <!-- Brief.length_s -->
+          <div class="field">
+            <div class="label">Length</div>
+            <div class="segmented" data-group="length_s">
+              <button type="button" data-value="15" aria-pressed="false">15s</button>
+              <button type="button" data-value="30" aria-pressed="true">30s</button>
+              <button type="button" data-value="60" aria-pressed="false">60s</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Brief.optimize_for -->
+        <div class="field">
+          <div class="label">Optimize for</div>
+          <div class="grid-3" data-group="optimize_for">
+            <button type="button" class="metric" data-value="shares" aria-pressed="true">
+              <span class="metric-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4l7 7-7 7"/><path d="M21 11H10a6 6 0 0 0-6 6v3"/></svg></span>
+              <span class="metric-text"><span class="metric-title">Shares</span><span class="metric-hint">Reach new viewers</span></span>
+            </button>
+            <button type="button" class="metric" data-value="comments" aria-pressed="false">
+              <span class="metric-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg></span>
+              <span class="metric-text"><span class="metric-title">Comments</span><span class="metric-hint">Spark conversation</span></span>
+            </button>
+            <button type="button" class="metric" data-value="saves" aria-pressed="false">
+              <span class="metric-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-6-4-6 4V3z"/></svg></span>
+              <span class="metric-text"><span class="metric-title">Saves</span><span class="metric-hint">Worth coming back to</span></span>
+            </button>
+          </div>
+        </div>
+
+        <div>
+          <a class="btn-primary" href="script.html">Generate script <span class="mono">→</span></a>
+        </div>
+      </form>
+    </section>
+  </main>
+</div>
+
+<script>
+  // ---- 3. Single-select button groups (tone / length_s / optimize_for) ----
+  // Clicking a button marks it pressed and un-presses its siblings.
+  document.querySelectorAll("[data-group]").forEach((group) => {
+    group.addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-value]");
+      if (!btn) return;
+      group.querySelectorAll("button[data-value]").forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+    });
+  });
+</script>
+</body>
+</html>
