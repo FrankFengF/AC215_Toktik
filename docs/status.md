@@ -27,9 +27,9 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
   - [ ] A teammate follows docs/setup.md end-to-end in < 30 min
   - [ ] GPU VM (after quota)
 - [x] **M2.3** Repo skeleton & shared modules — 2026-10-12: directory layout, .gitignore, .env.example, config/pipeline.yaml, src/shared/{schemas,io_utils,manifest}.py, tests/unit/test_shared.py, CLAUDE.md
-- [ ] **M2.4** EDA (notebooks/01_eda.ipynb, figures in docs/ms2/eda/)
-- [ ] **M2.5** Container data_ingestion
-- [ ] **M2.6** Container preprocess
+- [x] **M2.4** EDA — 2026-10-13: notebooks/01_eda.ipynb (missing transcripts, views, language, filter funnel, rate distributions, creator-alone R²), figures in docs/ms2/eda/
+- [x] **M2.5** Container data_ingestion — 2026-10-13: src/data_ingestion/ (pinned HF revision, metadata parquet only, SAMPLE_N, manifest) → data/raw/v1/ (57,960 rows); log docs/ms2/logs/data_ingestion_v1.log; not yet uploaded to GCS
+- [x] **M2.6** Container preprocess — 2026-10-13: src/preprocess/ (filters, combined text + has_transcript, likes/comments/shares/saves per view + log10, creator-grouped split) → data/processed/v1/videos.parquet (34,525 rows); log docs/ms2/logs/preprocess_v1.log; not yet uploaded to GCS
 - [ ] **M2.7** Container brief_builder
 - [ ] **M2.8** Container preference_builder
 - [ ] **M2.9** Baseline 1: engagement scorer

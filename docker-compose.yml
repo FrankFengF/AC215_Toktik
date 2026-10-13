@@ -1,0 +1,27 @@
+# docker compose build
+# docker compose run --rm data_ingestion
+# docker compose run --rm preprocess
+
+x-stage: &stage
+  env_file: .env
+  environment:
+    GIT_COMMIT: ${GIT_COMMIT:-unknown}
+    DATA_ROOT: /app/data
+  volumes:
+    - ./data:/app/data
+    - ./config:/app/config:ro
+
+services:
+  data_ingestion:
+    <<: *stage
+    build:
+      context: ./src
+      dockerfile: data_ingestion/Dockerfile
+    image: scriptcue/data_ingestion:latest
+
+  preprocess:
+    <<: *stage
+    build:
+      context: ./src
+      dockerfile: preprocess/Dockerfile
+    image: scriptcue/preprocess:latest

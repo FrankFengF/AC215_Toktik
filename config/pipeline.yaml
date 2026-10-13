@@ -11,25 +11,37 @@ data_version: v1
 dataset:
   hf_repo_id: Shofo/shofo-tiktok-general-small
   repo_type: dataset
+  # Pinned commit of the HF dataset repo, so every run downloads the same bytes.
+  # "main" would follow the latest upload. Pinned 2026-10-13 (only file: metadata.parquet).
+  revision: 93625fe8042be012276b2d88fd27860c4ee68200
   allow_patterns: ["*.parquet"]   # metadata only -- never download videos
-  drop_columns: []                # filled in after EDA (video / binary columns)
+  drop_columns: []                # raw/ keeps every metadata column; preprocess selects
   sample_seed: 42                 # used when SAMPLE_N is set
 
 # ---- M2.6 preprocess: filters (plan 3.4 step 1) ------------------------------
 filters:
   min_views: 1000
-  languages: ["en"]
-  min_transcript_words: 15
+  languages: ["en"]               # matched against caption OR audio language
+  # 76% of videos have no transcript (EDA 2026-10-13), so we do NOT drop them,
+  # and every non-empty transcript is kept as-is (no minimum length).
+  # Every kept video needs this many words across caption + hashtags +
+  # on-screen text + transcript (the "text" column the reward model reads).
+  min_text_words: 5
   min_duration_s: 5
   max_duration_s: 180
   exclude_ai_generated: true
 
 # ---- M2.6 preprocess: engagement signals (plan 3.4 steps 2-5) ---------------
 engagement:
+  views_column: play_count
   metrics:                        # rate name -> count column in engagement_metrics
-    shares: share_count
+    likes: like_count
     comments: comment_count
-    saves: collect_count
+    shares: share_count
+    saves: collect_count          # kept for analysis; not a reward-model target
+  # Reward-model targets for MS2 (TF guidance 2026-10-12): per-view rates of these
+  targets: [likes, comments, shares]
+  # ---- Used later by preference_builder (MS3), not by preprocess ----
   # Smoothed rate = (count + alpha) / (views + beta), alpha = global_mean_rate * beta
   prior_beta: 1000
   # Bucketed percentiles: log10(views) bins x duration bins

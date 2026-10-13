@@ -21,6 +21,10 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "ipykernel>=7.4.0",
+    "matplotlib>=3.11.2",
+    "nbconvert>=7.17.2",
+    "nbformat>=5.11.1",
     "pytest>=8",
     "pytest-cov>=5",
     "ruff>=0.6",

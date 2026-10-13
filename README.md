@@ -40,9 +40,30 @@ together with a `manifest.json` recording the input version, parameters, git com
 | Container | Reads | Writes |
 |---|---|---|
 | data_ingestion | HF dataset (pinned revision) | `raw/v1/` |
-| preprocess | `raw/v1/` | `processed/v1/` |
+| preprocess | `raw/v1/` | `processed/v1/videos.parquet` |
 | brief_builder | `processed/v1/` | `briefs/v1/` |
 | preference_builder | `briefs/v1/` | `prefs/v1/{shares,comments,saves}/` |
 | scorer | `briefs/v1/` | `scorer/v1/` |
 
-_(Pipeline commands are added in M2.11.)_
+## Data pipeline (M2.5–M2.6)
+
+```bash
+cp .env.example .env                          # STORAGE_MODE=local writes to ./data
+docker compose build
+docker compose run --rm data_ingestion        # HF metadata.parquet -> data/raw/v1/
+docker compose run --rm preprocess            # -> data/processed/v1/videos.parquet
+```
+
+Without Docker (from the repo root):
+`uv run --project src/data_ingestion python src/data_ingestion/ingest.py`, then
+`uv run --project src/preprocess python src/preprocess/preprocess.py`.
+Set `SAMPLE_N=1000` for a fast run.
+
+`processed/v1/videos.parquet` has one row per video (34,525 in v1) with:
+`text` (caption + hashtags + on-screen text + transcript, the reward-model input),
+`has_transcript`, counts (`views`, `likes`, `comments`, `shares`, `saves`),
+`<metric>_rate` = count / views, `<metric>_log_rate` = log10((count + 1) / views) (the
+regression targets), and `split` (train / val / test, grouped by creator).
+EDA and findings: [notebooks/01_eda.ipynb](notebooks/01_eda.ipynb).
+
+_(One-command pipeline (`make run`) is added in M2.11.)_
