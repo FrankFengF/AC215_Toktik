@@ -66,4 +66,14 @@ Set `SAMPLE_N=1000` for a fast run.
 regression targets), and `split` (train / val / test, grouped by creator).
 EDA and findings: [notebooks/01_eda.ipynb](notebooks/01_eda.ipynb).
 
-_(One-command pipeline (`make run`) is added in M2.11.)_
+One command (M2.11, see `Makefile`):
+
+```bash
+make pipeline          # full run -> data/raw/v1/, data/processed/v1/
+make pipeline-sample   # 500-row smoke test -> data/raw/sample/, data/processed/sample/
+make test              # unit tests
+make lint              # ruff
+```
+
+`make pipeline-sample` writes to its own `sample` version and always runs locally, so it never
+overwrites the real `v1` data. `make app` / `make run` are added with the app skeleton (M2.13).

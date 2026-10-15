@@ -35,6 +35,9 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
 - [ ] **M2.9** Baseline 1: engagement scorer
 - [ ] **M2.10** Baseline 2: open LLM zero-shot (optional SFT)
 - [ ] **M2.11** One-command pipeline (docker compose + Makefile)
+  - [x] Makefile: `pipeline`, `pipeline-sample` (500 rows → `data/*/sample/`), `test`, `lint` — 2026-10-14
+  - [ ] Clean-VM run of `make pipeline-sample` + log `docs/ms2/logs/pipeline_run_<date>.log`
+  - [ ] `make app` / `make run` (with M2.13)
 - [ ] **M2.12** Data version tracking (manifests + DVC)
 - [ ] **M2.13** App skeleton: api_service + frontend
 - [ ] **M2.14** Docs, evidence, `milestone2` branch, commit hash on Canvas
