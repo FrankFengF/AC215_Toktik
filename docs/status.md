@@ -31,10 +31,12 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
 - [x] **M2.5** Container data_ingestion — 2026-10-13: src/data_ingestion/ (pinned HF revision, metadata parquet only, SAMPLE_N, manifest) → data/raw/v1/ (57,960 rows); log docs/ms2/logs/data_ingestion_v1.log; not yet uploaded to GCS
 - [x] **M2.6** Container preprocess — 2026-10-13: src/preprocess/ (filters, combined text + has_transcript, likes/comments/shares/saves per view + log10, creator-grouped split) → data/processed/v1/videos.parquet (34,525 rows); log docs/ms2/logs/preprocess_v1.log; not yet uploaded to GCS
 - [ ] **M2.7** Container brief_builder
+  - Note 2026-10-18: sample from `shared.subset.select_modeling_rows` (transcript ≥ 15 words). Plan's "prefer is_marketing" is nearly vacuous: only 142 train rows with a transcript are marketing — decide a replacement before building.
 - [ ] **M2.8** Container preference_builder
 - [ ] **M2.9** Baseline 1: engagement scorer
   - [x] Merged into `src/scorer/` on shared config/io/manifest; grouped-CV ridge alpha — 2026-10-18, results in docs/ms2/scorer/
   - [x] Deployed target variant pinned to `creator_resid` (decisions.md 2026-10-18)
+  - [x] Shared modeling subset (transcript ≥ 15 words), rerun in Docker — 2026-10-18, 8,919 rows, results docs/ms2/scorer/
   - [x] Container: src/scorer/Dockerfile, compose service `scorer`, in `make pipeline` after preprocess — 2026-10-18; full v1 run in Docker ~2 min → data/scorer/v1/
 - [ ] **M2.10** Baseline 2: open LLM zero-shot (optional SFT)
 - [ ] **M2.11** One-command pipeline (docker compose + Makefile)

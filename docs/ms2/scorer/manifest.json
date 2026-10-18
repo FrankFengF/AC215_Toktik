@@ -2,8 +2,8 @@
   "stage": "scorer",
   "data_version": "v1",
   "input_version": "processed/v1",
-  "git_commit": "345ba7b",
-  "created_at": "2026-10-18T00:40:23Z",
+  "git_commit": "c59cac7",
+  "created_at": "2026-10-18T01:53:18Z",
   "params": {
     "scorer": {
       "tfidf_ngram_range": [
@@ -13,6 +13,15 @@
       "tfidf_max_features": 200000,
       "tfidf_min_df": 5,
       "tfidf_max_df": 0.5,
+      "ridge_alpha_grid": [
+        0.3,
+        1,
+        3,
+        10,
+        30,
+        100
+      ],
+      "cv_folds": 5,
       "ridge_alpha": 1.0,
       "text_variants": [
         "full",
@@ -24,9 +33,8 @@
         "eb",
         "creator_resid"
       ],
+      "deploy_target_variant": "creator_resid",
       "bootstrap_n": 1000,
-      "require_transcript": true,
-      "min_servable_words": 0,
       "default_weights": {
         "likes": 0.2,
         "comments": 0.3,
@@ -35,13 +43,17 @@
     },
     "selected": "tfidf|no_caption|creator_resid",
     "sample_n": null,
-    "require_transcript": true,
-    "min_servable_words": 0
+    "modeling_subset": {
+      "require_transcript": true,
+      "min_transcript_words": 15,
+      "rows_in": 34525,
+      "rows_out": 8919
+    }
   },
   "row_counts": {
-    "train": 8428,
-    "val": 935,
-    "test": 974
+    "train": 7270,
+    "val": 810,
+    "test": 839
   },
   "output_files": [
     "model.joblib",

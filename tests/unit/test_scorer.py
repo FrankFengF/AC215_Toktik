@@ -198,7 +198,7 @@ def test_creator_resid_is_centred():
 def test_eb_preserves_the_ordering_on_high_view_rows():
     """The plan's EB prior carries 1000 views of evidence; this corpus has a
     median of ~15M views, so the prior is inert and `eb` ranks like `raw`.
-    Unit-level statement of docs/ms2/scorer/README_zh.md section 4."""
+    Unit-level statement of src/scorer/README.md section 5."""
     df = _toy_frame(n=800, seed=5)
     df["views"] = df["views"].clip(lower=1_000_000)       # realistic view counts
     df["shares_log_rate"] = np.log10((df["shares"] + 1) / df["views"])

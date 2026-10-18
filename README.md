@@ -59,7 +59,7 @@ Without Docker (from the repo root):
 `uv run --project src/data_ingestion python src/data_ingestion/ingest.py`, then
 `uv run --project src/preprocess python src/preprocess/preprocess.py`, then
 `uv run --project src/scorer python src/scorer/train_scorer.py`.
-Set `SAMPLE_N=1000` for a fast run.
+Set `SAMPLE_N=1000` for a fast run. Scorer design and results: [src/scorer/README.md](src/scorer/README.md).
 
 `processed/v1/videos.parquet` has one row per video (34,525 in v1) with:
 `text` (caption + hashtags + on-screen text + transcript, the reward-model input),
