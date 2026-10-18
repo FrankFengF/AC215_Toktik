@@ -12,7 +12,6 @@ data/**
 !data/**/
 !data/**/*.dvc
 !data/**/.gitignore
-!data/sample/.gitkeep
 
 # ---- Python ----
 __pycache__/

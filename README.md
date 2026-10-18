@@ -57,6 +57,12 @@ Which data version each container uses:
 | brief_builder | `processed/v1/`, modeling subset | `briefs/v1/` | — |
 | preference_builder | `briefs/v1/` | `prefs/v1/{shares,comments,saves}/` | — |
 
+**Sample version.** `make pipeline-sample` runs the same stages on 500 raw rows (`SAMPLE_N=500`,
+fixed seed) into `<stage>/sample/` instead of `v1/`. `data/raw/sample.dvc` and
+`data/processed/sample.dvc` track the sample inputs (500 raw → 310 processed rows) for tests
+and CI. `scorer/sample` is not tracked: it rebuilds in seconds, and `model.joblib` bytes differ
+between identical runs, so its hash would change on every re-run.
+
 **Modeling subset.** preprocess keeps all 34,525 videos. Every modeling stage (scorer,
 brief_builder, preference_builder) then reads the same subset — videos with a transcript of
 ≥ 15 words (`modeling_subset` in `config/pipeline.yaml`, applied by
@@ -69,7 +75,8 @@ Getting the exact data without re-running the pipeline (needs
 
 ```bash
 uv sync
-uv run dvc pull                       # downloads data/raw/v1, data/processed/v1, data/scorer/v1
+uv run dvc pull                       # all tracked data (v1 + sample)
+uv run dvc pull data/raw/sample.dvc data/processed/sample.dvc   # only the small sample
 uv run dvc status                     # local data matches the committed .dvc files?
 ```
 
