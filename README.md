@@ -56,7 +56,7 @@ Which data version each container uses:
 | scorer | `processed/v1/videos.parquet`, modeling subset | `scorer/v1/{model.joblib,metrics.json}` | `data/scorer/v1.dvc` |
 | brief_builder | `processed/v1/`, modeling subset | `briefs/v1/` | — |
 | preference_builder | `briefs/v1/` | `prefs/v1/{shares,comments,saves}/` | — |
-| trainer (M2.10 zero-shot baseline) | `processed/v1/` + `scorer/v1/` + `Qwen/Qwen3.5-2B` @ `15852e8c` | `eval/v1/zero_shot/{results.jsonl,report.json}` | — (results copied to `docs/ms2/baseline/`) |
+| trainer (M2.10 zero-shot baseline) | `processed/v1/` + `scorer/v1/` + `Qwen/Qwen3.5-2B` @ `15852e8c` | `eval/v1/zero_shot/{results.jsonl,report.json}` | `data/eval/v1.dvc` |
 
 **Sample version.** `make pipeline-sample` runs the same stages on 500 raw rows (`SAMPLE_N=500`,
 fixed seed) into `<stage>/sample/` instead of `v1/`. `data/raw/sample.dvc` and

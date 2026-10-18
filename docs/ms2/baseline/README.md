@@ -9,8 +9,9 @@ config `config/pipeline.yaml` `baseline:`. Decisions: `docs/decisions.md` 2026-1
 |---|---|
 | `results.jsonl` | One row per video: brief, raw model output, parsed script, validity flags, latency, real vs zero-shot scores |
 | `report.json` | Aggregates below |
-| `manifest.json` | Lineage (processed/v1 + scorer/v1, git `32dae4c` = pre-rebase hash of `5f6b1a8`, same code; all `baseline:` params, pinned model revision) |
+| `manifest.json` | Lineage (processed/v1 + scorer/v1, git `074e62c`, all `baseline:` params, pinned model revision) |
 | `run.log` | Console output of the Docker run (`docker compose run --rm trainer`, 2026-10-18) |
+| `data/eval/v1.dvc` | DVC pointer to the full `eval/v1/` output (`uv run dvc pull data/eval/v1.dvc`) |
 | `../sample_io/zero_shot_{1,2,3}.json` | Brief → prompt → script examples (#3 is the schema failure) |
 
 ## Setup
@@ -44,8 +45,8 @@ config `config/pipeline.yaml` `baseline:`. Decisions: `docs/decisions.md` 2026-1
 | 7408944532793904426 | 0.987 | 0.842 | 96% | ok |
 
 The last-but-one column ranks each zero-shot score against the scorer scores of the 839 real
-test videos (median 0.49). Video 1 gave the identical output (0.8654) in a local run and in
-Docker, so the seeded generation is reproducible.
+test videos (median 0.49). Seeded generation is reproducible: a local run, a Docker run at `32dae4c` and the recorded Docker
+run at `074e62c` produced byte-identical briefs and scripts.
 
 ## How to read this
 

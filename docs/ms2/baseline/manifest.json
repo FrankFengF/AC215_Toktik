@@ -2,8 +2,8 @@
   "stage": "baseline_zero_shot",
   "data_version": "v1",
   "input_version": "processed/v1 + scorer/v1",
-  "git_commit": "32dae4c",
-  "created_at": "2026-10-18T02:53:50Z",
+  "git_commit": "074e62c",
+  "created_at": "2026-10-18T03:30:56Z",
   "params": {
     "base_model": "Qwen/Qwen3.5-2B",
     "base_model_revision": "15852e8c16360a2fea060d615a32b45270f8a8fc",
