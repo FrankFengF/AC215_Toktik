@@ -19,3 +19,14 @@ dependencies = [
 
 [tool.uv]
 package = false
+
+# v2 encoder rung (M2.9 third rung). NOT installed by the container: the
+# Dockerfile runs `uv sync --no-dev` and this group is opt-in, so the TF-IDF
+# image stays small. Run it with:
+#   uv run --project src/scorer --group bert python src/scorer/train_scorer_bert.py
+[dependency-groups]
+bert = [
+    "torch>=2.4",
+    "transformers>=4.44",
+    "tokenizers>=0.19",
+]

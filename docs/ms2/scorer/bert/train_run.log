@@ -1,0 +1,83 @@
+[bert] device=mps  model=distilbert-base-uncased
+[bert] modeling subset: {'require_transcript': True, 'min_transcript_words': 15, 'rows_in': 34525, 'rows_out': 8919}
+[bert] train=7,270 val=810 test=839
+
+[bert] === bert|no_caption|raw ===
+W1017 23:12:45.345000 63381 .venv/lib/python3.11/site-packages/torch/distributed/elastic/multiprocessing/redirects.py:35] NOTE: Redirects are currently not supported in MacOs.
+Loading weights:   0%|          | 0/100 [00:00<?, ?it/s]Loading weights: 100%|██████████| 100/100 [00:00<00:00, 7596.45it/s]
+[transformers] [1mDistilBertModel LOAD REPORT[0m from: distilbert-base-uncased
+Key                     | Status     |  | 
+------------------------+------------+--+-
+vocab_layer_norm.weight | UNEXPECTED |  | 
+vocab_projector.bias    | UNEXPECTED |  | 
+vocab_transform.weight  | UNEXPECTED |  | 
+vocab_layer_norm.bias   | UNEXPECTED |  | 
+vocab_transform.bias    | UNEXPECTED |  | 
+
+Notes:
+- UNEXPECTED:	can be ignored when loading from different task/architecture; not ok if you expect identical arch.
+    epoch 1 step 100/455 loss 0.9569
+    epoch 1 step 200/455 loss 0.9529
+    epoch 1 step 300/455 loss 0.9384
+    epoch 1 step 400/455 loss 0.9093
+  epoch 1: loss 0.8990  val wc-pair 0.5078  (396s)
+    epoch 2 step 100/455 loss 0.7733
+    epoch 2 step 200/455 loss 0.7470
+    epoch 2 step 300/455 loss 0.7359
+    epoch 2 step 400/455 loss 0.7372
+  epoch 2: loss 0.7342  val wc-pair 0.5193  (394s)
+    epoch 3 step 100/455 loss 0.6379
+    epoch 3 step 200/455 loss 0.6289
+    epoch 3 step 300/455 loss 0.6205
+    epoch 3 step 400/455 loss 0.6190
+  epoch 3: loss 0.6176  val wc-pair 0.5078  (395s)
+[bert] bert|no_caption|raw: best epoch 2, val wc-pair 0.5193
+
+[bert] === bert|no_caption|creator_resid ===
+Loading weights:   0%|          | 0/100 [00:00<?, ?it/s]Loading weights: 100%|██████████| 100/100 [00:00<00:00, 7274.83it/s]
+[transformers] [1mDistilBertModel LOAD REPORT[0m from: distilbert-base-uncased
+Key                     | Status     |  | 
+------------------------+------------+--+-
+vocab_layer_norm.weight | UNEXPECTED |  | 
+vocab_projector.bias    | UNEXPECTED |  | 
+vocab_transform.weight  | UNEXPECTED |  | 
+vocab_layer_norm.bias   | UNEXPECTED |  | 
+vocab_transform.bias    | UNEXPECTED |  | 
+
+Notes:
+- UNEXPECTED:	can be ignored when loading from different task/architecture; not ok if you expect identical arch.
+    epoch 1 step 100/455 loss 1.0370
+    epoch 1 step 200/455 loss 0.9796
+    epoch 1 step 300/455 loss 0.9499
+    epoch 1 step 400/455 loss 0.9457
+  epoch 1: loss 0.9441  val wc-pair 0.5109  (396s)
+    epoch 2 step 100/455 loss 0.7921
+    epoch 2 step 200/455 loss 0.8374
+    epoch 2 step 300/455 loss 0.8338
+    epoch 2 step 400/455 loss 0.8310
+  epoch 2: loss 0.8133  val wc-pair 0.5016  (395s)
+    epoch 3 step 100/455 loss 0.7115
+    epoch 3 step 200/455 loss 0.7180
+    epoch 3 step 300/455 loss 0.7214
+    epoch 3 step 400/455 loss 0.7149
+  epoch 3: loss 0.7053  val wc-pair 0.5162  (394s)
+[bert] bert|no_caption|creator_resid: best epoch 3, val wc-pair 0.5162
+Writing model shards:   0%|          | 0/1 [00:00<?, ?it/s]Writing model shards: 100%|██████████| 1/1 [00:00<00:00,  4.22it/s]Writing model shards: 100%|██████████| 1/1 [00:00<00:00,  4.21it/s]
+
+==================================================================================================
+TEST: within-creator pairwise accuracy [95% CI]   (0.500 = chance)
+==================================================================================================
+model | text | target                             likes             comments               shares
+--------------------------------------------------------------------------------------------------
+ mean                                 0.500~[0.50,0.50]    0.500~[0.50,0.50]    0.500~[0.50,0.50]
+ tfidf|full|creator_resid             0.556 [0.50,0.62]    0.584 [0.51,0.63]    0.574 [0.50,0.62]
+ tfidf|full|eb                        0.558 [0.52,0.61]    0.597 [0.53,0.64]    0.608 [0.53,0.65]
+ tfidf|full|raw                       0.561 [0.52,0.62]    0.574 [0.52,0.62]    0.602 [0.53,0.65]
+ tfidf|no_caption|creator_resid       0.535~[0.48,0.61]    0.593 [0.53,0.64]    0.600 [0.53,0.65]
+ tfidf|no_caption|eb                  0.563 [0.52,0.61]    0.595 [0.53,0.64]    0.619 [0.53,0.67]
+ tfidf|no_caption|raw                 0.554 [0.51,0.62]    0.550~[0.49,0.60]    0.591 [0.53,0.66]
+ bert|no_caption|creator_resid        0.478~[0.43,0.54]    0.569~[0.48,0.65]    0.526~[0.47,0.60]
+*bert|no_caption|raw                  0.483~[0.44,0.55]    0.556~[0.45,0.62]    0.526~[0.45,0.62]
+--------------------------------------------------------------------------------------------------
+~ = CI includes 0.500. Overlapping intervals between rungs mean v2 did
+NOT beat v1: report that plainly rather than reading a point estimate.
