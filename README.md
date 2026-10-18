@@ -53,7 +53,7 @@ Which data version each container uses:
 |---|---|---|---|
 | data_ingestion | HF `Shofo/shofo-tiktok-general-small` @ `93625fe8…` | `raw/v1/` | `data/raw/v1.dvc` |
 | preprocess | `raw/v1/` | `processed/v1/videos.parquet` | `data/processed/v1.dvc` |
-| scorer | `processed/v1/videos.parquet`, modeling subset | `scorer/v1/{model.joblib,metrics.json}` | to be added |
+| scorer | `processed/v1/videos.parquet`, modeling subset | `scorer/v1/{model.joblib,metrics.json}` | `data/scorer/v1.dvc` |
 | brief_builder | `processed/v1/`, modeling subset | `briefs/v1/` | — |
 | preference_builder | `briefs/v1/` | `prefs/v1/{shares,comments,saves}/` | — |
 
@@ -69,7 +69,7 @@ Getting the exact data without re-running the pipeline (needs
 
 ```bash
 uv sync
-uv run dvc pull                       # downloads data/raw/v1 and data/processed/v1
+uv run dvc pull                       # downloads data/raw/v1, data/processed/v1, data/scorer/v1
 uv run dvc status                     # local data matches the committed .dvc files?
 ```
 

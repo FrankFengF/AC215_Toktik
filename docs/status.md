@@ -46,7 +46,7 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
 - [ ] **M2.12** Data version tracking (manifests + DVC)
   - [x] Manifests with `git_commit` (re-ran `make pipeline` at `072be7a`; parquet md5 unchanged), DVC init, `data/raw/v1.dvc` + `data/processed/v1.dvc`, remote `gs://scriptcue-ac215/dvc`, README "Data versioning" table — 2026-10-17
   - [x] `dvc push` to GCS — 2026-10-17, 311 MB in `gs://scriptcue-ac215/dvc`
-  - [ ] Add `data/scorer/v1.dvc` (scorer is merged; needs a local `data/scorer/v1` run)
+  - [x] `data/scorer/v1.dvc` — 2026-10-18: scorer re-run in Docker at `93e78d4` on the DVC `processed/v1`; metrics.json byte-identical to docs/ms2/scorer/, predictions identical; pushed to the DVC remote
   - [x] EDA sections 8–10 use the shared modeling subset (`select_modeling_rows`) — 2026-10-18
 - [ ] **M2.13** App skeleton: api_service + frontend
 - [ ] **M2.14** Docs, evidence, `milestone2` branch, commit hash on Canvas
