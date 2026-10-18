@@ -36,15 +36,15 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
 - [ ] **M2.9** Baseline 1: engagement scorer
   - [x] Merged into `src/scorer/` on shared config/io/manifest; grouped-CV ridge alpha — 2026-10-18, results in docs/ms2/scorer/
   - [x] v1 (TF-IDF + ridge) is the deployed scorer; results and ladder in `docs/experiments.md` §1
-  - [ ] 🔬 **v2 (fine-tuned encoder) — RESEARCH IN PROGRESS, DO NOT MERGE AS THE SCORER.**
-        Branch `research/M2.9-v2-encoder`. A vanilla DistilBERT run (no hyperparameter search) is
-        done and written up in `docs/experiments.md` §2. It beats v1 on every between-creator
-        metric and loses to v1 on every within-creator metric — the primary estimand — where all
-        of its intervals cover chance. Training loss falls while validation stays flat, i.e. it is
-        overfitting, so the run bounds nothing about encoders in general. Open before this can be
-        considered: pairwise ranking loss, hyperparameter search, ModernBERT, cluster bootstrap for
-        within-creator Spearman, shared-vs-separate-head ablation. **v1 stays deployed until a v2
-        run beats it on within-creator metrics by more than the interval width.**
+  - [x] 🔬 **v2 (fine-tuned encoder) — tried and CLOSED as a negative result. Not merged.**
+        Branch `research/M2.9-v2-encoder`, kept for the MS3 report. 14 configurations
+        (DistilBERT; loss ∈ {mse, pairwise ranking, both}; lr ∈ {5e-6, 2e-5, 5e-5}; ±layer
+        freezing; 4 epochs; A100). None beat v1 on within-creator metrics: best encoder 0.516 vs
+        v1 0.576, a gap of 4.8x the measured noise floor, in the same direction every time. The
+        whole grid spans only 2.7 noise units, so no configuration separated from any other. The
+        ranking objective, added specifically to remove the creator shortcut, came out worst on
+        both axes — that hypothesis is falsified. Write-up in `docs/experiments.md` §3.
+        **v1 (TF-IDF + ridge) stays the scorer; no further encoder work is planned for MS2.**
   - [x] Deployed target variant pinned to `creator_resid` (decisions.md 2026-10-18)
   - [x] Shared modeling subset (transcript ≥ 15 words), rerun in Docker — 2026-10-18, 8,919 rows, results docs/ms2/scorer/
   - [x] Container: src/scorer/Dockerfile, compose service `scorer`, in `make pipeline` after preprocess — 2026-10-18; full v1 run in Docker ~2 min → data/scorer/v1/

@@ -3,10 +3,15 @@
 One entry per run: date, owner, step id, data version (manifest), code commit, parameters, results, notes.
 From MS3 on, the W&B run link replaces most of the detail here.
 
+**Adding an entry:** add a row to the table, then a numbered section below it. Copy the skeleton at
+the bottom of this file. Two rules: quote the metric the *deployment* depends on (not the most
+flattering one), and state what the run does **not** establish.
+
 | Date | Owner | Step | Data version | Commit | Params | Result (within-creator pairwise, test) | Notes |
 |---|---|---|---|---|---|---|---|
 | 2026-10-18 | Kaiyuan | M2.9 v1 | processed/v1 | `93e78d4` | TF-IDF 1–2gram, ridge α by GroupKFold | 0.535 / 0.593 / 0.600 | deployed; §1 |
-| 2026-10-18 | Kaiyuan | M2.9 v2 | processed/v1 | `93e78d4` | DistilBERT, 3 ep, lr 2e-5, bs 16, len 384 | 0.478 / 0.569 / 0.526 | **vanilla, untuned, NOT deployable**; §2 |
+| 2026-10-18 | Kaiyuan | M2.9 v2 | processed/v1 | `93e78d4` | DistilBERT, 3 ep, lr 2e-5, bs 16, len 384 | 0.478 / 0.569 / 0.526 | vanilla; superseded by the sweep, §2 |
+| 2026-10-18 | Kaiyuan | M2.9 v2 sweep | processed/v1 | `e0f5f3a` | 7 configs × 2 target variants, 4 ep, A100: loss ∈ {mse, pairwise, both}, lr ∈ {5e-6, 2e-5, 5e-5}, ±freeze | best mean 0.516 vs v1 0.576 | **negative result; line concluded**; §3 |
 
 Shared by both runs: modeling subset `require_transcript` + `min_transcript_words: 15`
 (34,525 → 8,919 rows), splits 7,270 / 810 / 839 train / val / test
@@ -95,6 +100,11 @@ test), which is what ~40 creators supports: trust the sign, not the size.
 Every BERT within-creator pairwise cell has an interval covering 0.500, on both val and test. On
 the primary estimand this model is **not distinguishable from a coin flip**.
 
+> **Replication caveat, added after the sweep (§3).** The between-creator half of this did **not**
+> replicate. Four MSE runs on A100 average a marginal rho of 0.336 against v1's 0.328 — a tie — so
+> "the encoder beats v1 on the marginal metrics" was one run's noise and must not be quoted. The
+> within-creator half replicated in all 14 sweep runs without exception.
+
 ### Reading
 
 Creator identity explains ~65% of outcome variance. Under a pooled squared-error loss, predicting
@@ -117,33 +127,156 @@ generalising: 7,270 rows against 66M parameters, with no hyperparameter search a
 hyperparameters, a pointwise MSE objective and three epochs does not beat the bag-of-words rung on
 the metric that matters. Nothing here is tuned.
 
-### Follow-up work (not done)
+### Follow-up work
 
-1. **Pairwise ranking objective.** The reading above implicates the loss, not the architecture:
-   MSE on a pooled target rewards getting the creator-level mean right. A RankNet-style objective
-   over within-creator pairs removes that shortcut and matches both the evaluation and DPO
-   downstream. Highest expected value; try before more tuning.
-2. **Hyperparameter search**: lower lr, freeze lower layers, stronger regularisation, fewer epochs,
-   early stopping on the within-creator criterion. The overfitting signature says a modest sweep
-   is warranted.
-3. **ModernBERT-base** as an alternative encoder (better tokeniser for hashtags and emoji).
-4. **Cluster bootstrap for within-creator Spearman.** `evaluate()` gives intervals for Spearman and
-   within-creator pairwise accuracy but not for within-creator Spearman, so the deltas in the table
-   above carry no error bars.
-5. **Single-head vs shared-encoder ablation.** v1's multi-output ridge shares nothing (three
-   independent regressions on one design matrix); v2 is the first place multi-task structure can
-   act, and it has not been isolated.
+Items 1-3 were carried out; see section 3. Items 4-5 were not.
+
+1. ~~Pairwise ranking objective~~ - done. It made things worse, not better.
+2. ~~Hyperparameter search~~ - done. No configuration separated from any other.
+3. ~~Layer freezing~~ - done. No effect beyond noise.
+4. **ModernBERT-base** as an alternative encoder - not run.
+5. **Cluster bootstrap for within-creator Spearman** - still missing; `evaluate()` gives intervals
+   for Spearman and for within-creator pairwise accuracy, but not for within-creator Spearman.
 
 ### Status
 
-**v1 remains the scorer.** v2 is research in progress on `research/M2.9-v2-encoder` and must not be
-merged as the production scorer. `torch` / `transformers` sit in an opt-in `bert` dependency group
-in `src/scorer/pyproject.toml`, so the container image is unaffected.
+Superseded by section 3.
 
-Artefacts: `docs/ms2/scorer/bert/` (metrics, manifest, training log). Weights go to
-`data/scorer_v2/v1/model/` and are not committed.
+---
 
-Reproduce:
+## 3. v2 sweep - loss and learning rate (**negative result; line concluded**)
+
+Seven configurations x two target variants, 4 epochs each, on an A100
+(`notebooks/02_scorer_v2_sweep.ipynb`). Grid: loss in {mse, pairwise, both}, lr in
+{5e-6, 2e-5, 5e-5}, with and without freezing the lower four layers. Raw numbers:
+`docs/ms2/scorer/bert/sweep_results.csv`. Full analysis:
+`docs/ms2/scorer/bert/sweep_noise_analysis.md`.
+
+### A noise floor, for free
+
+Under `--loss pairwise` the two target variants are **the same training run**. RankNet uses only
+`sign(y_i - y_j)`; both members of a pair share a creator; so the creator mean that
+`creator_resid` subtracts cancels in the difference, and the target standardisation is a positive
+affine map that does not change a sign either. Identical loss, identical gradients, identical
+seed - any difference is CUDA non-determinism. That makes the four pairwise configurations four
+free replicates:
+
+| configuration | raw | creator_resid | abs diff |
+|---|---|---|---|
+| `pair_lr2e5` | 0.482 | 0.498 | 0.016 |
+| `pair_lr5e5` | 0.491 | 0.504 | 0.013 |
+| `pair_lr5e6` | 0.484 | 0.501 | 0.017 |
+| `pair_frz4_lr5e5` | 0.499 | 0.495 | 0.004 |
+
+**Noise floor ~0.013** on the three-metric mean of within-creator pairwise accuracy (~0.019 on a
+single metric, 0.052 at worst). Every claim below is measured against it.
+
+### Results
+
+| | within-creator pairwise (mean of 3) | marginal rho (mean of 3) |
+|---|---|---|
+| **v1, TF-IDF + ridge** | **0.571** | 0.328 |
+| encoder, mse (4 runs) | 0.510 | **0.336** |
+| encoder, both (2 runs) | 0.505 | 0.224 |
+| encoder, pairwise (8 runs) | **0.494** | **0.172** |
+
+| | value | noise units |
+|---|---|---|
+| spread across all 14 encoder runs | 0.482-0.516 = 0.034 | 2.7 |
+| best v1 - best encoder | 0.576 - 0.516 = 0.060 | **4.8** |
+
+### Reading
+
+1. **No configuration separated from any other.** The entire grid spans 2.7 noise units. Reading a
+   winner out of the ordering would be reading noise.
+2. **The gap to v1 is real** - 4.8 noise units, same direction in all 14 runs.
+3. **The ranking objective, introduced precisely to remove the creator shortcut, came out worst on
+   both axes.** It did not merely fail to improve within-creator accuracy; it halved marginal rho,
+   so the model learned less overall. The hypothesis stated in section 2 - that the objective was
+   to blame rather than the architecture - is **falsified**.
+
+   The likely cause is signal starvation rather than a flawed objective: only 37.8% of training
+   rows belong to a creator with at least two videos, and `--pair-cap 50` trims further, so the
+   pairwise objective sees far less evidence per epoch than 7,270 pointwise rows. The cap exists
+   because the largest creator alone owns 41% of the available pairs; relaxing it trades one bias
+   for another.
+
+### What bounds this now
+
+The binding constraint has stopped being the model and become the **measurement**. 42 test
+creators and 462 within-creator pairs give a noise floor of +/-0.013 on the mean; a configuration
+that were genuinely 0.02 better could not be shown to be. Above that sit three properties of the
+corpus that no architecture changes: creator identity explains ~65% of outcome variance, the
+sample is viral-only (median 15.1M views), and the held-out creator base is small.
+
+### Status: concluded
+
+**The fine-tuned-encoder line is closed as a negative result.** v1 (TF-IDF + ridge) remains the
+scorer. Everything here lives on `research/M2.9-v2-encoder` and is **not merged into main** - the
+branch is a record of what was tried, kept for the MS3 report, not a candidate for deployment.
+
+This is a reportable outcome rather than a gap. The ladder the TF asked for
+(mean -> TF-IDF + linear -> fine-tuned encoder) was built; the third rung was tested across 14
+configurations against a quantified noise floor; a hypothesis was stated and falsified; and the
+deployed component is unchanged for a stated reason.
+
+---
+
+## Template for a new entry
+
+Copy the row and the section, replace everything in `<>`, delete the guidance in parentheses.
+
+Table row:
+
 ```
-uv run --project src/scorer --group bert python src/scorer/train_scorer_bert.py
+| <YYYY-MM-DD> | <owner> | <step id, e.g. M2.9 v3> | <data version> | `<commit>` | <the 4-5 params that matter> | <primary metric, test> | <one clause: deployed / research / superseded> |
 ```
+
+Section:
+
+```markdown
+## <n>. <step id> — <one-line description> (<deployed | research, not deployable>)
+
+<What was built, in two or three sentences. Name anything reused from an earlier rung --
+reusing the evaluation code unchanged is what makes runs comparable, and it should be stated.>
+
+Data: <subset rule, row counts, split sizes, creator-disjoint?>, scored against <the target>.
+Hyperparameters (<searched | defaults, not searched>): <list>.
+Hardware / cost: <device, time per epoch, total>.
+
+### Results
+
+<Table: configuration x metric x the three outcomes. Include intervals. Mark with ~ anything
+whose interval covers the null -- 0 for rho, 0.500 for pairwise accuracy.>
+
+### Reading
+
+<What the numbers mean. If two metric families disagree, say so explicitly and say which one
+matches deployment -- within-creator is primary here, because creator identity explains ~65% of
+outcome variance and a generated script has no creator.>
+
+### What this does not show
+
+<The honest boundary. Untuned? Thin sample? One seed? Selection on a small val split?
+A run that bounds one configuration does not bound a model class.>
+
+### Follow-up work (not done)
+
+1. <...>
+
+### Status
+
+<Deployed, or: research on branch `<name>`, must not be merged as the production component
+until <the concrete bar it has to clear>.>
+```
+
+### Conventions used above
+
+- **Primary metric is within-creator**, not marginal. Creator identity explains ~65% of the
+  variance of each log-rate and the splits are creator-disjoint, so a marginal number still
+  rewards a model that only learned which topics large accounts post.
+- **`~` means the interval covers the null.** Report it rather than quoting the point estimate.
+- **Selection happens on validation**, never on test. If test informed a choice, say so — it stops
+  being a held-out number.
+- **Record the negative results.** A rung that does not beat the one below it is a result; MS2 is
+  graded on "early experiments and the reasoning for next-step decisions", not on wins.

@@ -18,8 +18,8 @@ Purpose: the third rung of the ladder the TF specified (mean -> TF-IDF + linear
          "this is not a scam" and "this is a scam" are near-identical to it.
 Inputs:  processed/<version>/modeling.parquet (the modeling subset saved by
          preprocess -- the same rows train_scorer.py uses), config/pipeline.yaml
-Outputs: scorer_v2/<version>/{metrics.json, manifest.json} and, for the best
-         configuration, the fine-tuned weights under scorer_v2/<version>/model/
+Outputs: scorer_v2/<version>[/<tag>]/{metrics.json, manifest.json}; weights only
+         with --save-model (~265MB), since a sweep does not need them
 
          NOT under scorer/<version>/: that directory is the deployed model and is
          DVC-tracked, so dropping ~250MB of research weights into it would push
@@ -378,6 +378,10 @@ def main():
     ap.add_argument("--freeze-layers", type=int, default=0,
                     help="freeze embeddings + this many lower transformer layers")
     ap.add_argument("--tag", default=None, help="suffix for the output dir, for sweeps")
+    ap.add_argument("--save-model", action="store_true",
+                    help="also write the fine-tuned weights (~265MB per run). Off by "
+                         "default: a sweep of 7 configurations would otherwise leave 1.8GB "
+                         "behind, and only a run that actually wins is worth keeping.")
     ap.add_argument("--bootstrap", type=int, default=1000)
     ap.add_argument("--device", default=None)
     ap.add_argument("--sample", type=int, default=None, help="debug: keep N rows")
@@ -423,7 +427,7 @@ def main():
 
     out_dir = data_path("scorer_v2", version) + (f"/{args.tag}" if args.tag else "")
     os.makedirs(out_dir, exist_ok=True)
-    if best_obj is not None:
+    if best_obj is not None and args.save_model:
         model, tok = best_obj
         model.encoder.save_pretrained(f"{out_dir}/model")
         tok.save_pretrained(f"{out_dir}/model")
@@ -438,7 +442,8 @@ def main():
                                     "device": str(device), "loss": args.loss,
                                     "mse_weight": args.mse_weight,
                                     "pair_cap": args.pair_cap,
-                                    "freeze_layers": args.freeze_layers},
+                                    "freeze_layers": args.freeze_layers,
+                                    "saved_weights": bool(args.save_model)},
                 "subset": subset_info, "results": results},
                f"{out_dir}/metrics.json")
     write_manifest(build_manifest(
@@ -450,7 +455,7 @@ def main():
                 "max_len": args.max_len, "text_variant": text_variant,
                 "target_variants": args.target_variants, "subset": subset_info},
         row_counts={"train": len(tr), "val": len(va), "test": len(te)},
-        output_files=["metrics.json", "model/"]), out_dir)
+        output_files=["metrics.json"] + (["model/"] if args.save_model else [])), out_dir)
 
     print_comparison(results, targets, best_key, version)
 
