@@ -7,7 +7,7 @@ A user enters a campaign brief (product, audience, tone, length, metric to optim
 returns a structured short-video script: hook, storyboard scenes, voiceover, on-screen text, CTA and
 estimated duration. We build preference pairs from historical TikTok engagement
 ([Shofo/shofo-tiktok-general-small](https://huggingface.co/datasets/Shofo/shofo-tiktok-general-small))
-and fine-tune an open-source LLM (Qwen2.5-1.5B-Instruct) with SFT → DPO.
+and fine-tune an open-source LLM (Qwen3.5-2B) with SFT → DPO.
 
 > Status: **Milestone 2 in progress** — see [docs/status.md](docs/status.md).
 
@@ -56,6 +56,7 @@ Which data version each container uses:
 | scorer | `processed/v1/videos.parquet`, modeling subset | `scorer/v1/{model.joblib,metrics.json}` | `data/scorer/v1.dvc` |
 | brief_builder | `processed/v1/`, modeling subset | `briefs/v1/` | — |
 | preference_builder | `briefs/v1/` | `prefs/v1/{shares,comments,saves}/` | — |
+| trainer (M2.10 zero-shot baseline) | `processed/v1/` + `scorer/v1/` + `Qwen/Qwen3.5-2B` @ `15852e8c` | `eval/v1/zero_shot/{results.jsonl,report.json}` | — (results copied to `docs/ms2/baseline/`) |
 
 **Sample version.** `make pipeline-sample` runs the same stages on 500 raw rows (`SAMPLE_N=500`,
 fixed seed) into `<stage>/sample/` instead of `v1/`. `data/raw/sample.dvc` and
@@ -83,7 +84,7 @@ uv run dvc status                     # local data matches the committed .dvc fi
 After a stage produces a new version: `uv run dvc add data/<stage>/<version>`, commit the new
 `.dvc` file, then `uv run dvc push`. DVC is already initialised — do **not** run `dvc init` again.
 
-## Data pipeline (M2.5–M2.6, M2.9)
+## Data pipeline (M2.5–M2.6, M2.9, M2.10)
 
 ```bash
 cp .env.example .env                          # STORAGE_MODE=local writes to ./data
@@ -91,13 +92,16 @@ docker compose build
 docker compose run --rm data_ingestion        # HF metadata.parquet -> data/raw/v1/
 docker compose run --rm preprocess            # -> data/processed/v1/videos.parquet
 docker compose run --rm scorer                # -> data/scorer/v1/model.joblib (~2 min)
+docker compose run --rm trainer               # zero-shot baseline -> data/eval/v1/zero_shot/ (CPU, ~20 min)
 ```
 
 Without Docker (from the repo root):
 `uv run --project src/data_ingestion python src/data_ingestion/ingest.py`, then
 `uv run --project src/preprocess python src/preprocess/preprocess.py`, then
-`uv run --project src/scorer python src/scorer/train_scorer.py`.
+`uv run --project src/scorer python src/scorer/train_scorer.py`, then
+`uv run --project src/trainer python src/trainer/baseline_generate.py`.
 Set `SAMPLE_N=1000` for a fast run. Scorer design and results: [src/scorer/README.md](src/scorer/README.md).
+Zero-shot baseline design and results: [docs/ms2/baseline/README.md](docs/ms2/baseline/README.md).
 
 `processed/v1/videos.parquet` has one row per video (34,525 in v1) with:
 `text` (caption + hashtags + on-screen text + transcript, the reward-model input),
@@ -109,8 +113,9 @@ EDA and findings: [notebooks/01_eda.ipynb](notebooks/01_eda.ipynb).
 One command (M2.11, see `Makefile`):
 
 ```bash
-make pipeline          # full run -> data/raw/v1/, data/processed/v1/
-make pipeline-sample   # 500-row smoke test -> data/raw/sample/, data/processed/sample/
+make pipeline          # full run -> data/{raw,processed,scorer,eval}/v1/
+make pipeline-sample   # 500-row smoke test (1 baseline brief) -> data/*/sample/
+make baseline          # only the M2.10 zero-shot baseline, on existing processed/ + scorer/
 make test              # unit tests
 make lint              # ruff
 ```

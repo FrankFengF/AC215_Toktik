@@ -2,6 +2,7 @@
 # docker compose run --rm data_ingestion
 # docker compose run --rm preprocess
 # docker compose run --rm scorer          (reads processed/, so run preprocess first)
+# docker compose run --rm trainer         (M2.10 zero-shot baseline; reads processed/ + scorer/)
 
 x-stage: &stage
   env_file: .env
@@ -33,3 +34,17 @@ services:
       context: ./src
       dockerfile: scorer/Dockerfile
     image: scriptcue/scorer:latest
+
+  trainer:
+    <<: *stage
+    build:
+      context: ./src
+      dockerfile: trainer/Dockerfile
+    image: scriptcue/trainer:latest
+    volumes:
+      - ./data:/app/data
+      - ./config:/app/config:ro
+      - hf_cache:/app/.cache/huggingface   # model weights survive between runs
+
+volumes:
+  hf_cache:

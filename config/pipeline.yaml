@@ -134,8 +134,25 @@ scorer:
   default_weights: {likes: 0.2, comments: 0.3, shares: 0.5}
 
 # ---- M2.10 baseline generation ----------------------------------------------
+# Zero-shot base LLM on CPU (no GPU in MS2). MS2 scope (decisions.md 2026-10-18):
+# take the n_briefs TRAIN videos the scorer rates highest (one per creator),
+# turn each into a Brief, generate a Script zero-shot, and score the real video
+# and the generated script with the same scorer.
 baseline:
-  base_model: Qwen/Qwen2.5-1.5B-Instruct
-  n_eval_briefs: 100
+  base_model: Qwen/Qwen3.5-2B     # replaces Qwen2.5-1.5B-Instruct (decisions.md 2026-10-18)
+  # Pinned HF commit so every run loads the same weights ("main" would drift).
+  base_model_revision: 15852e8c16360a2fea060d615a32b45270f8a8fc
+  split: train
+  n_briefs: 5                     # env BASELINE_N overrides (make pipeline-sample uses 1)
+  one_per_creator: true           # the top of the ranking is otherwise one creator's videos
+  optimize_for: shares            # every Brief gets this metric (largest default weight)
+  seed: 42
+  # Brief extraction (stand-in for the M2.7 Gemini step): greedy, short JSON.
+  brief_max_new_tokens: 256
+  brief_max_attempts: 3           # attempt 2+ samples; then the next-ranked video is used
+  brief_transcript_words: 250     # truncate long transcripts in the extraction prompt
+  # Script generation: Qwen3.5 non-thinking sampling settings (model card).
   max_new_tokens: 1024
   temperature: 0.7
+  top_p: 0.8
+  top_k: 20
