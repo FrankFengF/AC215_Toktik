@@ -7,7 +7,8 @@ Purpose: learn text -> the three engagement log-rates (likes / comments / shares
          one scalar score. Used downstream as the DPO pair threshold (M2.8), the
          offline eval metric (M3.4), the GRPO reward (M3.5) and the per-variant
          score in the UI (M2.13).
-Inputs:  processed/<version>/videos.parquet, config/pipeline.yaml, .env
+Inputs:  processed/<version>/modeling.parquet (the modeling subset saved by
+         preprocess), config/pipeline.yaml, .env
 Outputs: scorer/<version>/model.joblib, metrics.json, manifest.json
 Run:     uv run --project src/scorer python src/scorer/train_scorer.py --inspect
          uv run --project src/scorer python src/scorer/train_scorer.py
@@ -43,11 +44,10 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 
 from scorer.normalize import PercentileNormalizer
 from shared.config import data_version, load_config, sample_n
-from shared.io_utils import data_path, read_parquet, write_joblib, write_json
+from shared.io_utils import data_path, write_joblib, write_json
 from shared.manifest import build_manifest, write_manifest
-from shared.subset import select_modeling_rows
+from shared.subset import MODELING_FILE, load_modeling_rows
 
-INPUT_FILE = "videos.parquet"
 MODEL_FILE = "model.joblib"
 METRICS_FILE = "metrics.json"
 SEED = 42
@@ -505,9 +505,16 @@ def main():
     eng, sc = cfg["engagement"], cfg["scorer"]
     targets = list(eng["targets"])
 
+    # Train AND evaluate only on the shared modeling subset (rows with a real
+    # transcript), saved by preprocess. Stripping the caption -- which we must,
+    # since a generated script has none -- leaves a median of 2 words on the
+    # full dataset; those rows are a population we would never serve.
+    # Same rows as brief_builder.
     in_dir = data_path("processed", version)
-    df = read_parquet(f"{in_dir}/{INPUT_FILE}")
-    print(f"[scorer] read {len(df):,} rows from {in_dir}")
+    df, subset_info = load_modeling_rows(cfg, version)
+    print(f"[scorer] read {len(df):,} modeling-subset rows from {in_dir}/{MODELING_FILE} "
+          f"(of {subset_info['rows_in']:,}; transcript >= "
+          f"{subset_info['min_transcript_words']} words)")
 
     if args.inspect:
         inspect(df, targets)
@@ -516,19 +523,10 @@ def main():
     have_counts = check_columns(df, targets, list(eng["metrics"].keys()))
 
     if args.eb_diagnostic:
-        d, _ = select_modeling_rows(df, cfg)
-        eb_diagnostic(d, d[d["split"] == "train"], targets, eng)
+        eb_diagnostic(df, df[df["split"] == "train"], targets, eng)
         return
 
     df = take_sample(df, sample_n())
-    # Train AND evaluate only on the shared modeling subset (rows with a real
-    # transcript). Stripping the caption -- which we must, since a generated
-    # script has none -- leaves a median of 2 words on the full dataset; those
-    # rows are a population we would never serve. Same rows as brief_builder.
-    df, subset_info = select_modeling_rows(df, cfg)
-    print(f"[scorer] modeling_subset: {subset_info['rows_in']:,} -> "
-          f"{subset_info['rows_out']:,} rows "
-          f"(transcript >= {subset_info['min_transcript_words']} words)")
 
     tr = df[df["split"] == "train"].reset_index(drop=True)
     parts = {"val": df[df["split"] == "val"].reset_index(drop=True),
