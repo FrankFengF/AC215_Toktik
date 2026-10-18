@@ -104,6 +104,72 @@ class TextTargets(Dataset):
                  "attention_mask": self.enc["attention_mask"][i]}, self.Y[i])
 
 
+# ---- 2b. within-creator pairs and the ranking objective ---------------------
+# Why a ranking loss at all. The v1-vs-v2 comparison (docs/experiments.md 2) put
+# the blame on the objective rather than the architecture: under a pooled MSE,
+# predicting WHICH CREATOR posted a video buys most of the available squared
+# error, because creator identity explains ~65% of outcome variance. Ordering
+# two videos by the SAME creator buys almost none, and that is the thing we
+# need. A loss defined only on within-creator pairs cannot take that shortcut --
+# the creator is constant inside every pair, so the creator effect cancels.
+
+def make_within_creator_pairs(df, max_per_creator, seed=SEED):
+    """All (i, j) index pairs that share a creator, capped per creator.
+
+    The cap matters: train has 5,242 creators for 7,270 rows, but the largest
+    single creator has 149 videos and would contribute 11,026 of the 26,968
+    available pairs -- 41% of the objective from one account. Capping makes the
+    loss represent creators roughly equally instead.
+    """
+    rng = np.random.default_rng(seed)
+    out = []
+    for idx in df.groupby("creator").indices.values():
+        if len(idx) < 2:
+            continue
+        ii, jj = np.triu_indices(len(idx), k=1)
+        pairs = np.stack([idx[ii], idx[jj]], axis=1)
+        if len(pairs) > max_per_creator:
+            pairs = pairs[rng.choice(len(pairs), max_per_creator, replace=False)]
+        out.append(pairs)
+    return np.concatenate(out) if out else np.zeros((0, 2), dtype=int)
+
+
+class PairDataset(Dataset):
+    """Yields both members of a within-creator pair, pre-tokenised."""
+
+    def __init__(self, texts, Y, pairs, tokenizer, max_len):
+        self.enc = tokenizer(list(texts), truncation=True, max_length=max_len,
+                             padding="max_length", return_tensors="pt")
+        self.Y = torch.tensor(Y, dtype=torch.float32)
+        self.pairs = torch.tensor(pairs, dtype=torch.long)
+
+    def __len__(self):
+        return len(self.pairs)
+
+    def __getitem__(self, k):
+        i, j = self.pairs[k]
+        return ({"input_ids": self.enc["input_ids"][i],
+                 "attention_mask": self.enc["attention_mask"][i]},
+                {"input_ids": self.enc["input_ids"][j],
+                 "attention_mask": self.enc["attention_mask"][j]},
+                self.Y[i], self.Y[j])
+
+
+def ranknet_loss(si, sj, yi, yj, margin_eps=1e-6):
+    """RankNet: -log sigmoid((si - sj) * sign(yi - yj)), averaged over heads.
+
+    Pairs whose targets are tied contribute nothing (sign 0 masks them out).
+    Scale-free by construction, which is the point -- it asks only for the
+    ordering, which is exactly what every downstream consumer needs.
+    """
+    sign = torch.sign(yi - yj)
+    keep = sign.abs() > margin_eps
+    if keep.sum() == 0:
+        return (si.sum() * 0.0)
+    diff = (si - sj) * sign
+    return nn.functional.softplus(-diff)[keep].mean()
+
+
 # ---- 3. model ---------------------------------------------------------------
 class MultiHeadRegressor(nn.Module):
     """One shared encoder, one linear head per engagement metric.
@@ -116,12 +182,37 @@ class MultiHeadRegressor(nn.Module):
     0.34-0.42 (Spearman), so the gain may be small.
     """
 
-    def __init__(self, model_name, n_targets, dropout=0.1):
+    def __init__(self, model_name, n_targets, dropout=0.1, attn_impl=None):
         super().__init__()
-        self.encoder = AutoModel.from_pretrained(model_name)
+        # attn_impl="eager" is required on MPS: once lower layers are frozen,
+        # torch routes attention through scaled_dot_product_attention, whose MPS
+        # kernel raises NotImplementedError on dropout. CUDA keeps the faster
+        # SDPA path.
+        kw = {"attn_implementation": attn_impl} if attn_impl else {}
+        self.encoder = AutoModel.from_pretrained(model_name, **kw)
         hidden = self.encoder.config.hidden_size
         self.dropout = nn.Dropout(dropout)
         self.heads = nn.Linear(hidden, n_targets)
+
+    def freeze_lower(self, n_layers):
+        """Freeze embeddings and the first n transformer layers.
+
+        With 7,270 rows against 66M parameters the vanilla run overfits (train
+        loss falls, validation flat). Freezing the lower stack is the cheapest
+        way to cut effective capacity without touching the data.
+        """
+        if n_layers <= 0:
+            return 0
+        frozen = 0
+        for prm in self.encoder.embeddings.parameters():
+            prm.requires_grad = False
+            frozen += prm.numel()
+        layers = getattr(self.encoder, "transformer", self.encoder).layer
+        for layer in layers[:n_layers]:
+            for prm in layer.parameters():
+                prm.requires_grad = False
+                frozen += prm.numel()
+        return frozen
 
     def forward(self, input_ids, attention_mask):
         out = self.encoder(input_ids=input_ids, attention_mask=attention_mask)
@@ -153,13 +244,33 @@ def train_one(cfg, args, device, tr, va, te, targets, text_variant, target_varia
     Yz = {k: (v - mu) / sd for k, v in Y.items()}
 
     ds = {k: TextTargets(texts[k], Yz[k], tok, args.max_len) for k in texts}
-    dl_train = DataLoader(ds["train"], batch_size=args.batch_size, shuffle=True,
-                          drop_last=False)
     dl_eval = {k: DataLoader(ds[k], batch_size=args.batch_size * 2, shuffle=False)
                for k in ("val", "test")}
 
-    model = MultiHeadRegressor(args.model, len(targets)).to(device)
-    opt = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.01)
+    # Pointwise MSE iterates rows; the ranking losses iterate within-creator
+    # pairs. For `both`, one forward pass over the 2P texts of a pair batch
+    # serves both terms -- note that restricts the MSE term to rows that appear
+    # in some pair (the multi-video creators, ~38% of train).
+    pairwise = args.loss in ("pairwise", "both")
+    if pairwise:
+        pairs = make_within_creator_pairs(tr, args.pair_cap)
+        if len(pairs) == 0:
+            raise ValueError("no within-creator pairs in train -- use --loss mse")
+        print(f"    within-creator training pairs: {len(pairs):,} "
+              f"(cap {args.pair_cap}/creator)")
+        dl_train = DataLoader(PairDataset(texts["train"], Yz["train"], pairs, tok,
+                                          args.max_len),
+                              batch_size=args.batch_size, shuffle=True)
+    else:
+        dl_train = DataLoader(ds["train"], batch_size=args.batch_size, shuffle=True)
+
+    attn_impl = "eager" if device.type == "mps" else None
+    model = MultiHeadRegressor(args.model, len(targets), attn_impl=attn_impl).to(device)
+    if args.freeze_layers:
+        n = model.freeze_lower(args.freeze_layers)
+        print(f"    froze embeddings + {args.freeze_layers} layers ({n:,} params)")
+    opt = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad],
+                            lr=args.lr, weight_decay=0.01)
     total = len(dl_train) * args.epochs
     sched = get_linear_schedule_with_warmup(opt, int(0.1 * total), total)
     loss_fn = nn.MSELoss()
@@ -192,10 +303,21 @@ def train_one(cfg, args, device, tr, va, te, targets, text_variant, target_varia
     for ep in range(1, args.epochs + 1):
         model.train()
         t0, running = time.time(), 0.0
-        for step, (batch, y) in enumerate(dl_train, 1):
-            batch = {k: v.to(device) for k, v in batch.items()}
-            y = y.to(device)
-            loss = loss_fn(model(**batch), y)
+        for step, item in enumerate(dl_train, 1):
+            if pairwise:
+                bi, bj, yi, yj = item
+                bi = {k: v.to(device) for k, v in bi.items()}
+                bj = {k: v.to(device) for k, v in bj.items()}
+                yi, yj = yi.to(device), yj.to(device)
+                si, sj = model(**bi), model(**bj)
+                loss = ranknet_loss(si, sj, yi, yj)
+                if args.loss == "both":
+                    loss = loss + args.mse_weight * 0.5 * (loss_fn(si, yi) + loss_fn(sj, yj))
+            else:
+                batch, y = item
+                batch = {k: v.to(device) for k, v in batch.items()}
+                y = y.to(device)
+                loss = loss_fn(model(**batch), y)
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             opt.step()
@@ -245,6 +367,17 @@ def main():
                     help="default: the deployable one from config")
     ap.add_argument("--target-variants", default="raw,creator_resid",
                     help="eb is omitted by default: it is provably inert here")
+    ap.add_argument("--loss", default="mse", choices=["mse", "pairwise", "both"],
+                    help="mse = pointwise (the vanilla run); pairwise = RankNet over "
+                         "within-creator pairs; both = sum, weighted by --mse-weight")
+    ap.add_argument("--mse-weight", type=float, default=0.5,
+                    help="weight on the MSE term when --loss both")
+    ap.add_argument("--pair-cap", type=int, default=50,
+                    help="max within-creator training pairs per creator; the largest "
+                         "creator alone would otherwise contribute 41% of them")
+    ap.add_argument("--freeze-layers", type=int, default=0,
+                    help="freeze embeddings + this many lower transformer layers")
+    ap.add_argument("--tag", default=None, help="suffix for the output dir, for sweeps")
     ap.add_argument("--bootstrap", type=int, default=1000)
     ap.add_argument("--device", default=None)
     ap.add_argument("--sample", type=int, default=None, help="debug: keep N rows")
@@ -288,7 +421,7 @@ def main():
         if res["val_selection_score"] > best_score:
             best_score, best_key, best_obj = res["val_selection_score"], key, (model, tok)
 
-    out_dir = data_path("scorer_v2", version)
+    out_dir = data_path("scorer_v2", version) + (f"/{args.tag}" if args.tag else "")
     os.makedirs(out_dir, exist_ok=True)
     if best_obj is not None:
         model, tok = best_obj
@@ -302,13 +435,18 @@ def main():
                 "hyperparameters": {"model": args.model, "epochs": args.epochs,
                                     "batch_size": args.batch_size, "lr": args.lr,
                                     "max_len": args.max_len, "seed": SEED,
-                                    "device": str(device)},
+                                    "device": str(device), "loss": args.loss,
+                                    "mse_weight": args.mse_weight,
+                                    "pair_cap": args.pair_cap,
+                                    "freeze_layers": args.freeze_layers},
                 "subset": subset_info, "results": results},
                f"{out_dir}/metrics.json")
     write_manifest(build_manifest(
         stage="scorer_bert", data_version=version,
         input_version=f"processed/{version}",
         params={"model": args.model, "epochs": args.epochs, "lr": args.lr,
+                "loss": args.loss, "freeze_layers": args.freeze_layers,
+                "pair_cap": args.pair_cap, "mse_weight": args.mse_weight,
                 "max_len": args.max_len, "text_variant": text_variant,
                 "target_variants": args.target_variants, "subset": subset_info},
         row_counts={"train": len(tr), "val": len(va), "test": len(te)},
