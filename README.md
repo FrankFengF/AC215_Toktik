@@ -34,16 +34,47 @@ uv run pytest -q
 
 ## Data versioning
 
-Every stage writes its output to a versioned directory (`gs://scriptcue-ac215/<stage>/<version>/`)
-together with a `manifest.json` recording the input version, parameters, git commit and row counts.
+Three layers, from coarse to fine:
 
-| Container | Reads | Writes |
-|---|---|---|
-| data_ingestion | HF dataset (pinned revision) | `raw/v1/` |
-| preprocess | `raw/v1/` | `processed/v1/videos.parquet` |
-| brief_builder | `processed/v1/` | `briefs/v1/` |
-| preference_builder | `briefs/v1/` | `prefs/v1/{shares,comments,saves}/` |
-| scorer | `processed/v1/videos.parquet` | `scorer/v1/{model.joblib,metrics.json}` |
+1. **Versioned directories.** Every stage writes to `<stage>/<version>/` (locally `data/...`,
+   in the cloud `gs://scriptcue-ac215/...`). A new version (`v2`, ...) is created only when a
+   stage's output changes; adding a downstream stage does not bump upstream versions.
+2. **`manifest.json` in every output directory** (`src/shared/manifest.py`): stage,
+   `data_version`, `input_version`, `git_commit`, parameters and row counts. Chaining
+   `input_version → data_version` gives the lineage. The raw manifest also records the pinned
+   HF revision (`extra.hf_revision`), i.e. the dataset snapshot ID.
+3. **DVC** (M2.12) tracks the content hash of each data directory. Git stores only small
+   pointer files (`data/raw/v1.dvc`, `data/processed/v1.dvc`, each with an md5); the data
+   itself is pushed to the DVC remote `gs://scriptcue-ac215/dvc`.
+
+Which data version each container uses:
+
+| Container | Reads | Writes | Tracked by DVC |
+|---|---|---|---|
+| data_ingestion | HF `Shofo/shofo-tiktok-general-small` @ `93625fe8…` | `raw/v1/` | `data/raw/v1.dvc` |
+| preprocess | `raw/v1/` | `processed/v1/videos.parquet` | `data/processed/v1.dvc` |
+| scorer | `processed/v1/videos.parquet`, modeling subset | `scorer/v1/{model.joblib,metrics.json}` | to be added |
+| brief_builder | `processed/v1/`, modeling subset | `briefs/v1/` | — |
+| preference_builder | `briefs/v1/` | `prefs/v1/{shares,comments,saves}/` | — |
+
+**Modeling subset.** preprocess keeps all 34,525 videos. Every modeling stage (scorer,
+brief_builder, preference_builder) then reads the same subset — videos with a transcript of
+≥ 15 words (`modeling_subset` in `config/pipeline.yaml`, applied by
+`src/shared/subset.py:select_modeling_rows`, 8,919 rows in v1). The filter and its row counts
+are recorded in each consumer's manifest, so it does not create a new `processed` version;
+see section 8 of the EDA notebook and `docs/decisions.md` (2026-10-18).
+
+Getting the exact data without re-running the pipeline (needs
+`gcloud auth application-default login` once on a laptop):
+
+```bash
+uv sync
+uv run dvc pull                       # downloads data/raw/v1 and data/processed/v1
+uv run dvc status                     # local data matches the committed .dvc files?
+```
+
+After a stage produces a new version: `uv run dvc add data/<stage>/<version>`, commit the new
+`.dvc` file, then `uv run dvc push`. DVC is already initialised — do **not** run `dvc init` again.
 
 ## Data pipeline (M2.5–M2.6, M2.9)
 
