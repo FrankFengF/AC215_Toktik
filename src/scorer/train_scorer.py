@@ -45,6 +45,7 @@ from scorer.normalize import PercentileNormalizer
 from shared.config import data_version, load_config, sample_n
 from shared.io_utils import data_path, read_parquet, write_joblib, write_json
 from shared.manifest import build_manifest, write_manifest
+from shared.subset import select_modeling_rows
 
 INPUT_FILE = "videos.parquet"
 MODEL_FILE = "model.joblib"
@@ -123,45 +124,6 @@ def build_text(df, variant):
     if variant == "no_caption":
         return df["text"].fillna("").map(strip_caption)
     raise ValueError(f"unknown text variant: {variant!r}")
-
-
-def drop_unservable_rows(df, require_transcript, min_words):
-    """Keep only rows whose caption-free text is substantive enough to score.
-
-    Why this filter exists. preprocess builds `text` from caption + hashtags +
-    on-screen text + transcript, but only 23.9% of videos have on-screen text
-    and only 29.9% have a transcript -- for most rows the caption IS the text.
-    Strip it, as we must to match a generated script, and the median row drops
-    to 2 words; 55.7% of rows keep 3 or fewer.
-
-    Those rows cannot be scored from their text, and leaving them in measures a
-    population we will never serve: a generated Script always has a hook, a
-    voiceover, on-screen text and hashtags. Training and evaluating on the
-    text-bearing rows instead raises within-creator pairwise accuracy on shares
-    from 0.529 to 0.595 (docs/experiments.md).
-
-    Trade-off, stated for the report: this is the same "keep only rows with real
-    text" move the team rejected on 2026-10-13 for the dataset as a whole, and
-    for the same reason it costs rows. It is justified HERE and not there
-    because the reward model's job is scoring generated scripts, not
-    representing TikTok.
-    """
-    keep = pd.Series(True, index=df.index)
-    applied = []
-    if require_transcript:
-        if "has_transcript" not in df.columns:
-            raise KeyError("require_transcript is set but has_transcript is missing")
-        keep &= df["has_transcript"].astype(bool)
-        applied.append("has_transcript")
-    if min_words > 0:
-        words = df["text"].fillna("").map(strip_caption).str.split().str.len().fillna(0)
-        keep &= words >= min_words
-        applied.append(f">= {min_words} caption-free words")
-    if not applied:
-        return df
-    print(f"[scorer] servable-text filter ({', '.join(applied)}): "
-          f"{len(df):,} -> {int(keep.sum()):,} rows ({keep.mean():.1%} kept)")
-    return df[keep].reset_index(drop=True)
 
 
 # ---- 3. metadata features (the rung between "mean" and "TF-IDF") ------------
@@ -259,7 +221,7 @@ def eb_diagnostic(df, tr, targets, cfg_eng):
               f"  sd(raw)={raw.std():.4f}  Spearman(raw, eb)={rho:.6f}")
     print("\n  A Spearman of ~1.000 between the two targets means they induce the same")
     print("  ordering, so `eb` cannot change a rank-based result.")
-    print("  See docs/ms2/scorer/README_zh.md section 4.")
+    print("  See src/scorer/README.md section 5.")
 
 
 # ---- 5. metrics -------------------------------------------------------------
@@ -554,14 +516,19 @@ def main():
     have_counts = check_columns(df, targets, list(eng["metrics"].keys()))
 
     if args.eb_diagnostic:
-        d = drop_unservable_rows(df, bool(sc.get("require_transcript", False)),
-                                 int(sc.get("min_servable_words", 0)))
+        d, _ = select_modeling_rows(df, cfg)
         eb_diagnostic(d, d[d["split"] == "train"], targets, eng)
         return
 
     df = take_sample(df, sample_n())
-    df = drop_unservable_rows(df, bool(sc.get("require_transcript", False)),
-                              int(sc.get("min_servable_words", 0)))
+    # Train AND evaluate only on the shared modeling subset (rows with a real
+    # transcript). Stripping the caption -- which we must, since a generated
+    # script has none -- leaves a median of 2 words on the full dataset; those
+    # rows are a population we would never serve. Same rows as brief_builder.
+    df, subset_info = select_modeling_rows(df, cfg)
+    print(f"[scorer] modeling_subset: {subset_info['rows_in']:,} -> "
+          f"{subset_info['rows_out']:,} rows "
+          f"(transcript >= {subset_info['min_transcript_words']} words)")
 
     tr = df[df["split"] == "train"].reset_index(drop=True)
     parts = {"val": df[df["split"] == "val"].reset_index(drop=True),
@@ -731,8 +698,7 @@ def main():
     manifest = build_manifest(
         stage="scorer", data_version=version, input_version=f"processed/{version}",
         params={"scorer": sc, "selected": best, "sample_n": sample_n(),
-                "require_transcript": sc.get("require_transcript"),
-                "min_servable_words": sc.get("min_servable_words")},
+                "modeling_subset": subset_info},
         row_counts={"train": len(tr), "val": len(parts["val"]), "test": len(parts["test"])},
         output_files=[MODEL_FILE, METRICS_FILE],
         extra={"skipped_target_variants":

@@ -22,10 +22,10 @@ dataset:
 filters:
   min_views: 1000
   languages: ["en"]               # matched against caption OR audio language
-  # 76% of videos have no transcript (EDA 2026-10-13), so we do NOT drop them,
-  # and every non-empty transcript is kept as-is (no minimum length).
-  # Every kept video needs this many words across caption + hashtags +
-  # on-screen text + transcript (the "text" column the reward model reads).
+  # 76% of videos have no transcript (EDA 2026-10-13). preprocess does NOT drop
+  # them (the dataset stays general); modeling stages filter through
+  # `modeling_subset` below. Every kept video needs this many words across
+  # caption + hashtags + on-screen text + transcript (the "text" column).
   min_text_words: 5
   min_duration_s: 5
   max_duration_s: 180
@@ -65,6 +65,14 @@ split:
   val: 0.1
   test: 0.1
   seed: 42
+
+# ---- Modeling subset (shared by scorer, brief_builder, preference_builder) ----
+# preprocess keeps every video; modeling stages all read the SAME subset through
+# shared/subset.py. A Script's voiceover comes from the transcript, so rows
+# without one cannot become training scripts (docs/decisions.md 2026-10-18).
+modeling_subset:
+  require_transcript: true
+  min_transcript_words: 15        # plan 3.4's original floor; shorter cannot be split into hook/scenes/CTA
 
 # ---- M2.7 brief_builder ------------------------------------------------------
 brief_builder:
@@ -120,12 +128,6 @@ scorer:
   deploy_target_variant: creator_resid
 
   bootstrap_n: 1000               # resamples for the Spearman interval
-
-  # Train AND evaluate only on rows carrying a transcript (~10.3K of 34.5K).
-  # Stripping the caption -- which we must, since a generated script has none --
-  # leaves a median of 2 words across the full dataset.
-  require_transcript: true
-  min_servable_words: 0           # extra floor, 0 = off
 
   # Weights collapsing the three predicted percentiles into one scalar.
   # A PRODUCT decision, not a fitted quantity. Overridable per request.
