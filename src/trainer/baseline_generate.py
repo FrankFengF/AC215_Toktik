@@ -17,7 +17,7 @@ Outputs: eval/<version>/zero_shot/results.jsonl  one row per video
          eval/<version>/zero_shot/manifest.json
 Run:     uv run --project src/trainer python src/trainer/baseline_generate.py
          BASELINE_N=1 uv run --project src/trainer python src/trainer/baseline_generate.py
-         (CPU: ~1.5 tokens/s on e2-standard-4, so 5 videos take roughly 30-60 min;
+         (CPU: ~2 tokens/s on e2-standard-4, so 5 videos take ~20 min;
           the first run also downloads ~4.5 GB of weights into the HF cache)
 
 Read the comparison with care

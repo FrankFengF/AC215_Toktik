@@ -1,6 +1,6 @@
 #   make pipeline          full data pipeline  -> data/{raw,processed,scorer,eval}/v1/
 #   make pipeline-sample   500-row smoke test  -> data/{raw,processed,scorer,eval}/sample/
-#   make baseline          M2.10 zero-shot baseline only (CPU, ~30-60 min for 5 briefs)
+#   make baseline          M2.10 zero-shot baseline only (CPU, ~20 min for 5 briefs)
 #   make test / make lint
 
 # Recorded in every manifest.json.
