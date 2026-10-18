@@ -5,12 +5,14 @@ secrets/
 *service-account*.json
 application_default_credentials.json
 
-# ---- Data: only data/sample/ is tracked (via DVC, see M2.12) ----
-data/*
-!data/sample/
-data/sample/*
+# ---- Data: contents live in DVC (M2.12); git keeps only the *.dvc pointer files ----
+# Ignore every file under data/, but keep directories visible so the *.dvc files
+# (and the .gitignore files DVC writes next to them) can be committed.
+data/**
+!data/**/
+!data/**/*.dvc
+!data/**/.gitignore
 !data/sample/.gitkeep
-!data/sample/*.dvc
 
 # ---- Python ----
 __pycache__/

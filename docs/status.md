@@ -39,6 +39,9 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
   - [ ] Clean-VM run of `make pipeline-sample` + log `docs/ms2/logs/pipeline_run_<date>.log`
   - [ ] `make app` / `make run` (with M2.13)
 - [ ] **M2.12** Data version tracking (manifests + DVC)
+  - [x] Manifests with `git_commit` (re-ran `make pipeline` at `072be7a`; parquet md5 unchanged), DVC init, `data/raw/v1.dvc` + `data/processed/v1.dvc`, remote `gs://scriptcue-ac215/dvc`, README "Data versioning" table — 2026-10-17
+  - [ ] `dvc push` to GCS
+  - [ ] Add `data/scorer/v1.dvc` once the scorer is merged
 - [ ] **M2.13** App skeleton: api_service + frontend
 - [ ] **M2.14** Docs, evidence, `milestone2` branch, commit hash on Canvas
 - [ ] **M2.15** 15-min slides & Q&A rehearsal (10/19)
