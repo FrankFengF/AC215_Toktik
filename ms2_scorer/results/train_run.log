@@ -1,0 +1,78 @@
+/Users/myssh/Desktop/ScriptCue/repo/ms2_scorer/scorer/train_scorer.py:269: ConstantInputWarning: An input array is constant; the correlation coefficient is not defined.
+  rho = stats.spearmanr(y, p).statistic
+/Users/myssh/Desktop/ScriptCue/repo/ms2_scorer/scorer/train_scorer.py:269: ConstantInputWarning: An input array is constant; the correlation coefficient is not defined.
+  rho = stats.spearmanr(y, p).statistic
+/Users/myssh/Desktop/ScriptCue/repo/ms2_scorer/scorer/train_scorer.py:269: ConstantInputWarning: An input array is constant; the correlation coefficient is not defined.
+  rho = stats.spearmanr(y, p).statistic
+/Users/myssh/Desktop/ScriptCue/repo/ms2_scorer/scorer/train_scorer.py:269: ConstantInputWarning: An input array is constant; the correlation coefficient is not defined.
+  rho = stats.spearmanr(y, p).statistic
+/Users/myssh/Desktop/ScriptCue/repo/ms2_scorer/scorer/train_scorer.py:269: ConstantInputWarning: An input array is constant; the correlation coefficient is not defined.
+  rho = stats.spearmanr(y, p).statistic
+/Users/myssh/Desktop/ScriptCue/repo/ms2_scorer/scorer/train_scorer.py:269: ConstantInputWarning: An input array is constant; the correlation coefficient is not defined.
+  rho = stats.spearmanr(y, p).statistic
+[scorer] read 34,525 rows from ../data/processed/v1
+[scorer] servable-text filter (has_transcript): 34,525 -> 10,337 rows (29.9% kept)
+[scorer] train=8,428 val=935 test=974
+[scorer] rung 0 (mean) done
+[scorer] tfidf|full|raw                     features=29,102
+[scorer] tfidf|full|eb                      features=29,102
+[scorer] tfidf|full|creator_resid           features=29,102
+[scorer] tfidf|no_caption|raw               features=25,215
+[scorer] tfidf|no_caption|eb                features=25,215
+[scorer] tfidf|no_caption|creator_resid     features=25,215
+
+[scorer] selected tfidf|no_caption|creator_resid (val within-creator pair-acc=0.5272)
+[scorer] ceiling if captions were available: tfidf|full|eb (val within-creator pair-acc=0.5362) -- not servable
+
+================================================================================================
+TEST SPEARMAN   (* selected, ~ = 95% CI straddles zero, wc = within-creator)
+================================================================================================
+model|text|target                                  likes            comments              shares
+------------------------------------------------------------------------------------------------
+ mean                                       +0.0000    ~        +0.0000    ~        +0.0000    ~
+                                       wc-rho:   likes=+0.0000  comments=+0.0000  shares=+0.0000
+                                       pair-acc: likes=0.500/0.500  comments=0.500/0.500  shares=0.500/0.500
+ metadata|full|creator_resid                +0.2004             +0.0237    ~        +0.1778     
+                                       wc-rho:   likes=-0.0650  comments=+0.0137  shares=+0.0656
+                                       pair-acc: likes=0.572/0.496  comments=0.505/0.498  shares=0.562/0.538
+ metadata|full|eb                           +0.1922             +0.0306    ~        +0.1708     
+                                       wc-rho:   likes=-0.0200  comments=-0.0030  shares=+0.1088
+                                       pair-acc: likes=0.571/0.518  comments=0.508/0.489  shares=0.558/0.546
+ metadata|full|raw                          +0.1953             +0.0292    ~        +0.1736     
+                                       wc-rho:   likes=-0.0170  comments=-0.0030  shares=+0.1316
+                                       pair-acc: likes=0.571/0.518  comments=0.507/0.489  shares=0.559/0.551
+ metadata|no_caption|creator_resid          +0.2011             +0.0291    ~        +0.1863     
+                                       wc-rho:   likes=-0.0472  comments=+0.0404  shares=+0.0379
+                                       pair-acc: likes=0.572/0.505  comments=0.504/0.510  shares=0.566/0.548
+ metadata|no_caption|eb                     +0.1903             +0.0369    ~        +0.1894     
+                                       wc-rho:   likes=-0.0220  comments=+0.0470  shares=+0.0564
+                                       pair-acc: likes=0.571/0.515  comments=0.507/0.508  shares=0.568/0.550
+ metadata|no_caption|raw                    +0.1947             +0.0348    ~        +0.1915     
+                                       wc-rho:   likes=-0.0167  comments=+0.0478  shares=+0.0761
+                                       pair-acc: likes=0.572/0.521  comments=0.506/0.512  shares=0.569/0.556
+ tfidf|full|creator_resid                   +0.4202             +0.2770             +0.4325     
+                                       wc-rho:   likes=+0.1785  comments=+0.2376  shares=+0.2189
+                                       pair-acc: likes=0.642/0.553  comments=0.591/0.560  shares=0.645/0.620
+ tfidf|full|eb                              +0.4314             +0.3158             +0.4404     
+                                       wc-rho:   likes=+0.1906  comments=+0.2746  shares=+0.2537
+                                       pair-acc: likes=0.648/0.557  comments=0.603/0.591  shares=0.648/0.648
+ tfidf|full|raw                             +0.4311             +0.3142             +0.4424     
+                                       wc-rho:   likes=+0.1867  comments=+0.2854  shares=+0.2244
+                                       pair-acc: likes=0.646/0.555  comments=0.603/0.597  shares=0.648/0.637
+*tfidf|no_caption|creator_resid             +0.3223             +0.2441             +0.3625     
+                                       wc-rho:   likes=+0.2040  comments=+0.2904  shares=+0.2632
+                                       pair-acc: likes=0.606/0.571  comments=0.582/0.584  shares=0.621/0.640
+ tfidf|no_caption|eb                        +0.3418             +0.2876             +0.3752     
+                                       wc-rho:   likes=+0.2763  comments=+0.3114  shares=+0.2474
+                                       pair-acc: likes=0.618/0.593  comments=0.596/0.593  shares=0.628/0.630
+ tfidf|no_caption|raw                       +0.3416             +0.2842             +0.3773     
+                                       wc-rho:   likes=+0.3049  comments=+0.3124  shares=+0.2614
+                                       pair-acc: likes=0.617/0.602  comments=0.596/0.593  shares=0.629/0.637
+------------------------------------------------------------------------------------------------
+pair-acc is overall/within-creator: share of held-out pairs ordered
+correctly (TF requirement, and what M2.8 pair construction depends on).
+~ means the correlation is not distinguishable from no signal at all.
+If the selected row is marked ~, talk to the TF before building on this.
+
+[scorer] saved model to ../data/scorer/v1/model.joblib
+[scorer] manifest: ../data/scorer/v1/manifest.json

@@ -1,0 +1,60 @@
+# =============================================================================
+# ScriptCue M2.9 engagement scorer -- standalone config
+#
+# A frozen copy of the engagement / scorer sections of the main repo's
+# config/pipeline.yaml, so this folder runs on its own. Values that preprocess
+# owns (filters, split) are not repeated: this stage only reads its output.
+# =============================================================================
+
+data_version: v1
+
+engagement:
+  # Reward-model targets. Saves (collect_count) is computed upstream but is not
+  # a target (TF guidance 2026-10-12).
+  targets: [likes, comments, shares]
+  metrics:
+    likes: like_count
+    comments: comment_count
+    shares: share_count
+    saves: collect_count
+  # Empirical-Bayes prior, in "views worth of evidence". Kept so the `eb` target
+  # variant is reproducible -- see README_zh.md section 4 for why it turns out
+  # to do nothing on this corpus.
+  prior_beta: 1000
+  # Creator residual: only creators with at least this many videos get a mean.
+  min_creator_videos: 3
+  # Tails used by the binarised AUC.
+  high_quantile: 0.70
+  low_quantile: 0.30
+
+scorer:
+  tfidf_ngram_range: [1, 2]
+  tfidf_max_features: 200000
+  tfidf_min_df: 5                 # a bigram seen 4 times in 8k rows is noise
+  tfidf_max_df: 0.5               # drop near-universal terms, no contrast
+  ridge_alpha: 1.0
+
+  # Input variants: `full` is the text column as preprocess builds it;
+  # `no_caption` drops the [CAPTION] segment, which is the shape a GENERATED
+  # script has. Both are measured; only `no_caption` may be deployed.
+  text_variants: [full, no_caption]
+  deploy_text_variant: no_caption
+
+  # Training-target variants compared on validation:
+  #   raw            the *_log_rate column as preprocess ships it
+  #   eb             Empirical-Bayes smoothed rate (prior_beta above)
+  #   creator_resid  minus the creator's training mean
+  # The plan's bucketed-percentile variant was dropped -- see README_zh.md 5.
+  target_variants: [raw, eb, creator_resid]
+
+  bootstrap_n: 1000               # resamples for the Spearman interval
+
+  # Train AND evaluate only on rows carrying a transcript (~10.3K of 34.5K).
+  # Stripping the caption -- which we must, since a generated script has none --
+  # leaves a median of 2 words across the full dataset. See README_zh.md 3.2.
+  require_transcript: true
+  min_servable_words: 0           # extra floor, 0 = off
+
+  # Weights collapsing the three predicted percentiles into one scalar.
+  # A PRODUCT decision, not a fitted quantity. Overridable per request.
+  default_weights: {likes: 0.2, comments: 0.3, shares: 0.5}
