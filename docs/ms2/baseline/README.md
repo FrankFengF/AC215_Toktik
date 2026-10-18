@@ -9,7 +9,7 @@ config `config/pipeline.yaml` `baseline:`. Decisions: `docs/decisions.md` 2026-1
 |---|---|
 | `results.jsonl` | One row per video: brief, raw model output, parsed script, validity flags, latency, real vs zero-shot scores |
 | `report.json` | Aggregates below |
-| `manifest.json` | Lineage (processed/v1 + scorer/v1, git `32dae4c`, all `baseline:` params, pinned model revision) |
+| `manifest.json` | Lineage (processed/v1 + scorer/v1, git `32dae4c` = pre-rebase hash of `5f6b1a8`, same code; all `baseline:` params, pinned model revision) |
 | `run.log` | Console output of the Docker run (`docker compose run --rm trainer`, 2026-10-18) |
 | `../sample_io/zero_shot_{1,2,3}.json` | Brief → prompt → script examples (#3 is the schema failure) |
 
