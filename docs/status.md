@@ -28,10 +28,10 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
   - [ ] GPU VM (after quota)
 - [x] **M2.3** Repo skeleton & shared modules — 2026-10-12: directory layout, .gitignore, .env.example, config/pipeline.yaml, src/shared/{schemas,io_utils,manifest}.py, tests/unit/test_shared.py, CLAUDE.md
 - [x] **M2.4** EDA — 2026-10-13: notebooks/01_eda.ipynb (missing transcripts, views, language, filter funnel, rate distributions, creator-alone R²), figures in docs/ms2/eda/
-- [x] **M2.5** Container data_ingestion — 2026-10-13: src/data_ingestion/ (pinned HF revision, metadata parquet only, SAMPLE_N, manifest) → data/raw/v1/ (57,960 rows); log docs/ms2/logs/data_ingestion_v1.log; not yet uploaded to GCS
-- [x] **M2.6** Container preprocess — 2026-10-13: src/preprocess/ (filters, combined text + has_transcript, likes/comments/shares/saves per view + log10, creator-grouped split) → data/processed/v1/videos.parquet (34,525 rows); log docs/ms2/logs/preprocess_v1.log; not yet uploaded to GCS
+- [x] **M2.5** Container data_ingestion — 2026-10-13: src/data_ingestion/ (pinned HF revision, metadata parquet only, SAMPLE_N, manifest) → data/raw/v1/ (57,960 rows); log docs/ms2/logs/data_ingestion_v1.log; uploaded to GCS 2026-10-18 (`make upload`)
+- [x] **M2.6** Container preprocess — 2026-10-13: src/preprocess/ (filters, combined text + has_transcript, likes/comments/shares/saves per view + log10, creator-grouped split) → data/processed/v1/videos.parquet (34,525 rows); log docs/ms2/logs/preprocess_v1.log; uploaded to GCS 2026-10-18 (`make upload`)
 - [ ] **M2.7** Container brief_builder
-  - Note 2026-10-18: sample from `shared.subset.select_modeling_rows` (transcript ≥ 15 words). Plan's "prefer is_marketing" is nearly vacuous: only 142 train rows with a transcript are marketing — decide a replacement before building.
+  - Note 2026-10-18: sample from `processed/v1/modeling.parquet` via `shared.subset.load_modeling_rows` (transcript ≥ 15 words). Plan's "prefer is_marketing" is nearly vacuous: only 142 train rows with a transcript are marketing — decide a replacement before building.
 - [ ] **M2.8** Container preference_builder
 - [ ] **M2.9** Baseline 1: engagement scorer
   - [x] Merged into `src/scorer/` on shared config/io/manifest; grouped-CV ridge alpha — 2026-10-18, results in docs/ms2/scorer/
@@ -49,6 +49,8 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
   - [x] `data/scorer/v1.dvc` — 2026-10-18: scorer re-run in Docker at `93e78d4` on the DVC `processed/v1`; metrics.json byte-identical to docs/ms2/scorer/, predictions identical; pushed to the DVC remote
   - [x] EDA sections 8–10 use the shared modeling subset (`select_modeling_rows`) — 2026-10-18
   - [x] Sample data (plan M2.12.2): `data/raw/sample.dvc` + `data/processed/sample.dvc` from `make pipeline-sample` at `8feb806` (500 → 310 rows), pushed — 2026-10-18
+  - [x] `STORAGE_MODE=gcs` works: `make upload` copies `data/<stage>/{v1,sample}/` to `gs://scriptcue-ac215/<stage>/<version>/`; checked with the scorer container in gcs mode on `sample` — 2026-10-18
+  - [x] preprocess saves the modeling subset as `processed/<version>/modeling.parquet` (v1: 8,919 rows); scorer loads it via `shared.subset.load_modeling_rows`; scorer metrics unchanged — 2026-10-18
 - [ ] **M2.13** App skeleton: api_service + frontend
 - [ ] **M2.14** Docs, evidence, `milestone2` branch, commit hash on Canvas
 - [ ] **M2.15** 15-min slides & Q&A rehearsal (10/19)
