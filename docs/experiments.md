@@ -90,14 +90,19 @@ Holding the target variant fixed at `creator_resid`, so the encoder is the only 
 | **within-creator** | Spearman ρ | -0.139 | -0.221 | -0.120 |
 | **within-creator** | pairwise acc. | -0.056 | -0.024 | -0.074 |
 
-**All nine between-creator cells favour BERT; all six within-creator cells favour TF-IDF.** No
-exceptions. The same sign pattern appears on validation (810 rows, 34 creators) as on test (839
-rows, 42 creators) — two independent held-out sets — so the direction is not a single-split
-accident. The magnitudes are not stable (within-creator ρ on comments: −0.045 on val, −0.221 on
-test), which is what ~40 creators supports: trust the sign, not the size.
+In this run all nine between-creator cells favour BERT and all six within-creator cells favour
+TF-IDF, on validation as well as on test.
 
-Every BERT within-creator pairwise cell has an interval covering 0.500, on both val and test. On
-the primary estimand this model is **not distinguishable from a coin flip**.
+**The two halves of that are not equally well supported, and only one of them is the result.**
+
+- **The within-creator half is the finding.** Every BERT within-creator pairwise cell has an
+  interval covering 0.500, on both held-out sets: on the primary estimand this model is **not
+  distinguishable from a coin flip**. That is what "v2 did not work" means here.
+- **The between-creator half is a single run and is not claimed.** These are point estimates from
+  one seed with no repetition, and the magnitudes already move a lot between the two held-out sets
+  (within-creator ρ on comments: −0.045 on val, −0.221 on test). Repeat runs are under way on
+  `research/M2.9-v2-encoder` and the comparison is **deferred to MS3**; nothing in this entry
+  should be quoted as "the encoder beats v1 on the marginal metrics".
 
 ### Reading
 
@@ -121,28 +126,36 @@ generalising: 7,270 rows against 66M parameters, with no hyperparameter search a
 hyperparameters, a pointwise MSE objective and three epochs does not beat the bag-of-words rung on
 the metric that matters. Nothing here is tuned.
 
-### Follow-up work (not done)
+### Why it failed — open
 
-1. **Pairwise ranking objective.** The reading above implicates the loss, not the architecture:
-   MSE on a pooled target rewards getting the creator-level mean right. A RankNet-style objective
-   over within-creator pairs removes that shortcut and matches both the evaluation and DPO
-   downstream. Highest expected value; try before more tuning.
-2. **Hyperparameter search**: lower lr, freeze lower layers, stronger regularisation, fewer epochs,
-   early stopping on the within-creator criterion. The overfitting signature says a modest sweep
-   is warranted.
-3. **ModernBERT-base** as an alternative encoder (better tokeniser for hashtags and emoji).
-4. **Cluster bootstrap for within-creator Spearman.** `evaluate()` gives intervals for Spearman and
-   within-creator pairwise accuracy but not for within-creator Spearman, so the deltas in the table
-   above carry no error bars.
-5. **Single-head vs shared-encoder ablation.** v1's multi-output ridge shares nothing (three
-   independent regressions on one design matrix); v2 is the first place multi-task structure can
-   act, and it has not been isolated.
+The run has an overfitting signature (training loss falls steadily while validation is flat:
+0.899 → 0.734 → 0.618 against 0.508 → 0.519 → 0.508), and 7,270 rows against 66M parameters is
+thin. Several explanations are consistent with that and this run does not separate them:
+
+1. **The objective.** Under a pooled MSE, predicting which kind of account posted a video buys
+   most of the available squared error; ordering two videos by the same account buys almost none.
+2. **Capacity against signal.** Within creator the remaining signal is weak, and a high-capacity
+   model fits noise where a strongly regularised linear one cannot.
+3. **Domain mismatch.** DistilBERT is pretrained on well-formed English; the input here is ASR
+   transcript without punctuation, hashtag strings, emoji and on-screen text fragments.
+4. **Representation.** Mean-pooling 384 tokens into 768 dimensions discards the lexical
+   specificity that TF-IDF keeps across 25,215 features — plausibly where the signal lives.
+5. **Measurement.** 42 test creators and 462 within-creator pairs may simply be too few to resolve
+   the differences being asked about.
+
+**Which of these binds is an open question, and the work is continuing on
+`research/M2.9-v2-encoder`. Those results are reserved for the MS3 report.**
 
 ### Status
 
-**v1 remains the scorer.** v2 is research in progress on `research/M2.9-v2-encoder` and must not be
-merged as the production scorer. `torch` / `transformers` sit in an opt-in `bert` dependency group
-in `src/scorer/pyproject.toml`, so the container image is unaffected.
+**The first version of v2 failed on the primary estimand, and the reason is still open.**
+v1 (TF-IDF + ridge) remains the scorer. The encoder work stays on `research/M2.9-v2-encoder`, is
+not merged, and its later results are reserved for MS3. `torch` / `transformers` sit in an opt-in
+`bert` dependency group in `src/scorer/pyproject.toml`, so the container image is unaffected.
+
+For MS2 the conclusion is the ladder itself: mean → TF-IDF + ridge → fine-tuned encoder was built
+and measured end to end, the third rung did not beat the second on the metric the product depends
+on, and the deployed component is unchanged for a stated reason.
 
 Artefacts: `docs/ms2/scorer/bert/` (metrics, manifest, training log). Weights go to
 `data/scorer_v2/v1/model/` and are not committed.
