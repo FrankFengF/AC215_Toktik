@@ -9,5 +9,7 @@
 [preprocess]   after_not_ai            35,142
 [preprocess]   after_min_text          34,525
 [preprocess] splits: {'train': 27761, 'test': 3422, 'val': 3342}, has_transcript: 29.9%
+[preprocess] modeling subset: 34,525 -> 8,919 rows {'train': 7270, 'test': 839, 'val': 810}
 [preprocess] saved 34,525 rows to /app/data/processed/v1/videos.parquet
+[preprocess] saved 8,919 rows to /app/data/processed/v1/modeling.parquet
 [preprocess] manifest: /app/data/processed/v1/manifest.json

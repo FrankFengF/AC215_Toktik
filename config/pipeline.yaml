@@ -67,8 +67,10 @@ split:
   seed: 42
 
 # ---- Modeling subset (shared by scorer, brief_builder, preference_builder) ----
-# preprocess keeps every video; modeling stages all read the SAME subset through
-# shared/subset.py. A Script's voiceover comes from the transcript, so rows
+# preprocess keeps every video in videos.parquet and saves this subset as
+# processed/<version>/modeling.parquet; modeling stages all load that file through
+# shared/subset.py (load_modeling_rows checks it was built with these values, so
+# re-run preprocess after changing them). A Script's voiceover comes from the transcript, so rows
 # without one cannot become training scripts (docs/decisions.md 2026-10-18).
 modeling_subset:
   require_transcript: true

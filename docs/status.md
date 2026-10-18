@@ -28,10 +28,10 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
   - [ ] GPU VM (after quota)
 - [x] **M2.3** Repo skeleton & shared modules — 2026-10-12: directory layout, .gitignore, .env.example, config/pipeline.yaml, src/shared/{schemas,io_utils,manifest}.py, tests/unit/test_shared.py, CLAUDE.md
 - [x] **M2.4** EDA — 2026-10-13: notebooks/01_eda.ipynb (missing transcripts, views, language, filter funnel, rate distributions, creator-alone R²), figures in docs/ms2/eda/
-- [x] **M2.5** Container data_ingestion — 2026-10-13: src/data_ingestion/ (pinned HF revision, metadata parquet only, SAMPLE_N, manifest) → data/raw/v1/ (57,960 rows); log docs/ms2/logs/data_ingestion_v1.log; not yet uploaded to GCS
-- [x] **M2.6** Container preprocess — 2026-10-13: src/preprocess/ (filters, combined text + has_transcript, likes/comments/shares/saves per view + log10, creator-grouped split) → data/processed/v1/videos.parquet (34,525 rows); log docs/ms2/logs/preprocess_v1.log; not yet uploaded to GCS
+- [x] **M2.5** Container data_ingestion — 2026-10-13: src/data_ingestion/ (pinned HF revision, metadata parquet only, SAMPLE_N, manifest) → data/raw/v1/ (57,960 rows); log docs/ms2/logs/data_ingestion_v1.log; uploaded to GCS 2026-10-18 (`make upload`)
+- [x] **M2.6** Container preprocess — 2026-10-13: src/preprocess/ (filters, combined text + has_transcript, likes/comments/shares/saves per view + log10, creator-grouped split) → data/processed/v1/videos.parquet (34,525 rows); log docs/ms2/logs/preprocess_v1.log; uploaded to GCS 2026-10-18 (`make upload`)
 - [ ] **M2.7** Container brief_builder
-  - Note 2026-10-18: sample from `shared.subset.select_modeling_rows` (transcript ≥ 15 words). Plan's "prefer is_marketing" is nearly vacuous: only 142 train rows with a transcript are marketing — decide a replacement before building.
+  - Note 2026-10-18: sample from `processed/v1/modeling.parquet` via `shared.subset.load_modeling_rows` (transcript ≥ 15 words). Plan's "prefer is_marketing" is nearly vacuous: only 142 train rows with a transcript are marketing — decide a replacement before building.
 - [ ] **M2.8** Container preference_builder
 - [ ] **M2.9** Baseline 1: engagement scorer
   - [x] Merged into `src/scorer/` on shared config/io/manifest; grouped-CV ridge alpha — 2026-10-18, results in docs/ms2/scorer/
@@ -53,11 +53,15 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
   - [x] Makefile: `pipeline`, `pipeline-sample` (500 rows → `data/*/sample/`), `test`, `lint` — 2026-10-14
   - [ ] Clean-VM run of `make pipeline-sample` + log `docs/ms2/logs/pipeline_run_<date>.log`
   - [ ] `make app` / `make run` (with M2.13)
-- [ ] **M2.12** Data version tracking (manifests + DVC)
+- [x] **M2.12** Data version tracking (manifests + DVC)
   - [x] Manifests with `git_commit` (re-ran `make pipeline` at `072be7a`; parquet md5 unchanged), DVC init, `data/raw/v1.dvc` + `data/processed/v1.dvc`, remote `gs://scriptcue-ac215/dvc`, README "Data versioning" table — 2026-10-17
   - [x] `dvc push` to GCS — 2026-10-17, 311 MB in `gs://scriptcue-ac215/dvc`
-  - [ ] Add `data/scorer/v1.dvc` (scorer is merged; needs a local `data/scorer/v1` run)
+  - [x] `data/scorer/v1.dvc` — 2026-10-18: scorer re-run in Docker at `93e78d4` on the DVC `processed/v1`; metrics.json byte-identical to docs/ms2/scorer/, predictions identical; pushed to the DVC remote
   - [x] EDA sections 8–10 use the shared modeling subset (`select_modeling_rows`) — 2026-10-18
+  - [x] Sample data (plan M2.12.2): `data/raw/sample.dvc` + `data/processed/sample.dvc` from `make pipeline-sample` at `8feb806` (500 → 310 rows), pushed — 2026-10-18
+  - [x] `STORAGE_MODE=gcs` works: `make upload` copies `data/<stage>/{v1,sample}/` to `gs://scriptcue-ac215/<stage>/<version>/`; checked with the scorer container in gcs mode on `sample` — 2026-10-18
+  - [x] preprocess saves the modeling subset as `processed/<version>/modeling.parquet` (v1: 8,919 rows); scorer loads it via `shared.subset.load_modeling_rows`; scorer metrics unchanged — 2026-10-18
+  - [x] Docs for data access after PR #5: README (dvc pull / `STORAGE_MODE=gcs` / publishing a version, scorer pickle bytes, root-owned dirs), docs/setup.md (`dvc pull` on onboarding), scorer README input, EDA notebook text, docs/ms2/logs/preprocess_v1.log re-run at `f9b2f52` (parquets byte-identical) — 2026-10-18
 - [ ] **M2.13** App skeleton: api_service + frontend
 - [ ] **M2.14** Docs, evidence, `milestone2` branch, commit hash on Canvas
 - [ ] **M2.15** 15-min slides & Q&A rehearsal (10/19)

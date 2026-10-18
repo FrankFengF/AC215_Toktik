@@ -16,9 +16,14 @@ Purpose: the third rung of the ladder the TF specified (mean -> TF-IDF + linear
          contextual encoder beat the bag-of-words scorer by MORE than the
          confidence intervals allow? TF-IDF cannot see word order, so
          "this is not a scam" and "this is a scam" are near-identical to it.
-Inputs:  processed/<version>/videos.parquet, config/pipeline.yaml, .env
-Outputs: scorer/<version>/bert/{metrics.json, manifest.json} and, for the best
-         configuration, the fine-tuned weights under .../bert/model/
+Inputs:  processed/<version>/modeling.parquet (the modeling subset saved by
+         preprocess -- the same rows train_scorer.py uses), config/pipeline.yaml
+Outputs: scorer_v2/<version>/{metrics.json, manifest.json} and, for the best
+         configuration, the fine-tuned weights under scorer_v2/<version>/model/
+
+         NOT under scorer/<version>/: that directory is the deployed model and is
+         DVC-tracked, so dropping ~250MB of research weights into it would push
+         them to the bucket as part of the production artefact.
 Run:     uv run --project src/scorer --group bert \
              python src/scorer/train_scorer_bert.py
          uv run --project src/scorer --group bert \
@@ -50,12 +55,11 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 
 from scorer.train_scorer import apply_target, build_text, evaluate, fit_target, take_sample
 from shared.config import data_version, load_config, sample_n
-from shared.io_utils import data_path, read_parquet, write_json
+from shared.io_utils import data_path, write_json
 from shared.manifest import build_manifest, write_manifest
-from shared.subset import select_modeling_rows
+from shared.subset import MODELING_FILE, load_modeling_rows
 
 SEED = 42
-INPUT_FILE = "videos.parquet"
 
 
 # ---- 1. reproducibility and device -----------------------------------------
@@ -256,9 +260,14 @@ def main():
     device = pick_device(args.device)
     print(f"[bert] device={device}  model={args.model}")
 
-    df = read_parquet(f"{data_path('processed', version)}/{INPUT_FILE}")
-    df, subset_info = select_modeling_rows(df, cfg)
-    print(f"[bert] modeling subset: {subset_info}")
+    # The same rows train_scorer.py reads, loaded the same way: comparability
+    # between the two rungs depends on it, and load_modeling_rows refuses the
+    # file if modeling_subset has changed since preprocess ran.
+    df, subset_info = load_modeling_rows(cfg, version)
+    print(f"[bert] read {len(df):,} modeling-subset rows from "
+          f"{data_path('processed', version)}/{MODELING_FILE} "
+          f"(of {subset_info['rows_in']:,}; transcript >= "
+          f"{subset_info['min_transcript_words']} words)")
     n = args.sample or sample_n()
     if n:
         df = take_sample(df, n)
@@ -279,7 +288,7 @@ def main():
         if res["val_selection_score"] > best_score:
             best_score, best_key, best_obj = res["val_selection_score"], key, (model, tok)
 
-    out_dir = data_path("scorer", version) + "/bert"
+    out_dir = data_path("scorer_v2", version)
     os.makedirs(out_dir, exist_ok=True)
     if best_obj is not None:
         model, tok = best_obj

@@ -1,5 +1,6 @@
 #   make pipeline          full data pipeline  -> data/{raw,processed,scorer}/v1/
 #   make pipeline-sample   500-row smoke test  -> data/{raw,processed,scorer}/sample/
+#   make upload           copy data/<stage>/<version>/ to gs://$GCS_BUCKET/ (for STORAGE_MODE=gcs)
 #   make test / make lint
 
 # Recorded in every manifest.json.
@@ -8,7 +9,7 @@ export GIT_COMMIT := $(shell git rev-parse --short HEAD)
 # Own "sample" version so it never overwrites v1; local only.
 SAMPLE_ENV := -e SAMPLE_N=500 -e DATA_VERSION=sample -e STORAGE_MODE=local
 
-.PHONY: pipeline pipeline-sample test lint
+.PHONY: pipeline pipeline-sample upload test lint
 
 .env:
 	cp .env.example .env
@@ -25,6 +26,20 @@ pipeline-sample: .env
 	docker compose run --rm $(SAMPLE_ENV) data_ingestion
 	docker compose run --rm $(SAMPLE_ENV) preprocess
 	docker compose run --rm $(SAMPLE_ENV) scorer
+
+# Containers in STORAGE_MODE=gcs read gs://$GCS_BUCKET/<stage>/<version>/. DVC's copy
+# (gs://.../dvc/) is content-addressed and cannot be read by path, so upload the
+# versioned directories themselves. rsync never deletes anything in the bucket.
+UPLOAD_VERSIONS ?= v1 sample
+GCS_BUCKET ?= $(shell sed -n 's/^GCS_BUCKET=//p' .env 2>/dev/null)
+
+upload: .env
+	@test -n "$(GCS_BUCKET)" || { echo "GCS_BUCKET is empty in .env"; exit 1; }
+	@for v in $(UPLOAD_VERSIONS); do for d in data/*/$$v; do \
+		[ -d "$$d" ] || continue; \
+		echo "$$d -> gs://$(GCS_BUCKET)/$${d#data/}"; \
+		gcloud storage rsync --recursive "$$d" "gs://$(GCS_BUCKET)/$${d#data/}" || exit 1; \
+	done; done
 
 test:
 	uv run pytest -q

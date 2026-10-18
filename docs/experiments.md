@@ -141,7 +141,7 @@ merged as the production scorer. `torch` / `transformers` sit in an opt-in `bert
 in `src/scorer/pyproject.toml`, so the container image is unaffected.
 
 Artefacts: `docs/ms2/scorer/bert/` (metrics, manifest, training log). Weights go to
-`data/scorer/v1/bert/model/` and are not committed.
+`data/scorer_v2/v1/model/` and are not committed.
 
 Reproduce:
 ```
