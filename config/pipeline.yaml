@@ -22,10 +22,10 @@ dataset:
 filters:
   min_views: 1000
   languages: ["en"]               # matched against caption OR audio language
-  # 76% of videos have no transcript (EDA 2026-10-13), so we do NOT drop them,
-  # and every non-empty transcript is kept as-is (no minimum length).
-  # Every kept video needs this many words across caption + hashtags +
-  # on-screen text + transcript (the "text" column the reward model reads).
+  # 76% of videos have no transcript (EDA 2026-10-13). preprocess does NOT drop
+  # them (the dataset stays general); modeling stages filter through
+  # `modeling_subset` below. Every kept video needs this many words across
+  # caption + hashtags + on-screen text + transcript (the "text" column).
   min_text_words: 5
   min_duration_s: 5
   max_duration_s: 180
@@ -41,8 +41,10 @@ engagement:
     saves: collect_count          # kept for analysis; not a reward-model target
   # Reward-model targets for MS2 (TF guidance 2026-10-12): per-view rates of these
   targets: [likes, comments, shares]
-  # ---- Used later by preference_builder (MS3), not by preprocess ----
-  # Smoothed rate = (count + alpha) / (views + beta), alpha = global_mean_rate * beta
+  # ---- Used later by scorer (M2.9) / preference_builder (MS3), not by preprocess ----
+  # Smoothed rate = (count + alpha) / (views + beta), alpha = global_mean_rate * beta.
+  # scorer keeps this only for its `eb` target variant, which turns out to be
+  # inert on this corpus (median 15M views) -- see docs/ms2/scorer/eb_diagnostic.txt
   prior_beta: 1000
   # Bucketed percentiles: log10(views) bins x duration bins
   log10_view_bin_width: 1.0
@@ -64,6 +66,14 @@ split:
   test: 0.1
   seed: 42
 
+# ---- Modeling subset (shared by scorer, brief_builder, preference_builder) ----
+# preprocess keeps every video; modeling stages all read the SAME subset through
+# shared/subset.py. A Script's voiceover comes from the transcript, so rows
+# without one cannot become training scripts (docs/decisions.md 2026-10-18).
+modeling_subset:
+  require_transcript: true
+  min_transcript_words: 15        # plan 3.4's original floor; shorter cannot be split into hook/scenes/CTA
+
 # ---- M2.7 brief_builder ------------------------------------------------------
 brief_builder:
   n_train: 2000                   # MS2: 2,000-5,000
@@ -83,10 +93,45 @@ preference_builder:
   seed: 42
 
 # ---- M2.9 scorer -------------------------------------------------------------
+# TF-IDF + multi-output ridge over the engagement.targets log-rates (not the
+# plan's per-metric logistic regression: preprocess ships continuous targets and
+# every downstream consumer only needs a ranking). Reads engagement.* above too.
 scorer:
   tfidf_ngram_range: [1, 2]
-  tfidf_max_features: 50000
-  logreg_C: 1.0
+  tfidf_max_features: 200000
+  tfidf_min_df: 5                 # a bigram seen 4 times in 8k rows is noise
+  tfidf_max_df: 0.5               # drop near-universal terms, no contrast
+  # Ridge alpha for the TF-IDF rung is chosen per (text, target) variant by
+  # GroupKFold over TRAIN creators, scored by within-creator Spearman of the
+  # out-of-fold predictions (not overall Spearman -- see docs/decisions.md).
+  # ridge_alpha is used by the metadata rung and as the fallback when the grid
+  # is empty or there are too few creators to fold.
+  ridge_alpha_grid: [0.3, 1, 3, 10, 30, 100]
+  cv_folds: 5
+  ridge_alpha: 1.0
+
+  # Input variants: `full` is the text column as preprocess builds it;
+  # `no_caption` drops the [CAPTION] segment, which is the shape a GENERATED
+  # script has. Both are measured; only `no_caption` may be deployed.
+  text_variants: [full, no_caption]
+  deploy_text_variant: no_caption
+
+  # Training-target variants compared on validation:
+  #   raw            the *_log_rate column as preprocess ships it
+  #   eb             Empirical-Bayes smoothed rate (engagement.prior_beta)
+  #   creator_resid  minus the creator's training mean
+  target_variants: [raw, eb, creator_resid]
+  # Target variant of the SAVED model. Pinned rather than chosen by val argmax:
+  # the three are indistinguishable on val, and creator confounding is the main
+  # threat, so we deploy the one that removes the creator mean (decisions.md
+  # 2026-10-18). Leave empty to fall back to val argmax.
+  deploy_target_variant: creator_resid
+
+  bootstrap_n: 1000               # resamples for the Spearman interval
+
+  # Weights collapsing the three predicted percentiles into one scalar.
+  # A PRODUCT decision, not a fitted quantity. Overridable per request.
+  default_weights: {likes: 0.2, comments: 0.3, shares: 0.5}
 
 # ---- M2.10 baseline generation ----------------------------------------------
 baseline:

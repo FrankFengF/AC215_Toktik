@@ -1,0 +1,21 @@
+[scorer] read 34,525 rows from data/processed/v1
+
+=== EB diagnostic: does the prior move anything? ===
+target: log10((count + alpha)/(views + beta)),  beta = 1000
+prior weight on a row = beta / (views + beta)
+
+  weight q0.01  1.041e-05  (0.0010%)
+  weight q0.1   2.330e-05  (0.0023%)
+  weight q0.5   6.811e-05  (0.0068%)
+  weight q0.9   2.408e-04  (0.0241%)
+  weight q0.99  1.094e-01  (10.9416%)
+  rows with weight > 1%   : 259 / 8,919 (2.904%)
+
+  per metric, eb vs raw on the same rows:
+    likes     alpha=  130.88  |eb-raw| median=0.00001  sd(raw)=0.2115  Spearman(raw, eb)=0.999838
+    comments  alpha=    0.69  |eb-raw| median=0.00005  sd(raw)=0.4388  Spearman(raw, eb)=0.998922
+    shares    alpha=    7.93  |eb-raw| median=0.00003  sd(raw)=0.6267  Spearman(raw, eb)=0.998206
+
+  A Spearman of ~1.000 between the two targets means they induce the same
+  ordering, so `eb` cannot change a rank-based result.
+  See src/scorer/README.md section 5.
