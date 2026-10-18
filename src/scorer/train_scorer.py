@@ -738,9 +738,16 @@ def main():
         extra={"skipped_target_variants":
                [v for v in sc["target_variants"] if v not in variants]},
     )
+    manifest_path = write_manifest(manifest, out_dir)
     print_table(results, targets, best)
     print(f"\n[scorer] saved model to {out_dir}/{MODEL_FILE}")
-    print(f"[scorer] manifest: {write_manifest(manifest, out_dir)}")
+    print(f"[scorer] manifest: {manifest_path}")
+
+
+def _fmt(v, spec):
+    # metrics come back as None when a split is too small to have any pairs
+    # (e.g. `make pipeline-sample`); print n/a instead of crashing the report
+    return "n/a" if v is None else format(v, spec)
 
 
 def print_table(results, targets, best):
@@ -756,13 +763,14 @@ def print_table(results, targets, best):
         row = f"{'*' if key == best else ' '}{key:35s}"
         for m in targets:
             ev = results[key]["test"][m]
-            row += f"{ev['spearman']:>+15.4f}{'' if ev.get('significant', True) else '~':>5s}"
+            row += f"{_fmt(ev['spearman'], '>+15.4f'):>15s}{'' if ev.get('significant', True) else '~':>5s}"
         print(row)
         print(f"{'':36s}   wc-rho:   " + "  ".join(
-            f"{m}={results[key]['test'][m]['within_creator_spearman']:+.4f}" for m in targets))
+            f"{m}={_fmt(results[key]['test'][m]['within_creator_spearman'], '+.4f')}"
+            for m in targets))
         print(f"{'':36s}   pair-acc: " + "  ".join(
-            f"{m}={results[key]['test'][m]['pairwise_accuracy']:.3f}"
-            f"/{results[key]['test'][m]['pairwise_accuracy_within_creator']:.3f}"
+            f"{m}={_fmt(results[key]['test'][m]['pairwise_accuracy'], '.3f')}"
+            f"/{_fmt(results[key]['test'][m]['pairwise_accuracy_within_creator'], '.3f')}"
             for m in targets))
     print("-" * 96)
     print("pair-acc is overall/within-creator: share of held-out pairs ordered")

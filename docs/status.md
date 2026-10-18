@@ -35,7 +35,7 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
 - [ ] **M2.9** Baseline 1: engagement scorer
   - [x] Merged into `src/scorer/` on shared config/io/manifest; grouped-CV ridge alpha — 2026-10-18, results in docs/ms2/scorer/
   - [x] Deployed target variant pinned to `creator_resid` (decisions.md 2026-10-18)
-  - [ ] Dockerfile + compose service
+  - [x] Container: src/scorer/Dockerfile, compose service `scorer`, in `make pipeline` after preprocess — 2026-10-18; full v1 run in Docker ~2 min → data/scorer/v1/
 - [ ] **M2.10** Baseline 2: open LLM zero-shot (optional SFT)
 - [ ] **M2.11** One-command pipeline (docker compose + Makefile)
   - [x] Makefile: `pipeline`, `pipeline-sample` (500 rows → `data/*/sample/`), `test`, `lint` — 2026-10-14

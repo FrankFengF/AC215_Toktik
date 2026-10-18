@@ -1,5 +1,5 @@
-#   make pipeline          full data pipeline  -> data/{raw,processed}/v1/
-#   make pipeline-sample   500-row smoke test  -> data/{raw,processed}/sample/
+#   make pipeline          full data pipeline  -> data/{raw,processed,scorer}/v1/
+#   make pipeline-sample   500-row smoke test  -> data/{raw,processed,scorer}/sample/
 #   make test / make lint
 
 # Recorded in every manifest.json.
@@ -18,11 +18,13 @@ pipeline: .env
 	docker compose build
 	docker compose run --rm data_ingestion
 	docker compose run --rm preprocess
+	docker compose run --rm scorer
 
 pipeline-sample: .env
 	docker compose build
 	docker compose run --rm $(SAMPLE_ENV) data_ingestion
 	docker compose run --rm $(SAMPLE_ENV) preprocess
+	docker compose run --rm $(SAMPLE_ENV) scorer
 
 test:
 	uv run pytest -q

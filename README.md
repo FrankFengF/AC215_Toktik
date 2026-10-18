@@ -43,20 +43,22 @@ together with a `manifest.json` recording the input version, parameters, git com
 | preprocess | `raw/v1/` | `processed/v1/videos.parquet` |
 | brief_builder | `processed/v1/` | `briefs/v1/` |
 | preference_builder | `briefs/v1/` | `prefs/v1/{shares,comments,saves}/` |
-| scorer | `briefs/v1/` | `scorer/v1/` |
+| scorer | `processed/v1/videos.parquet` | `scorer/v1/{model.joblib,metrics.json}` |
 
-## Data pipeline (M2.5–M2.6)
+## Data pipeline (M2.5–M2.6, M2.9)
 
 ```bash
 cp .env.example .env                          # STORAGE_MODE=local writes to ./data
 docker compose build
 docker compose run --rm data_ingestion        # HF metadata.parquet -> data/raw/v1/
 docker compose run --rm preprocess            # -> data/processed/v1/videos.parquet
+docker compose run --rm scorer                # -> data/scorer/v1/model.joblib (~2 min)
 ```
 
 Without Docker (from the repo root):
 `uv run --project src/data_ingestion python src/data_ingestion/ingest.py`, then
-`uv run --project src/preprocess python src/preprocess/preprocess.py`.
+`uv run --project src/preprocess python src/preprocess/preprocess.py`, then
+`uv run --project src/scorer python src/scorer/train_scorer.py`.
 Set `SAMPLE_N=1000` for a fast run.
 
 `processed/v1/videos.parquet` has one row per video (34,525 in v1) with:
