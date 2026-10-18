@@ -129,7 +129,8 @@ def build_text(df, variant):
 # ---- 3. metadata features (the rung between "mean" and "TF-IDF") ------------
 # Deliberately excludes views: it correlates with every rate but is unknown at
 # generation time, so using it would inflate the offline number and buy nothing.
-META_FEATURES = ["duration_s", "n_words", "n_hashtags", "has_transcript", "is_marketing"]
+# No has_transcript flag: every row in the modeling subset has one (constant).
+META_FEATURES = ["duration_s", "n_words", "n_hashtags", "is_marketing"]
 
 
 def build_metadata(df, text):
@@ -138,9 +139,8 @@ def build_metadata(df, text):
         "n_words": text.str.split().str.len().fillna(0).astype(float).to_numpy(),
         "n_hashtags": text.str.count("#").fillna(0).astype(float).to_numpy(),
     }
-    for flag in ("has_transcript", "is_marketing"):
-        cols[flag] = (df[flag].astype(float).to_numpy() if flag in df
-                      else np.zeros(len(df)))
+    cols["is_marketing"] = (df["is_marketing"].astype(float).to_numpy()
+                            if "is_marketing" in df else np.zeros(len(df)))
     return np.column_stack([cols[k] for k in META_FEATURES])
 
 
@@ -288,7 +288,7 @@ def within_creator_spearman(y, p, creator, min_videos):
     return spearman(centred_rank("y"), centred_rank("p")), int(f["c"].nunique())
 
 
-def pairwise_accuracy(y, p, n_pairs, creator=None, min_gap=0.0):
+def pairwise_accuracy(y, p, n_pairs, creator=None):
     """Share of held-out pairs the model orders correctly (TF requirement).
 
     Asked for by the TF alongside Spearman, and the metric that maps most
@@ -298,18 +298,18 @@ def pairwise_accuracy(y, p, n_pairs, creator=None, min_gap=0.0):
 
     With `creator` given, both members come from the SAME creator. That is the
     honest version -- across creators the model can win simply by recognising
-    which accounts post what -- but it is also far thinner than it looks: in
-    test only 48 creators have >= 3 videos, giving a few hundred DISTINCT pairs.
+    which accounts post what -- but it is also far thinner than it looks: test
+    has only ~40-50 creators with >= 3 videos and a few hundred DISTINCT pairs.
 
     NOTE a pair needs only 2 videos, while within_creator_spearman needs
     `min_creator_videos` (3) for a rank correlation to mean anything. The two
     "within creator" numbers therefore run on slightly different row subsets
-    (548 pairs here vs 48 creators / 207 rows there) and are not strictly
-    comparable to each other -- only to their own 0.500 / 0.000 baselines.
+    and are not strictly comparable to each other -- only to their own
+    0.500 / 0.000 baselines.
     So within-creator pairs are ENUMERATED exhaustively rather than sampled, and
     the returned count is the real number of independent comparisons, not a
-    sampling budget. Sampling 20k times from 480 distinct pairs would have
-    reported a precision we do not have.
+    sampling budget. Sampling 20k times from a few hundred distinct pairs would
+    have reported a precision we do not have.
 
     Returns (accuracy, n_distinct_pairs, ci_low, ci_high). The interval is a
     bootstrap over CREATORS, not over pairs: pairs inside one creator share
@@ -319,7 +319,7 @@ def pairwise_accuracy(y, p, n_pairs, creator=None, min_gap=0.0):
 
     def acc_of(i, j):
         dy, dp = y[i] - y[j], p[i] - p[j]
-        keep = np.abs(dy) > min_gap
+        keep = dy != 0                  # tied outcomes cannot be ordered
         if keep.sum() == 0:
             return None, 0
         dy, dp = dy[keep], dp[keep]
@@ -620,8 +620,9 @@ def main():
 
         Pairwise accuracy rather than rho: it is the metric the TF asked for, it
         is what M2.8 actually does with this model (compare two candidates), and
-        being bounded and averaged over 20k sampled pairs it is far steadier on
-        a small validation split than a rank correlation over ~1.2k rows.
+        it uses every within-creator pair rather than needing >= 3 videos per
+        creator. Used for the val_best / ceiling report; the saved variant is
+        pinned by config when deploy_target_variant is set.
 
         Within-creator rather than overall: across creators a model can win just
         by recognising which accounts post what, and that channel does not exist

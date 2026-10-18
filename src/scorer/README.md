@@ -414,7 +414,7 @@ accuracy); `ns` = 95% CI includes the null (0 for ρ, 0.5 for pairwise). ★ = d
 | | | | shares | +0.373 [0.312, 0.436] | +0.196 | 0.600 [0.526, 0.649] | 0.627 | 0.750 |
 
 The metadata rung uses `scorer.ridge_alpha = 1` (no CV); its features are duration, word count,
-hashtag count, `has_transcript` and `is_marketing` (views are excluded: unknown at generation
+hashtag count and `is_marketing` (views are excluded: unknown at generation
 time).
 
 **What the ladder establishes:**
