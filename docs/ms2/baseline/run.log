@@ -1,0 +1,42 @@
+candidates: 7,270 train rows in the modeling subset
+top scorer score in pool: 0.9942
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+loaded Qwen/Qwen3.5-2B in 84s
+
+[1/5] video 7464630015238458656 (@xansdiary, score 0.994)
+  brief (44s): {"product":"Valentine's Day gift ideas","product_details":"DIY care packages for Palestinian families to provide essential aid.","target_audience":"Valentine's Day shoppers","tone":"emotional","tone_custom":null,"length_s":60,"optimize_for":"shares"}
+  script (196s, 395 tokens): json_ok=True schema_ok=True 
+  score real 0.9942 vs zero-shot 0.8654
+
+[2/5] video 7513797543898123542 (@officailpdipdi, score 0.993)
+  brief (36s): {"product":"Early morning prayer","product_details":"A motivational message about faith and hard work during the day.","target_audience":"Prayer warriors","tone":"emotional","tone_custom":null,"length_s":60,"optimize_for":"shares"}
+  script (168s, 339 tokens): json_ok=True schema_ok=False cta: Field required; estimated_duration_s: Field required
+  score real 0.9926 vs zero-shot 0.7773
+
+[3/5] video 7529450588837383431 (@savefamily24, score 0.992)
+  brief (41s): {"product":"Dubai Chocolate Labubu Cookie","product_details":"A viral TikTok campaign promoting a chocolate cookie as a life-saving aid for displaced families in Gaza.","target_audience":"Social media influencers and content creators","tone":"emotional","tone_custom":null,"length_s":60,"optimize_for":"shares"}
+  script (186s, 368 tokens): json_ok=True schema_ok=True 
+  score real 0.9923 vs zero-shot 0.8872
+
+[4/5] video 7548844225744342280 (@eyes.on.humanity0, score 0.990)
+  brief (41s): {"product":"Jet2 Holiday","product_details":"A viral TikTok campaign showcasing a dramatic shark attack scenario to promote a Jet2 Holiday deal.","target_audience":"Travelers seeking affordable holiday flights","tone":"emotional","tone_custom":null,"length_s":60,"optimize_for":"shares"}
+  script (169s, 336 tokens): json_ok=True schema_ok=True 
+  score real 0.9895 vs zero-shot 0.6603
+
+[5/5] video 7408944532793904426 (@christscrusaders, score 0.987)
+  brief (37s): {"product":"God's wisdom and guidance","product_details":"Stop stressing about the future and trust God's plans instead.","target_audience":"Anxious individuals seeking peace","tone":"emotional","tone_custom":null,"length_s":60,"optimize_for":"shares"}
+  script (201s, 395 tokens): json_ok=True schema_ok=True 
+  score real 0.9871 vs zero-shot 0.8421
+
+=== report ===
+n: 5
+json_valid_rate: 1.0
+schema_pass_rate: 0.8
+mean_abs_duration_error_s: 0.0
+mean_latency_s: 183.92
+mean_new_tokens: 366.6
+mean_score: {'real': 0.9911, 'zero_shot': 0.8065}
+mean_percentiles: {'real': {'likes': 0.9766, 'comments': 0.9962, 'shares': 0.9939}, 'zero_shot': {'likes': 0.4033, 'comments': 0.8857, 'shares': 0.9201}}
+zero_shot_beats_real: 0
+n_compared: 5
+wrote /app/data/eval/v1/zero_shot/

@@ -38,7 +38,7 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
   - [x] Deployed target variant pinned to `creator_resid` (decisions.md 2026-10-18)
   - [x] Shared modeling subset (transcript ≥ 15 words), rerun in Docker — 2026-10-18, 8,919 rows, results docs/ms2/scorer/
   - [x] Container: src/scorer/Dockerfile, compose service `scorer`, in `make pipeline` after preprocess — 2026-10-18; full v1 run in Docker ~2 min → data/scorer/v1/
-- [ ] **M2.10** Baseline 2: open LLM zero-shot (optional SFT)
+- [x] **M2.10** Baseline 2: open LLM zero-shot (optional SFT) — 2026-10-18: Qwen/Qwen3.5-2B on CPU, src/trainer/baseline_generate.py + src/shared/prompt_template.py, compose service `trainer` (in `make pipeline`, `make baseline`); 5 top-scored train videos → brief → zero-shot script → scorer; results docs/ms2/baseline/, examples docs/ms2/sample_io/. SFT deferred to MS3 (no GPU)
 - [ ] **M2.11** One-command pipeline (docker compose + Makefile)
   - [x] Makefile: `pipeline`, `pipeline-sample` (500 rows → `data/*/sample/`), `test`, `lint` — 2026-10-14
   - [ ] Clean-VM run of `make pipeline-sample` + log `docs/ms2/logs/pipeline_run_<date>.log`

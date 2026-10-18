@@ -1,0 +1,82 @@
+{
+  "note": "M2.10 zero-shot baseline (Qwen/Qwen3.5-2B, CPU). Brief extracted from the train video by the same model; see docs/ms2/baseline/README.md.",
+  "video_id": "7513797543898123542",
+  "web_url": "https://www.tiktok.com/@officailpdipdi/video/7513797543898123542",
+  "brief": {
+    "product": "Early morning prayer",
+    "product_details": "A motivational message about faith and hard work during the day.",
+    "target_audience": "Prayer warriors",
+    "tone": "emotional",
+    "tone_custom": null,
+    "length_s": 60,
+    "optimize_for": "shares"
+  },
+  "prompt": "Write a short-form video script for this campaign brief.\n\nProduct / topic: Early morning prayer\nDetails: A motivational message about faith and hard work during the day.\nTarget audience: Prayer warriors\nTone: emotional\nLength: 60 seconds\nGoal: get viewers to SHARE the video\n\nRules:\n- Answer with ONE JSON object with exactly these keys: hook, scenes, cta, estimated_duration_s, hashtags.\n- hook and cta are {\"text\", \"start_s\", \"end_s\"}; every scene is {\"id\", \"start_s\", \"end_s\", \"shot\", \"voiceover\", \"on_screen_text\"}.\n- Times are seconds from the start of the video; the hook starts at 0 and the cta ends at 60.\n- estimated_duration_s must be 60.\n- voiceover is what is spoken; on_screen_text is the text overlay.\n\nExample of the format (content is only a placeholder):\n{\"hook\": {\"text\": \"POV: you finally found it\", \"start_s\": 0, \"end_s\": 3}, \"scenes\": [{\"id\": 1, \"start_s\": 3, \"end_s\": 12, \"shot\": \"close up of the product\", \"voiceover\": \"what is said in this scene\", \"on_screen_text\": \"text overlay\"}, {\"id\": 2, \"start_s\": 12, \"end_s\": 26, \"shot\": \"creator talking to camera\", \"voiceover\": \"what is said in this scene\", \"on_screen_text\": \"text overlay\"}], \"cta\": {\"text\": \"Follow for part 2\", \"start_s\": 26, \"end_s\": 30}, \"estimated_duration_s\": 30, \"hashtags\": [\"#example\", \"#fyp\"]}",
+  "raw_output": "{\"hook\": {\"text\": \"POV: You're tired but your faith is stronger\", \"start_s\": 0, \"end_s\": 3}, \"scenes\": [{\"id\": 1, \"start_s\": 3, \"end_s\": 15, \"shot\": \"Close up of hands praying in dim light\", \"voiceover\": \"When the world feels heavy, remember your prayer warrior heart.\", \"on_screen_text\": \"Faith is your armor\"}, {\"id\": 2, \"start_s\": 15, \"end_s\": 30, \"shot\": \"Shot of someone working hard at a desk, smiling through fatigue\", \"voiceover\": \"Your grind isn't in vain. It's fuel for your divine purpose.\", \"on_screen_text\": \"Hard work = Holy work\"}, {\"id\": 3, \"start_s\": 30, \"end_s\": 45, \"shot\": \"Time-lapse of sunrise and prayer beads\", \"voiceover\": \"God sees your sweat and your struggle.\", \"on_screen_text\": \"He sees you\"}, {\"id\": 4, \"start_s\": 45, \"end_s\": 58, \"shot\": \"Creator looking directly at camera with warm smile\", \"voiceover\": \"Share this with someone who needs to know their prayers count.\", \"on_screen_text\": \"Tag your prayer warrior\"}, {\"id\": 5, \"start_s\": 58, \"end_s\": 60, \"shot\": \"Black screen\", \"voiceover\": \"\", \"on_screen_text\": \"Like & Subscribe\"}]}\n",
+  "json_ok": true,
+  "schema_ok": false,
+  "schema_error": "cta: Field required; estimated_duration_s: Field required",
+  "script": {
+    "hook": {
+      "text": "POV: You're tired but your faith is stronger",
+      "start_s": 0,
+      "end_s": 3
+    },
+    "scenes": [
+      {
+        "id": 1,
+        "start_s": 3,
+        "end_s": 15,
+        "shot": "Close up of hands praying in dim light",
+        "voiceover": "When the world feels heavy, remember your prayer warrior heart.",
+        "on_screen_text": "Faith is your armor"
+      },
+      {
+        "id": 2,
+        "start_s": 15,
+        "end_s": 30,
+        "shot": "Shot of someone working hard at a desk, smiling through fatigue",
+        "voiceover": "Your grind isn't in vain. It's fuel for your divine purpose.",
+        "on_screen_text": "Hard work = Holy work"
+      },
+      {
+        "id": 3,
+        "start_s": 30,
+        "end_s": 45,
+        "shot": "Time-lapse of sunrise and prayer beads",
+        "voiceover": "God sees your sweat and your struggle.",
+        "on_screen_text": "He sees you"
+      },
+      {
+        "id": 4,
+        "start_s": 45,
+        "end_s": 58,
+        "shot": "Creator looking directly at camera with warm smile",
+        "voiceover": "Share this with someone who needs to know their prayers count.",
+        "on_screen_text": "Tag your prayer warrior"
+      },
+      {
+        "id": 5,
+        "start_s": 58,
+        "end_s": 60,
+        "shot": "Black screen",
+        "voiceover": "",
+        "on_screen_text": "Like & Subscribe"
+      }
+    ]
+  },
+  "scores": {
+    "real_video": 0.9926,
+    "zero_shot": 0.7773,
+    "real_percentiles": {
+      "likes": 0.981,
+      "comments": 0.9981,
+      "shares": 0.9939
+    },
+    "zero_shot_percentiles": {
+      "likes": 0.4254,
+      "comments": 0.9795,
+      "shares": 0.7967
+    }
+  }
+}
