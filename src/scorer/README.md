@@ -41,7 +41,8 @@ uses a "predicted engagement rate" as a number. Most of the design follows from 
 
 ## 2. How to run
 
-**Input:** `processed/<version>/videos.parquet` (M2.6 preprocess output).
+**Input:** `processed/<version>/modeling.parquet` — the modeling subset that M2.6 preprocess
+saves next to `videos.parquet` (section 3).
 **Output:** `scorer/<version>/{model.joblib, metrics.json, manifest.json}`.
 Paths go through `shared.io_utils.data_path`, so `STORAGE_MODE=local|gcs` in `.env` decides
 whether this is `./data` or `gs://$GCS_BUCKET`. Config: the `scorer:` section of
