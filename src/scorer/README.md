@@ -95,7 +95,7 @@ src/scorer/
 ├── normalize.py       PercentileNormalizer (own module so its pickle path is stable)
 ├── train_scorer.py    train + model ladder + alpha CV + selection + save; --inspect / --eb-diagnostic
 └── score.py           inference: Script -> scalar score (EngagementScorer, render_script)
-src/shared/subset.py   select_modeling_rows(): the modeling subset, shared with brief_builder / preference_builder
+src/shared/subset.py   load_modeling_rows(): reads processed/<version>/modeling.parquet (the subset preprocess saved)
 tests/unit/test_scorer.py, tests/unit/test_subset.py
 docs/ms2/scorer/       metrics.json, manifest.json, train_run.log, eb_diagnostic.txt of the final run
 ```
@@ -152,7 +152,8 @@ modeling_subset:
   min_transcript_words: 15
 ```
 
-and applied once, by `shared/subset.py:select_modeling_rows(df, cfg)`. No stage has its own
+and applied once, in preprocess, by `shared/subset.py:select_modeling_rows(df, cfg)`; the result is
+saved as `processed/<version>/modeling.parquet`, which the scorer loads. No stage has its own
 filter, so their numbers stay comparable (decisions.md 2026-10-18, "option B"). In v1 this keeps
 **8,919 of 34,525 rows (25.8%)**: train 7,270 / val 810 / test 839. Of the 10,337 rows with any
 transcript, 1,418 have 1–14 transcript words and are dropped.

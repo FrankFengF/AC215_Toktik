@@ -6,7 +6,7 @@ engagement rates and splits the data into train / val / test by creator.
 | | |
 |---|---|
 | Input | `raw/<version>/metadata.parquet` (from data_ingestion) |
-| Output | `processed/<version>/videos.parquet` (34,525 rows in v1) and `processed/<version>/manifest.json` |
+| Output | `processed/<version>/videos.parquet` (34,525 rows in v1), `processed/<version>/modeling.parquet` (the modeling subset, 8,919 rows in v1) and `processed/<version>/manifest.json` |
 | Data version | `DATA_VERSION` (env) or `data_version` (config), currently `v1`; tracked by DVC in `data/processed/v1.dvc` |
 | Settings | `filters`, `engagement`, `marketing`, `split` in `config/pipeline.yaml` |
 | Code | [`preprocess.py`](preprocess.py) |
@@ -16,8 +16,7 @@ engagement rates and splits the data into train / val / test by creator.
 1. **Parse** the JSON columns (`engagement_metrics`, `language`) and clean the text fields.
 2. **Build `text`** = caption + hashtags + on-screen text + transcript, each segment labelled
    (`[CAPTION] …`, `[TRANSCRIPT] …`). Missing transcripts are **kept** and flagged with
-   `has_transcript` / `transcript_words`; the modeling stages select their own subset later
-   (`shared/subset.py`, transcript ≥ 15 words), so this output stays general.
+   `has_transcript` / `transcript_words`, so `videos.parquet` stays general.
 3. **Filter**, in order: duplicates, missing counts, `views ≥ 1000`, counts ≤ views, English
    (caption **or** audio language), 5–180 s, not AI-generated, ≥ 5 words of text. The row
    count after every step is written to the manifest (`row_counts.after_*`).
@@ -26,6 +25,11 @@ engagement rates and splits the data into train / val / test by creator.
    flag from keywords.
 5. **Split** 80 / 10 / 10 **by creator** (seed 42): no creator appears in two splits, so a model
    cannot score well by memorising accounts.
+6. **Modeling subset**: rows with a transcript of ≥ 15 words (`modeling_subset` in config,
+   `shared/subset.py:select_modeling_rows`) are also saved as `modeling.parquet`, with the same
+   columns and split. Scorer, brief_builder and preference_builder load this file
+   (`load_modeling_rows`), which checks the filter recorded in the manifest
+   (`extra.modeling_subset`) against the current config.
 
 Why these choices: [notebooks/01_eda.ipynb](../../notebooks/01_eda.ipynb) and
 [docs/decisions.md](../../docs/decisions.md).
