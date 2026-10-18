@@ -77,9 +77,12 @@ ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519 && cat ~/.ssh/id_ed25519.pub   
 git config --global user.name "Your Name" && git config --global user.email "you@example.com"
 git clone git@github.com:FrankFengF/Scriptcue.git && cd Scriptcue
 cp .env.example .env && uv sync && uv run pytest -q
+uv run dvc pull                                             # tracked data -> ./data (~330 MB)
 ```
 
-Verify: `docker run --rm hello-world`, `gcloud storage ls gs://scriptcue-ac215`, `claude --version`.
+Verify: `docker run --rm hello-world`, `gcloud storage ls gs://scriptcue-ac215`, `uv run dvc status`
+("Data and pipelines are up to date"), `claude --version`. How the data is versioned and how to
+publish a new version: README, "Data versioning".
 
 ## 4. Authentication model (no key files)
 

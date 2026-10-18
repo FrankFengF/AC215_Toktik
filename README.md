@@ -76,18 +76,37 @@ and recorded in the processed manifest (`extra.modeling_subset`). Stages load th
 simply `pd.read_parquet("data/processed/v1/modeling.parquet")`. See section 8 of the EDA
 notebook and `docs/decisions.md` (2026-10-18).
 
-Getting the exact data without re-running the pipeline (needs
-`gcloud auth application-default login` once on a laptop):
+**Getting the data** without re-running the pipeline (on a laptop, run
+`gcloud auth application-default login` once first):
 
 ```bash
 uv sync
-uv run dvc pull                       # all tracked data (v1 + sample)
+uv run dvc pull                       # all tracked data (v1 + sample) into ./data
 uv run dvc pull data/raw/sample.dvc data/processed/sample.dvc   # only the small sample
 uv run dvc status                     # local data matches the committed .dvc files?
 ```
 
-After a stage produces a new version: `uv run dvc add data/<stage>/<version>`, commit the new
-`.dvc` file, then `uv run dvc push`. DVC is already initialised — do **not** run `dvc init` again.
+Or read the bucket directly without downloading: set `STORAGE_MODE=gcs` in `.env`; every stage
+then reads and writes `gs://scriptcue-ac215/<stage>/<version>/`.
+
+**Publishing a new or re-run version** (DVC is already initialised — do **not** run `dvc init`):
+
+```bash
+uv run dvc add data/<stage>/<version>   # updates data/<stage>/<version>.dvc
+git add data/<stage>/<version>.dvc data/<stage>/.gitignore && git commit
+uv run dvc push                         # bytes -> gs://scriptcue-ac215/dvc
+make upload                             # same directory -> gs://scriptcue-ac215/<stage>/<version>/
+```
+
+Two things to know:
+
+- **Re-running the scorer changes the `model.joblib` bytes even when the model is identical**
+  (pickle ordering), so `dvc status` reports `scorer/v1` as modified after every re-run. Compare
+  `metrics.json` first; if it is unchanged, restore the tracked copy with
+  `uv run dvc checkout --force data/scorer/v1.dvc` instead of committing a new hash.
+- **Containers run as root**, so a directory a stage creates for the first time (e.g. a new
+  `data/<stage>/`) is owned by root and `dvc add` fails with *Permission denied*. Fix with
+  `docker run --rm -v "$PWD/data:/d" python:3.11-slim chown -R "$(id -u):$(id -g)" /d`.
 
 ## Data pipeline (M2.5–M2.6, M2.9)
 
