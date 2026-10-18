@@ -1,0 +1,267 @@
+"""
+Unit tests for the M2.9 engagement scorer.
+
+Scope: the pieces whose breakage would be silent -- caption stripping, the
+percentile normaliser's round trip through joblib, weight handling and Script
+rendering. How good the model is belongs in metrics.json, not in a unit test.
+Run: uv run pytest tests/unit/test_scorer.py -q
+"""
+
+import joblib
+import numpy as np
+import pandas as pd
+import pytest
+
+from scorer import score as score_mod
+from scorer import train_scorer as ts
+from scorer.normalize import PercentileNormalizer
+
+
+# ---- 1. caption stripping ---------------------------------------------------
+# preprocess joins segments with newlines, so these fixtures use "\n".
+def test_strip_caption_removes_only_the_caption():
+    text = "[CAPTION] buy this\n[HASHTAGS] #a\n[ON-SCREEN] overlay\n[TRANSCRIPT] spoken"
+    out = ts.strip_caption(text)
+    assert "buy this" not in out
+    assert "#a" in out and "overlay" in out and "spoken" in out
+
+
+def test_strip_caption_keeps_other_segments_intact():
+    text = "[CAPTION] x\n[HASHTAGS] #a #b"
+    assert ts.strip_caption(text) == "[HASHTAGS] #a #b"
+
+
+def test_strip_caption_of_caption_only_is_empty():
+    assert ts.strip_caption("[CAPTION] only a caption") == ""
+
+
+@pytest.mark.parametrize("value", ["", "no markers", "[HASHTAGS] #a", None, 3.5])
+def test_strip_caption_never_raises(value):
+    assert isinstance(ts.strip_caption(value), str)
+
+
+# ---- 2. percentile normaliser ----------------------------------------------
+def test_normalizer_maps_into_unit_interval_and_is_monotonic():
+    n = PercentileNormalizer().fit({"shares": np.linspace(-5, 0, 1000)})
+    out = n.transform_one("shares", np.linspace(-5, 0, 50))
+    assert out.min() >= 0.0 and out.max() <= 1.0
+    assert np.all(np.diff(out) >= 0)
+
+
+def test_normalizer_survives_joblib_roundtrip(tmp_path):
+    """Regression: the normaliser used to be defined in the training script, so
+    it pickled as __main__.PercentileNormalizer and could not be loaded by
+    api_service or the evaluator."""
+    n = PercentileNormalizer().fit({"shares": np.linspace(0, 1, 100)})
+    path = tmp_path / "n.joblib"
+    joblib.dump(n, path)
+    loaded = joblib.load(path)
+    assert loaded.__class__.__module__ == "scorer.normalize"
+    np.testing.assert_allclose(loaded.transform_one("shares", np.array([0.5])),
+                               n.transform_one("shares", np.array([0.5])))
+
+
+def test_normalizer_rejects_unknown_metric():
+    n = PercentileNormalizer().fit({"shares": np.linspace(0, 1, 10)})
+    with pytest.raises(KeyError):
+        n.transform_one("likes", np.array([0.5]))
+
+
+# ---- 3. script rendering ----------------------------------------------------
+def test_render_script_never_emits_a_caption_segment():
+    """A generated script has no caption; inventing one would hide the gap."""
+    assert "[CAPTION]" not in score_mod.render_script(score_mod.DEMO_SCRIPT)
+
+
+def test_render_script_includes_every_part():
+    out = score_mod.render_script(score_mod.DEMO_SCRIPT)
+    assert "#skincare" in out                        # hashtags
+    assert "POV: your skin after one week" in out    # hook
+    assert "day 1 vs day 7" in out                   # on-screen
+    assert "Comment GLOW for the link" in out        # cta
+    assert "wait for it" in out                      # voiceover
+
+
+@pytest.mark.parametrize("script", [{}, {"scenes": []}, {"hook": None, "scenes": None}])
+def test_render_script_handles_empty(script):
+    assert score_mod.render_script(script) == ""
+
+
+def test_render_script_tolerates_malformed_scenes():
+    assert "kept" in score_mod.render_script(
+        {"scenes": [None, "not a dict", {"voiceover": "kept"}]})
+
+
+# ---- 4. weights -------------------------------------------------------------
+def test_weights_for_metric_sum_to_one_and_favour_the_choice():
+    w = score_mod.weights_for_metric("shares", ["likes", "comments", "shares"])
+    assert sum(w.values()) == pytest.approx(1.0)
+    assert w["shares"] > w["likes"] and w["shares"] > w["comments"]
+
+
+def test_weights_for_unmodelled_metric_explains_the_schema_mismatch():
+    """Brief.optimize_for allows 'saves', which the scorer does not predict."""
+    with pytest.raises(ValueError, match="decisions.md"):
+        score_mod.weights_for_metric("saves", ["likes", "comments", "shares"])
+
+
+# ---- 5. metrics -------------------------------------------------------------
+def test_spearman_of_constant_prediction_is_zero():
+    assert ts.spearman(np.arange(100.0), np.zeros(100)) == 0.0
+
+
+def test_spearman_detects_perfect_and_inverted_ranking():
+    y = np.arange(100.0)
+    assert ts.spearman(y, y) == pytest.approx(1.0)
+    assert ts.spearman(y, -y) == pytest.approx(-1.0)
+
+
+def test_within_creator_spearman_cancels_creator_means():
+    """A prediction that only knows the creator must score ~0 within creator."""
+    rng = np.random.default_rng(3)
+    creator = pd.Series(np.repeat([f"c{i}" for i in range(50)], 6))
+    creator_mean = creator.map({f"c{i}": rng.normal() for i in range(50)}).to_numpy()
+    y = creator_mean + rng.normal(0, 0.5, len(creator))
+    assert ts.spearman(y, creator_mean) > 0.6            # looks strong overall ...
+    rho, n = ts.within_creator_spearman(y, creator_mean, creator, 3)
+    assert abs(rho) < 0.15                               # ... but knows nothing within
+    assert n == 50
+
+
+def test_within_creator_spearman_of_constant_prediction_is_zero():
+    """Regression: with pandas rank(pct=True) a fully tied group maps to
+    (n+1)/(2n), which varies with group size -- so a constant prediction scored
+    ~0.18 on the real data by accidentally encoding each creator's video count.
+    Group sizes must be UNEQUAL here; the earlier test used 6 everywhere and
+    missed it."""
+    rng = np.random.default_rng(17)
+    creator = pd.Series(np.repeat([f"c{i}" for i in range(6)], [3, 5, 9, 4, 12, 7]))
+    y = rng.normal(size=len(creator))
+    rho, _ = ts.within_creator_spearman(y, np.zeros(len(creator)), creator, 3)
+    assert rho == pytest.approx(0.0, abs=1e-9)
+
+
+def test_within_creator_spearman_still_detects_real_ranking():
+    rng = np.random.default_rng(19)
+    creator = pd.Series(np.repeat([f"c{i}" for i in range(6)], [3, 5, 9, 4, 12, 7]))
+    y = rng.normal(size=len(creator))
+    rho, _ = ts.within_creator_spearman(y, y, creator, 3)
+    assert rho > 0.95
+
+
+def test_bootstrap_ci_brackets_the_point_estimate():
+    rng = np.random.default_rng(5)
+    y = rng.normal(size=800)
+    p = y + rng.normal(0, 1.0, 800)
+    lo, hi = ts.bootstrap_ci(y, p, 200)
+    assert lo < ts.spearman(y, p) < hi
+
+
+def test_bootstrap_ci_straddles_zero_for_pure_noise():
+    """The 'there is no signal' detector has to actually fire."""
+    rng = np.random.default_rng(11)
+    lo, hi = ts.bootstrap_ci(rng.normal(size=1000), rng.normal(size=1000), 300)
+    assert lo < 0 < hi
+
+
+# ---- 6. target variants -----------------------------------------------------
+def _toy_frame(n=400, seed=0):
+    rng = np.random.default_rng(seed)
+    df = pd.DataFrame({
+        "creator": rng.choice([f"c{i}" for i in range(20)], n),
+        "views": rng.integers(1000, 10_000_000, n).astype(float),
+        "duration_s": rng.uniform(5, 180, n),
+        "shares": rng.integers(0, 2000, n).astype(float),
+    })
+    df["shares_log_rate"] = np.log10((df["shares"] + 1) / df["views"])
+    return df
+
+
+ENG = {"prior_beta": 1000, "min_creator_videos": 3,
+       "high_quantile": 0.7, "low_quantile": 0.3}
+
+
+@pytest.mark.parametrize("variant", ["raw", "eb", "creator_resid"])
+def test_target_variants_produce_finite_values(variant):
+    df = _toy_frame()
+    t = ts.fit_target(variant, "shares", df, ENG)
+    y = ts.apply_target(t, df)
+    assert len(y) == len(df) and np.isfinite(y).all()
+
+
+def test_creator_resid_is_centred():
+    df = _toy_frame()
+    y = ts.apply_target(ts.fit_target("creator_resid", "shares", df, ENG), df)
+    assert abs(float(np.mean(y))) < 0.2
+
+
+def test_eb_preserves_the_ordering_on_high_view_rows():
+    """The plan's EB prior carries 1000 views of evidence; this corpus has a
+    median of ~15M views, so the prior is inert and `eb` ranks like `raw`.
+    Unit-level statement of src/scorer/README.md section 5."""
+    df = _toy_frame(n=800, seed=5)
+    df["views"] = df["views"].clip(lower=1_000_000)       # realistic view counts
+    df["shares_log_rate"] = np.log10((df["shares"] + 1) / df["views"])
+    raw = ts.apply_target(ts.fit_target("raw", "shares", df, ENG), df)
+    eb = ts.apply_target(ts.fit_target("eb", "shares", df, ENG), df)
+    from scipy import stats as _st
+    assert _st.spearmanr(raw, eb).statistic > 0.99
+
+
+def test_creator_resid_falls_back_for_unseen_creators():
+    """val/test creators never appear in train, so the fallback path is the
+    normal path, not an edge case."""
+    df = _toy_frame()
+    t = ts.fit_target("creator_resid", "shares", df, ENG)
+    y = ts.apply_target(t, df.assign(creator="never-seen-before"))
+    assert np.isfinite(y).all()
+
+
+def test_unknown_target_variant_raises():
+    with pytest.raises(ValueError):
+        ts.fit_target("nonsense", "shares", _toy_frame(), ENG)
+
+
+# ---- ridge alpha by grouped cross-validation --------------------------------
+SC = {"tfidf_ngram_range": [1, 1], "tfidf_max_features": 1000, "tfidf_min_df": 1,
+      "tfidf_max_df": 1.0, "cv_folds": 3}
+
+
+def _cv_frame(n=120, n_creators=12, seed=0):
+    """Text whose word 'viral' drives the target, so a fit has signal to find."""
+    rng = np.random.default_rng(seed)
+    viral = rng.random(n) < 0.5
+    text = pd.Series([("viral " if v else "") + f"filler{i % 7} word" for i, v in enumerate(viral)])
+    y = viral.astype(float) + rng.normal(0, 0.3, n)
+    creators = pd.Series([f"c{i % n_creators}" for i in range(n)])
+    return text, np.column_stack([y, y]), creators
+
+
+def test_cv_folds_are_creator_disjoint():
+    text, _, creators = _cv_frame()
+    folds = ts.make_cv_folds(text, creators, SC)
+    assert len(folds) == 3
+    for _, _, tr_idx, va_idx in folds:
+        assert not set(creators.iloc[tr_idx]) & set(creators.iloc[va_idx])
+
+
+def test_cv_folds_empty_when_too_few_creators():
+    text, _, _ = _cv_frame()
+    assert ts.make_cv_folds(text, pd.Series(["solo"] * len(text)), SC) == []
+
+
+def test_select_alpha_scores_every_grid_value_and_finds_signal():
+    text, Y, creators = _cv_frame()
+    folds = ts.make_cv_folds(text, creators, SC)
+    best, cv = ts.select_alpha(folds, Y, Y, creators, [0.1, 1.0, 1e6], 3)
+    assert set(cv) == {0.1, 1.0, 1e6} and best in cv
+    assert cv[1.0] > 0.5            # 'viral' is learnable at a sane alpha
+
+
+def test_select_alpha_breaks_ties_towards_more_shrinkage():
+    text, Y, creators = _cv_frame()
+    folds = ts.make_cv_folds(text, creators, SC)
+    # a constant target gives Spearman 0 for every alpha -> a pure tie
+    flat = np.zeros_like(Y)
+    best, _ = ts.select_alpha(folds, flat, flat, creators, [0.1, 1.0, 10.0], 3)
+    assert best == 10.0

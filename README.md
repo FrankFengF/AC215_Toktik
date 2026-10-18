@@ -53,13 +53,16 @@ Which data version each container uses:
 |---|---|---|---|
 | data_ingestion | HF `Shofo/shofo-tiktok-general-small` @ `93625fe8…` | `raw/v1/` | `data/raw/v1.dvc` |
 | preprocess | `raw/v1/` | `processed/v1/videos.parquet` | `data/processed/v1.dvc` |
-| scorer (M2.9, in progress) | `processed/v1/` (rows with a transcript only) | `scorer/v1/` | to be added |
-| brief_builder | `processed/v1/` | `briefs/v1/` | — |
+| scorer | `processed/v1/videos.parquet`, modeling subset | `scorer/v1/{model.joblib,metrics.json}` | to be added |
+| brief_builder | `processed/v1/`, modeling subset | `briefs/v1/` | — |
 | preference_builder | `briefs/v1/` | `prefs/v1/{shares,comments,saves}/` | — |
 
-The scorer's transcript-only filter is a parameter of the scorer (`require_transcript`, recorded
-in its manifest), not of preprocess, so it does not create a new `processed` version; see
-section 8 of the EDA notebook.
+**Modeling subset.** preprocess keeps all 34,525 videos. Every modeling stage (scorer,
+brief_builder, preference_builder) then reads the same subset — videos with a transcript of
+≥ 15 words (`modeling_subset` in `config/pipeline.yaml`, applied by
+`src/shared/subset.py:select_modeling_rows`, 8,919 rows in v1). The filter and its row counts
+are recorded in each consumer's manifest, so it does not create a new `processed` version;
+see section 8 of the EDA notebook and `docs/decisions.md` (2026-10-18).
 
 Getting the exact data without re-running the pipeline (needs
 `gcloud auth application-default login` once on a laptop):
@@ -73,19 +76,21 @@ uv run dvc status                     # local data matches the committed .dvc fi
 After a stage produces a new version: `uv run dvc add data/<stage>/<version>`, commit the new
 `.dvc` file, then `uv run dvc push`. DVC is already initialised — do **not** run `dvc init` again.
 
-## Data pipeline (M2.5–M2.6)
+## Data pipeline (M2.5–M2.6, M2.9)
 
 ```bash
 cp .env.example .env                          # STORAGE_MODE=local writes to ./data
 docker compose build
 docker compose run --rm data_ingestion        # HF metadata.parquet -> data/raw/v1/
 docker compose run --rm preprocess            # -> data/processed/v1/videos.parquet
+docker compose run --rm scorer                # -> data/scorer/v1/model.joblib (~2 min)
 ```
 
 Without Docker (from the repo root):
 `uv run --project src/data_ingestion python src/data_ingestion/ingest.py`, then
-`uv run --project src/preprocess python src/preprocess/preprocess.py`.
-Set `SAMPLE_N=1000` for a fast run.
+`uv run --project src/preprocess python src/preprocess/preprocess.py`, then
+`uv run --project src/scorer python src/scorer/train_scorer.py`.
+Set `SAMPLE_N=1000` for a fast run. Scorer design and results: [src/scorer/README.md](src/scorer/README.md).
 
 `processed/v1/videos.parquet` has one row per video (34,525 in v1) with:
 `text` (caption + hashtags + on-screen text + transcript, the reward-model input),

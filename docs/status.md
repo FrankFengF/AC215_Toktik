@@ -31,8 +31,13 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
 - [x] **M2.5** Container data_ingestion — 2026-10-13: src/data_ingestion/ (pinned HF revision, metadata parquet only, SAMPLE_N, manifest) → data/raw/v1/ (57,960 rows); log docs/ms2/logs/data_ingestion_v1.log; not yet uploaded to GCS
 - [x] **M2.6** Container preprocess — 2026-10-13: src/preprocess/ (filters, combined text + has_transcript, likes/comments/shares/saves per view + log10, creator-grouped split) → data/processed/v1/videos.parquet (34,525 rows); log docs/ms2/logs/preprocess_v1.log; not yet uploaded to GCS
 - [ ] **M2.7** Container brief_builder
+  - Note 2026-10-18: sample from `shared.subset.select_modeling_rows` (transcript ≥ 15 words). Plan's "prefer is_marketing" is nearly vacuous: only 142 train rows with a transcript are marketing — decide a replacement before building.
 - [ ] **M2.8** Container preference_builder
 - [ ] **M2.9** Baseline 1: engagement scorer
+  - [x] Merged into `src/scorer/` on shared config/io/manifest; grouped-CV ridge alpha — 2026-10-18, results in docs/ms2/scorer/
+  - [x] Deployed target variant pinned to `creator_resid` (decisions.md 2026-10-18)
+  - [x] Shared modeling subset (transcript ≥ 15 words), rerun in Docker — 2026-10-18, 8,919 rows, results docs/ms2/scorer/
+  - [x] Container: src/scorer/Dockerfile, compose service `scorer`, in `make pipeline` after preprocess — 2026-10-18; full v1 run in Docker ~2 min → data/scorer/v1/
 - [ ] **M2.10** Baseline 2: open LLM zero-shot (optional SFT)
 - [ ] **M2.11** One-command pipeline (docker compose + Makefile)
   - [x] Makefile: `pipeline`, `pipeline-sample` (500 rows → `data/*/sample/`), `test`, `lint` — 2026-10-14
@@ -40,8 +45,9 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
   - [ ] `make app` / `make run` (with M2.13)
 - [ ] **M2.12** Data version tracking (manifests + DVC)
   - [x] Manifests with `git_commit` (re-ran `make pipeline` at `072be7a`; parquet md5 unchanged), DVC init, `data/raw/v1.dvc` + `data/processed/v1.dvc`, remote `gs://scriptcue-ac215/dvc`, README "Data versioning" table — 2026-10-17
-  - [ ] `dvc push` to GCS
-  - [ ] Add `data/scorer/v1.dvc` once the scorer is merged
+  - [x] `dvc push` to GCS — 2026-10-17, 311 MB in `gs://scriptcue-ac215/dvc`
+  - [ ] Add `data/scorer/v1.dvc` (scorer is merged; needs a local `data/scorer/v1` run)
+  - [x] EDA sections 8–10 use the shared modeling subset (`select_modeling_rows`) — 2026-10-18
 - [ ] **M2.13** App skeleton: api_service + frontend
 - [ ] **M2.14** Docs, evidence, `milestone2` branch, commit hash on Canvas
 - [ ] **M2.15** 15-min slides & Q&A rehearsal (10/19)
