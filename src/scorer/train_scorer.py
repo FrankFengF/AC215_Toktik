@@ -28,29 +28,23 @@ import argparse
 import os
 import sys
 
-import joblib
 import numpy as np
 import pandas as pd
 from scipy import stats
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import Ridge
 from sklearn.metrics import roc_auc_score
+from sklearn.model_selection import GroupKFold
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
+# so `shared` and `scorer` can be imported when running from the repo root
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
-from scorer.io_local import (
-    build_manifest,
-    data_path,
-    data_version,
-    load_config,
-    read_parquet,
-    sample_n,
-    write_json,
-    write_manifest,
-)
 from scorer.normalize import PercentileNormalizer
+from shared.config import data_version, load_config, sample_n
+from shared.io_utils import data_path, read_parquet, write_joblib, write_json
+from shared.manifest import build_manifest, write_manifest
 
 INPUT_FILE = "videos.parquet"
 MODEL_FILE = "model.joblib"
@@ -83,10 +77,11 @@ def take_sample(df, n):
     if n is None or n >= len(df):
         return df
     frac = n / len(df)
-    out = (
-        df.groupby("split", group_keys=False)
-        .apply(lambda g: g.sample(max(1, int(len(g) * frac)), random_state=SEED))
-        .reset_index(drop=True)
+    # a plain loop, not groupby.apply: pandas 3 drops the `split` column there
+    out = pd.concat(
+        [g.sample(max(1, int(len(g) * frac)), random_state=SEED)
+         for _, g in df.groupby("split")],
+        ignore_index=True,
     )
     print(f"[scorer] SAMPLE_N={n} -> {len(out):,} rows")
     return out
@@ -263,7 +258,8 @@ def eb_diagnostic(df, tr, targets, cfg_eng):
         print(f"    {m:9s} alpha={alpha:8.2f}  |eb-raw| median={np.median(np.abs(eb - raw)):.5f}"
               f"  sd(raw)={raw.std():.4f}  Spearman(raw, eb)={rho:.6f}")
     print("\n  A Spearman of ~1.000 between the two targets means they induce the same")
-    print("  ordering, so `eb` cannot change a rank-based result. See README_zh.md 4.")
+    print("  ordering, so `eb` cannot change a rank-based result.")
+    print("  See docs/ms2/scorer/README_zh.md section 4.")
 
 
 # ---- 5. metrics -------------------------------------------------------------
@@ -444,15 +440,8 @@ def evaluate(y, p, creator, cfg_eng, n_boot, n_pairs=20_000):
 # A lone TF-IDF number is uninterpretable. "rho = 0.18" only means something next
 # to "the mean gets 0.00" and "duration + length alone get 0.07". The ladder is
 # what turns a number into the sentence the MS2 report needs.
-def fit_tfidf(text, Y, sc):
-    """TF-IDF + multi-output ridge.
-
-    One Ridge over an (n, 3) target is mathematically identical to three
-    independent ridges sharing a design matrix; it is one call purely so there
-    is one object to serialise. Real multi-task sharing needs a shared neural
-    encoder, which is the v2 experiment.
-    """
-    vec = TfidfVectorizer(
+def make_vectorizer(sc):
+    return TfidfVectorizer(
         ngram_range=tuple(sc["tfidf_ngram_range"]),
         max_features=sc["tfidf_max_features"],
         min_df=sc["tfidf_min_df"],
@@ -461,10 +450,81 @@ def fit_tfidf(text, Y, sc):
         strip_accents="unicode",
         lowercase=True,
     )
+
+
+def fit_tfidf(text, Y, sc, alpha):
+    """TF-IDF + multi-output ridge.
+
+    One Ridge over an (n, 3) target is mathematically identical to three
+    independent ridges sharing a design matrix; it is one call purely so there
+    is one object to serialise. Real multi-task sharing needs a shared neural
+    encoder, which is the v2 experiment.
+    """
+    vec = make_vectorizer(sc)
     X = vec.fit_transform(text)
-    ridge = Ridge(alpha=sc["ridge_alpha"], solver="sparse_cg", random_state=SEED)
+    ridge = Ridge(alpha=alpha, solver="sparse_cg", random_state=SEED)
     ridge.fit(X, Y)
     return vec, ridge, X.shape[1]
+
+
+# ---- 6b. choosing ridge alpha by grouped cross-validation -------------------
+# With p/n ~ 3 the ridge penalty is what makes the fit defined at all, so the
+# result is sensitive to alpha and sklearn's default of 1.0 is not a choice.
+# Alpha is picked on the TRAINING split only, with folds grouped by creator:
+#   - grouped, because creator identity explains ~65% of the outcome variance;
+#     row-wise folds would reward an alpha that memorises creator vocabulary.
+#   - train only, so val stays untouched for choosing the target variant and
+#     test stays untouched for the report.
+def make_cv_folds(text, creators, sc):
+    """Vectorise each fold once; the alpha grid and target variants reuse it.
+
+    The vectoriser is refitted inside every fold so IDF weights and the
+    vocabulary never see the held-out creators. Returns [] when there are too
+    few creators to fold (tiny SAMPLE_N runs), which means "no CV".
+    """
+    n_splits = min(int(sc.get("cv_folds", 0)), creators.nunique())
+    if n_splits < 2:
+        return []
+    folds = []
+    for tr_idx, va_idx in GroupKFold(n_splits=n_splits).split(text, groups=creators):
+        vec = make_vectorizer(sc)
+        X_tr = vec.fit_transform(text.iloc[tr_idx])
+        X_va = vec.transform(text.iloc[va_idx])
+        folds.append((X_tr, X_va, tr_idx, va_idx))
+    return folds
+
+
+def select_alpha(folds, Y, y_eval, creators, grid, min_videos):
+    """Return (best alpha, {alpha: within-creator Spearman of out-of-fold preds}).
+
+    Y         the training target of this variant (what the ridge is fitted on)
+    y_eval    the raw log-rates, (n, n_metrics): every variant is SCORED against
+              real engagement, same as in main(), so variants stay comparable.
+    creators  creator per training row
+
+    Criterion = within-creator Spearman, averaged over metrics -- the same
+    estimand the report leads with. Overall Spearman was tried first and is the
+    wrong criterion: it still rewards between-creator topic signal, and on v1 it
+    picked alpha=10, which raised overall rho but lowered every within-creator
+    number on test (docs/decisions.md 2026-10-18).
+
+    Out-of-fold predictions are pooled before scoring. That is valid here
+    because folds are grouped: all of a creator's videos sit in one fold, so
+    every within-creator comparison is between predictions of the same model.
+    Pooling lets all ~330 train creators with >= min_videos count, against 34
+    on val. Ties go to the larger alpha (more shrinkage, safer at p > n).
+    """
+    cv = {}
+    for alpha in grid:
+        oof = np.zeros_like(Y, dtype=float)
+        for X_tr, X_va, tr_idx, va_idx in folds:
+            ridge = Ridge(alpha=alpha, solver="sparse_cg", random_state=SEED)
+            oof[va_idx] = ridge.fit(X_tr, Y[tr_idx]).predict(X_va)
+        cv[float(alpha)] = float(np.mean(
+            [within_creator_spearman(y_eval[:, i], oof[:, i], creators, min_videos)[0]
+             for i in range(Y.shape[1])]))
+    best = max(sorted(cv, reverse=True), key=lambda a: cv[a])
+    return best, cv
 
 
 # ---- 7. main ----------------------------------------------------------------
@@ -537,12 +597,20 @@ def main():
             record("mean", s, m, np.full(len(p), mu))
     print("[scorer] rung 0 (mean) done")
 
+    y_eval_train = np.column_stack([tr[f"{m}_log_rate"].to_numpy(dtype=float)
+                                    for m in targets])
+    alpha_grid = list(sc.get("ridge_alpha_grid") or [])
+
     for tv in sc["text_variants"]:
         text = {"train": build_text(tr, tv)}
         meta = {"train": build_metadata(tr, text["train"])}
         for s, p in parts.items():
             text[s] = build_text(p, tv)
             meta[s] = build_metadata(p, text[s])
+        # folds depend on the text only, so build them once per text variant
+        folds = make_cv_folds(text["train"], tr["creator"], sc) if alpha_grid else []
+        if alpha_grid and not folds:
+            print(f"[scorer] too few creators for CV -> ridge_alpha={sc['ridge_alpha']}")
 
         for tgt in variants:
             transforms = {m: fit_target(tgt, m, tr, eng) for m in targets}
@@ -556,16 +624,24 @@ def main():
                 for i, m in enumerate(targets):
                     record(f"metadata|{tv}|{tgt}", s, m, P[:, i])
 
-            # rung 2 -- TF-IDF + ridge
-            vec, ridge, n_feat = fit_tfidf(text["train"], Y, sc)
+            # rung 2 -- TF-IDF + ridge, alpha from grouped CV on train
             key = f"tfidf|{tv}|{tgt}"
-            results.setdefault(key, {})["n_features"] = n_feat
+            if folds:
+                alpha, cv = select_alpha(folds, Y, y_eval_train, tr["creator"], alpha_grid,
+                                         int(eng["min_creator_videos"]))
+            else:
+                alpha, cv = float(sc["ridge_alpha"]), {}
+            vec, ridge, n_feat = fit_tfidf(text["train"], Y, sc, alpha)
+            results.setdefault(key, {}).update(
+                {"n_features": n_feat, "ridge_alpha": alpha,
+                 # json keys must be strings
+                 "cv_spearman_by_alpha": {str(a): round(v, 4) for a, v in cv.items()}})
             for s in parts:
                 P = ridge.predict(vec.transform(text[s]))
                 for i, m in enumerate(targets):
                     record(key, s, m, P[:, i])
             fitted[(tv, tgt)] = (vec, ridge)
-            print(f"[scorer] {key:34s} features={n_feat:,}")
+            print(f"[scorer] {key:34s} features={n_feat:,}  alpha={alpha:g}")
 
     # ---- selection, on VALIDATION only --------------------------------------
     # Test numbers are computed for every cell so the report can show the whole
@@ -598,10 +674,29 @@ def main():
                 and (deployable is None or k.split("|")[1] == deployable)]
     if not eligible:
         raise ValueError(f"deploy_text_variant={deployable!r} matched no trained variant")
-    best = max(eligible, key=val_score)
+    val_best = max(eligible, key=val_score)
+
+    # The deployed target variant is a recorded decision, not a val argmax, when
+    # deploy_target_variant is set. On v1 the three target variants are
+    # statistically indistinguishable on val (34 creators, within-creator CIs
+    # all overlapping), so maximising val would pick on noise. We pin
+    # creator_resid because creator confounding is the main threat to this
+    # model (docs/decisions.md 2026-10-18). val_best is still reported.
+    pinned = sc.get("deploy_target_variant")
+    if pinned:
+        best = f"tfidf|{deployable}|{pinned}"
+        if best not in eligible:
+            raise ValueError(f"deploy_target_variant={pinned!r} was not trained "
+                             f"(eligible: {eligible})")
+    else:
+        best = val_best
     _, best_tv, best_tgt = best.split("|")
     ceiling = max((k for k in results if k.startswith("tfidf|")), key=val_score)
-    print(f"\n[scorer] selected {best} (val within-creator pair-acc={val_score(best):.4f})")
+    print(f"\n[scorer] selected {best} (val within-creator pair-acc={val_score(best):.4f}"
+          f"{', pinned by config' if pinned else ''})")
+    if val_best != best:
+        print(f"[scorer] val argmax would have been {val_best} "
+              f"(val within-creator pair-acc={val_score(val_best):.4f})")
     if ceiling != best:
         print(f"[scorer] ceiling if captions were available: {ceiling} "
               f"(val within-creator pair-acc={val_score(ceiling):.4f}) -- not servable")
@@ -613,17 +708,19 @@ def main():
 
     # ---- persist -------------------------------------------------------------
     out_dir = data_path("scorer", version)
-    os.makedirs(out_dir, exist_ok=True) if not out_dir.startswith("gs://") else None
-    joblib.dump({"version": "scorer-v1", "vectorizer": vec, "ridge": ridge,
-                 "normalizer": normalizer, "metric_names": targets,
-                 "text_variant": best_tv, "target_variant": best_tgt,
-                 "default_weights": dict(sc["default_weights"]),
-                 "config": sc},
-                f"{out_dir}/{MODEL_FILE}")
+    write_joblib({"version": "scorer-v1", "vectorizer": vec, "ridge": ridge,
+                  "normalizer": normalizer, "metric_names": targets,
+                  "text_variant": best_tv, "target_variant": best_tgt,
+                  "default_weights": dict(sc["default_weights"]),
+                  "config": sc},
+                 f"{out_dir}/{MODEL_FILE}")
     write_json({"selected": {"key": best, "text_variant": best_tv,
                              "target_variant": best_tgt,
-                             "criterion": "mean within-creator pairwise accuracy on "
-                                          "val, restricted to servable text variants",
+                             "criterion": ("pinned by config deploy_target_variant"
+                                           if pinned else
+                                           "mean within-creator pairwise accuracy on "
+                                           "val, restricted to servable text variants"),
+                             "val_best": val_best,
                              "deploy_text_variant": sc.get("deploy_text_variant"),
                              "ceiling_if_caption_available": ceiling},
                 "metric_names": targets,

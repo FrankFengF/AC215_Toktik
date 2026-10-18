@@ -4,6 +4,7 @@ Unit tests for the M2.9 engagement scorer.
 Scope: the pieces whose breakage would be silent -- caption stripping, the
 percentile normaliser's round trip through joblib, weight handling and Script
 rendering. How good the model is belongs in metrics.json, not in a unit test.
+Run: uv run pytest tests/unit/test_scorer.py -q
 """
 
 import joblib
@@ -197,7 +198,7 @@ def test_creator_resid_is_centred():
 def test_eb_preserves_the_ordering_on_high_view_rows():
     """The plan's EB prior carries 1000 views of evidence; this corpus has a
     median of ~15M views, so the prior is inert and `eb` ranks like `raw`.
-    This is the unit-level statement of README_zh.md section 4."""
+    Unit-level statement of docs/ms2/scorer/README_zh.md section 4."""
     df = _toy_frame(n=800, seed=5)
     df["views"] = df["views"].clip(lower=1_000_000)       # realistic view counts
     df["shares_log_rate"] = np.log10((df["shares"] + 1) / df["views"])
@@ -219,3 +220,48 @@ def test_creator_resid_falls_back_for_unseen_creators():
 def test_unknown_target_variant_raises():
     with pytest.raises(ValueError):
         ts.fit_target("nonsense", "shares", _toy_frame(), ENG)
+
+
+# ---- ridge alpha by grouped cross-validation --------------------------------
+SC = {"tfidf_ngram_range": [1, 1], "tfidf_max_features": 1000, "tfidf_min_df": 1,
+      "tfidf_max_df": 1.0, "cv_folds": 3}
+
+
+def _cv_frame(n=120, n_creators=12, seed=0):
+    """Text whose word 'viral' drives the target, so a fit has signal to find."""
+    rng = np.random.default_rng(seed)
+    viral = rng.random(n) < 0.5
+    text = pd.Series([("viral " if v else "") + f"filler{i % 7} word" for i, v in enumerate(viral)])
+    y = viral.astype(float) + rng.normal(0, 0.3, n)
+    creators = pd.Series([f"c{i % n_creators}" for i in range(n)])
+    return text, np.column_stack([y, y]), creators
+
+
+def test_cv_folds_are_creator_disjoint():
+    text, _, creators = _cv_frame()
+    folds = ts.make_cv_folds(text, creators, SC)
+    assert len(folds) == 3
+    for _, _, tr_idx, va_idx in folds:
+        assert not set(creators.iloc[tr_idx]) & set(creators.iloc[va_idx])
+
+
+def test_cv_folds_empty_when_too_few_creators():
+    text, _, _ = _cv_frame()
+    assert ts.make_cv_folds(text, pd.Series(["solo"] * len(text)), SC) == []
+
+
+def test_select_alpha_scores_every_grid_value_and_finds_signal():
+    text, Y, creators = _cv_frame()
+    folds = ts.make_cv_folds(text, creators, SC)
+    best, cv = ts.select_alpha(folds, Y, Y, creators, [0.1, 1.0, 1e6], 3)
+    assert set(cv) == {0.1, 1.0, 1e6} and best in cv
+    assert cv[1.0] > 0.5            # 'viral' is learnable at a sane alpha
+
+
+def test_select_alpha_breaks_ties_towards_more_shrinkage():
+    text, Y, creators = _cv_frame()
+    folds = ts.make_cv_folds(text, creators, SC)
+    # a constant target gives Spearman 0 for every alpha -> a pure tie
+    flat = np.zeros_like(Y)
+    best, _ = ts.select_alpha(folds, flat, flat, creators, [0.1, 1.0, 10.0], 3)
+    assert best == 10.0

@@ -103,3 +103,23 @@ def write_jsonl(rows: Iterable[dict], path: str) -> int:
             f.write(json.dumps(row, ensure_ascii=False) + "\n")
             n += 1
     return n
+
+
+# -----------------------------------------------------------------------------
+# 4. joblib (fitted sklearn models, e.g. scorer/<version>/model.joblib)
+# -----------------------------------------------------------------------------
+# joblib is imported inside the functions so containers that never touch a model
+# (ingestion, preprocess) do not need it installed.
+def read_joblib(path: str) -> Any:
+    import joblib
+
+    with fsspec.open(path, "rb") as f:
+        return joblib.load(f)
+
+
+def write_joblib(obj: Any, path: str) -> None:
+    import joblib
+
+    _ensure_parent(path)
+    with fsspec.open(path, "wb") as f:
+        joblib.dump(obj, f)

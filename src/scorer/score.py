@@ -29,12 +29,13 @@ import os
 import sys
 import warnings
 
-import joblib
 import numpy as np
 
+# so `shared` and `scorer` can be imported when running from the repo root
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
-from scorer.io_local import data_path, data_version, load_config
+from shared.config import data_version, load_config
+from shared.io_utils import data_path, read_joblib, read_json
 
 MODEL_FILE = "model.joblib"
 
@@ -112,7 +113,7 @@ class EngagementScorer:
         if path is None:
             cfg = load_config()
             path = f"{data_path('scorer', data_version(cfg))}/{MODEL_FILE}"
-        return cls(joblib.load(path))
+        return cls(read_joblib(path))
 
     def predict_raw(self, texts):
         """Raw model output per metric.
@@ -182,7 +183,7 @@ def weights_for_metric(metric, metric_names, focus=0.8):
         raise ValueError(
             f"optimize_for={metric!r} is not a metric this scorer predicts "
             f"({metric_names}). shared/schemas.py and config engagement.targets "
-            f"disagree; see docs/decisions.md 2026-10-14."
+            f"disagree; see docs/decisions.md 2026-10-13."
         )
     rest = (1.0 - focus) / max(len(metric_names) - 1, 1)
     return {m: (focus if m == metric else rest) for m in metric_names}
@@ -219,8 +220,7 @@ def main():
     if args.demo:
         script = DEMO_SCRIPT
     elif args.script:
-        with open(args.script, encoding="utf-8") as f:
-            script = json.load(f)
+        script = read_json(args.script)
     else:
         script = json.load(sys.stdin)
 
