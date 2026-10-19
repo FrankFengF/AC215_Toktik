@@ -2,7 +2,7 @@
 
 Tests that run several components together, without external services.
 
-- `test_api.py` (M2.13): FastAPI `TestClient` against `api_service` with `MODEL_MODE=stub`
+- `test_api.py` (M2.13): FastAPI `TestClient` against `api_service` with `MODEL_MODE=mock`
   (`/health`, `/v1/generate`, invalid briefs, 501 for unbuilt model modes, score ordering).
 
 Planned (MS3 / MS4):

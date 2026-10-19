@@ -150,6 +150,6 @@ class Variant(BaseModel):
 
 class GenerateResponse(BaseModel):
     variants: list[Variant] = Field(min_length=1)  # best score first when scored
-    model: str                              # which generator produced them, e.g. "stub"
+    model: str                              # which generator produced them, e.g. "mock"
     scorer: str | None = None               # scorer version used, None = unscored
     latency_ms: int = Field(ge=0)
