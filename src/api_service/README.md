@@ -1,0 +1,26 @@
+# api_service (M2.13)
+
+FastAPI service the frontend calls. Port 9000; interactive docs at `http://localhost:9000/docs`.
+
+| Endpoint | In | Out |
+|---|---|---|
+| `GET /health` | — | `{"status": "ok", "model": "<MODEL_MODE>", "scorer": "<version>" or null}` |
+| `POST /v1/generate` | `Brief` | `GenerateResponse`: 3 variants, best score first (`shared/schemas.py`) |
+
+- `model_client.py`: where scripts come from. `MODEL_MODE=stub` (default) fills templates from
+  the brief; `local` / `remote` return 501 until MS3.
+- `scoring.py`: loads `scorer/<SCORER_VERSION>/model.joblib` (default `DATA_VERSION`, i.e. `v1`)
+  once at startup and scores each variant with weights from `Brief.optimize_for`. If the file is
+  missing the API still runs and variants are unscored.
+- `scikit-learn` is pinned to the scorer's version: `model.joblib` is a pickle.
+
+Env: `MODEL_MODE`, `SCORER_VERSION`, `CORS_ORIGINS` (default `http://localhost:3000,http://localhost:5173`),
+plus `STORAGE_MODE` / `DATA_ROOT` / `CONFIG_PATH` as for every stage.
+
+```bash
+make app                                   # with the frontend, in Docker
+# or from the repo root without Docker:
+uv run --project src/api_service uvicorn api_service.main:app --app-dir src --port 9000
+```
+
+Tests: `uv run pytest tests/integration/test_api.py -q`

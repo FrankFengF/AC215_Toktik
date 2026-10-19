@@ -51,7 +51,7 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
 - [ ] **M2.11** One-command pipeline (docker compose + Makefile)
   - [x] Makefile: `pipeline`, `pipeline-sample` (500 rows → `data/*/sample/`), `test`, `lint` — 2026-10-14
   - [ ] Clean-VM run of `make pipeline-sample` + log `docs/ms2/logs/pipeline_run_<date>.log`
-  - [ ] `make app` / `make run` (with M2.13)
+  - [x] `make app` / `make down` / `make run` (with M2.13) — 2026-10-18
 - [x] **M2.12** Data version tracking (manifests + DVC)
   - [x] Manifests with `git_commit` (re-ran `make pipeline` at `072be7a`; parquet md5 unchanged), DVC init, `data/raw/v1.dvc` + `data/processed/v1.dvc`, remote `gs://scriptcue-ac215/dvc`, README "Data versioning" table — 2026-10-17
   - [x] `dvc push` to GCS — 2026-10-17, 311 MB in `gs://scriptcue-ac215/dvc`
@@ -61,7 +61,7 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
   - [x] `STORAGE_MODE=gcs` works: `make upload` copies `data/<stage>/{v1,sample}/` to `gs://scriptcue-ac215/<stage>/<version>/`; checked with the scorer container in gcs mode on `sample` — 2026-10-18
   - [x] preprocess saves the modeling subset as `processed/<version>/modeling.parquet` (v1: 8,919 rows); scorer loads it via `shared.subset.load_modeling_rows`; scorer metrics unchanged — 2026-10-18
   - [x] Docs for data access after PR #5: README (dvc pull / `STORAGE_MODE=gcs` / publishing a version, scorer pickle bytes, root-owned dirs), docs/setup.md (`dvc pull` on onboarding), scorer README input, EDA notebook text, docs/ms2/logs/preprocess_v1.log re-run at `f9b2f52` (parquets byte-identical) — 2026-10-18
-- [ ] **M2.13** App skeleton: api_service + frontend
+- [x] **M2.13** App skeleton: api_service + frontend — 2026-10-18: src/api_service/ (FastAPI `/health`, `/v1/generate`, `MODEL_MODE=stub`, M2.9 scorer scores and sorts the 3 variants), src/frontend/ (React + Vite + TS, nginx :3000); `make app`; tests/integration/test_api.py; design + changes from the MS1 mock in docs/ms2/app_design.md; screenshots docs/ms2/screenshots/app_*.png; sample docs/ms2/sample_io/api_generate.json
 - [ ] **M2.14** Docs, evidence, `milestone2` branch, commit hash on Canvas
 - [ ] **M2.15** 15-min slides & Q&A rehearsal (10/19)
 

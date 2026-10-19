@@ -1,6 +1,9 @@
 #   make pipeline          full data pipeline  -> data/{raw,processed,scorer}/v1/
 #   make pipeline-sample   500-row smoke test  -> data/{raw,processed,scorer}/sample/
 #   make upload           copy data/<stage>/<version>/ to gs://$GCS_BUCKET/ (for STORAGE_MODE=gcs)
+#   make app               api_service (:9000) + frontend (:3000), open http://localhost:3000
+#   make down              stop the app
+#   make run               pipeline-sample, then app
 #   make test / make lint
 
 # Recorded in every manifest.json.
@@ -9,7 +12,7 @@ export GIT_COMMIT := $(shell git rev-parse --short HEAD)
 # Own "sample" version so it never overwrites v1; local only.
 SAMPLE_ENV := -e SAMPLE_N=500 -e DATA_VERSION=sample -e STORAGE_MODE=local
 
-.PHONY: pipeline pipeline-sample upload test lint
+.PHONY: pipeline pipeline-sample upload app down run test lint
 
 .env:
 	cp .env.example .env
@@ -40,6 +43,16 @@ upload: .env
 		echo "$$d -> gs://$(GCS_BUCKET)/$${d#data/}"; \
 		gcloud storage rsync --recursive "$$d" "gs://$(GCS_BUCKET)/$${d#data/}" || exit 1; \
 	done; done
+
+# Scores variants with data/scorer/<DATA_VERSION>/model.joblib if it exists (make pipeline).
+# Name the services: a bare `up` would also start the pipeline stages.
+app: .env
+	docker compose --profile app up --build api_service frontend
+
+down:
+	docker compose --profile app down
+
+run: pipeline-sample app
 
 test:
 	uv run pytest -q
