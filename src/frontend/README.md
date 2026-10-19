@@ -1,8 +1,9 @@
 # frontend (M2.13)
 
 React + Vite + TypeScript. Two screens: the campaign brief (`components/BriefForm.tsx`) and the
-generated script (`components/ScriptView.tsx`); `App.tsx` switches between them and holds the
-state. `api.ts` is the only file that talks to the API; `types.ts` mirrors `src/shared/schemas.py`
+generated script (`components/ScriptView.tsx`), plus a History tab (`components/HistoryView.tsx`;
+past generations in the browser's localStorage via `history.ts`, seeded with 5 samples from
+`sampleHistory.ts`); `App.tsx` switches between them and holds the state. `api.ts` is the only file that talks to the API; `types.ts` mirrors `src/shared/schemas.py`
 (change both together). Styles come from the MS1 wireframe (`docs/design/wireframe/`).
 
 ```bash

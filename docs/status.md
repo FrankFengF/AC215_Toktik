@@ -105,6 +105,7 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
 
 - [ ] M4.1 Design doc
 - [ ] M4.2 Frontend
+  - [x] History tab: last 20 generations in the browser's localStorage (no backend / DB), 5 seeded sample entries, reopen / clear — 2026-10-19, docs/ms2/app_design.md "History"
 - [ ] M4.3 Backend refactor
 - [ ] M4.4 One-command local start
 - [ ] M4.5 CI (GitHub Actions)
