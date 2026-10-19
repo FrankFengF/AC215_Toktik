@@ -26,6 +26,8 @@ dependencies = [
 [dependency-groups]
 dev = [
     "dvc[gs]>=3.67.1",
+    "fastapi>=0.146.0",
+    "httpx2>=2.14.0",
     "ipykernel>=7.4.0",
     "matplotlib>=3.11.2",
     "nbconvert>=7.17.2",

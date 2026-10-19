@@ -101,7 +101,7 @@ def test_weights_for_metric_sum_to_one_and_favour_the_choice():
 
 
 def test_weights_for_unmodelled_metric_explains_the_schema_mismatch():
-    """Brief.optimize_for allows 'saves', which the scorer does not predict."""
+    """A metric the scorer does not predict fails loudly instead of mis-weighting."""
     with pytest.raises(ValueError, match="decisions.md"):
         score_mod.weights_for_metric("saves", ["likes", "comments", "shares"])
 

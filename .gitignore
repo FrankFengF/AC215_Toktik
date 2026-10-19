@@ -33,6 +33,7 @@ dist/
 # ---- Frontend ----
 node_modules/
 src/frontend/dist/
+*.tsbuildinfo
 
 # ---- Model artifacts / experiment tracking (stored in GCS / W&B) ----
 models/

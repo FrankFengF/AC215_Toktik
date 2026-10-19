@@ -174,16 +174,13 @@ def weights_for_metric(metric, metric_names, focus=0.8):
     that is terrible on the other two.
     """
     if metric not in metric_names:
-        # Known mismatch, flagged rather than silently patched: shared/schemas.py
-        # declares Metric = {"shares", "comments", "saves"} while the scorer is
-        # trained on config engagement.targets = {"likes", "comments", "shares"}.
-        # So Brief.optimize_for can ask for "saves" (not modelled) and cannot ask
-        # for "likes" (modelled). Resolving this means editing schemas.py, which
-        # changes the frontend contract -- a team decision, see docs/decisions.md.
+        # shared/schemas.py Metric was aligned with config engagement.targets
+        # (likes / comments / shares) on 2026-10-18. This guard catches the two
+        # drifting apart again instead of silently returning a wrong weighting.
         raise ValueError(
             f"optimize_for={metric!r} is not a metric this scorer predicts "
-            f"({metric_names}). shared/schemas.py and config engagement.targets "
-            f"disagree; see docs/decisions.md 2026-10-13."
+            f"({metric_names}). shared/schemas.py Metric and config "
+            f"engagement.targets must match; see docs/decisions.md 2026-10-18."
         )
     rest = (1.0 - focus) / max(len(metric_names) - 1, 1)
     return {m: (focus if m == metric else rest) for m in metric_names}

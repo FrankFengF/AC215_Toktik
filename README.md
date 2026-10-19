@@ -57,7 +57,7 @@ Which data version each container uses:
 | preprocess | `raw/v1/` | `processed/v1/{videos,modeling}.parquet` | `data/processed/v1.dvc` |
 | scorer | `processed/v1/modeling.parquet` | `scorer/v1/{model.joblib,metrics.json}` | `data/scorer/v1.dvc` |
 | brief_builder | `processed/v1/modeling.parquet` | `briefs/v1/` | — |
-| preference_builder | `briefs/v1/` | `prefs/v1/{shares,comments,saves}/` | — |
+| preference_builder | `briefs/v1/` | `prefs/v1/{likes,comments,shares}/` | — |
 
 **Sample version.** `make pipeline-sample` runs the same stages on 500 raw rows (`SAMPLE_N=500`,
 fixed seed) into `<stage>/sample/` instead of `v1/`. `data/raw/sample.dvc` and
@@ -142,4 +142,18 @@ make lint              # ruff
 ```
 
 `make pipeline-sample` writes to its own `sample` version and always runs locally, so it never
-overwrites the real `v1` data. `make app` / `make run` are added with the app skeleton (M2.13).
+overwrites the real `v1` data.
+
+## App (M2.13)
+
+```bash
+make app     # frontend http://localhost:3000, API http://localhost:9000 (docs at /docs)
+make down    # stop it
+make run     # pipeline-sample, then app scored by data/scorer/sample/ (SCORER_VERSION=sample)
+```
+
+The frontend (`src/frontend/`, React + Vite + TypeScript, served by nginx) posts a `Brief` to
+`api_service` (`src/api_service/`, FastAPI), which returns three script variants, scored by the
+M2.9 scorer when `data/scorer/v1/model.joblib` exists (`make pipeline` builds it) and sorted best
+first. The generator is a stub until the fine-tuned model is served in MS3 (`MODEL_MODE`).
+Design, screenshots and the changes from the MS1 mock: [docs/ms2/app_design.md](docs/ms2/app_design.md).
