@@ -14,7 +14,7 @@ Teammate onboarding guide: shared separately in the team chat (not tracked in th
 | Artifact Registry | `us-central1-docker.pkg.dev/scriptcue-ac215/scriptcue` | Docker images for Vertex AI / Cloud Run |
 | Service account | `scriptcue-pipeline@scriptcue-ac215.iam.gserviceaccount.com` | Identity of pipeline code (no key files) |
 | VM | `scriptcue-dev`, e2-standard-4, Ubuntu 22.04, 100 GB, OS Login | Shared dev / pipeline machine |
-| GitHub | `github.com/FrankFengF/Scriptcue` | Code |
+| GitHub | `github.com/FrankFengF/AC215_Toktik` | Code |
 
 Enabled APIs: Compute Engine, Cloud Storage, Artifact Registry, Vertex AI, Cloud Run, Cloud Logging, Secret Manager.
 
@@ -75,7 +75,7 @@ curl -fsSL https://claude.ai/install.sh | bash
 gcloud auth configure-docker us-central1-docker.pkg.dev -q
 ssh-keygen -t ed25519 -N "" -f ~/.ssh/id_ed25519 && cat ~/.ssh/id_ed25519.pub   # add to GitHub
 git config --global user.name "Your Name" && git config --global user.email "you@example.com"
-git clone git@github.com:FrankFengF/Scriptcue.git && cd Scriptcue
+git clone git@github.com:FrankFengF/AC215_Toktik.git && cd AC215_Toktik
 cp .env.example .env && uv sync && uv run pytest -q
 uv run dvc pull                                             # tracked data -> ./data (~330 MB)
 ```

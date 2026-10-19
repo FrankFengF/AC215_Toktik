@@ -21,7 +21,7 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
 
 - [ ] **M2.1** GCP & team setup
   - [x] Project `scriptcue-ac215`, budget alerts, APIs, bucket, Artifact Registry, service account — 2026-10-12, see docs/setup.md
-  - [x] GitHub repo `FrankFengF/Scriptcue`
+  - [x] GitHub repo `FrankFengF/AC215_Toktik` (renamed from `Scriptcue`)
   - [x] Teammates invited to GitHub (collaborators) — 2026-10-12
   - [ ] Teammates added to GCP (IAM)
   - [ ] Branch protection on `main`
