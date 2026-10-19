@@ -59,11 +59,22 @@ export default function ScriptView({ brief, result, selectedId, onSelect, onRege
           {variant && <CopyButton script={variant.script} />}
         </div>
 
-        {result.status === "loading" && <div className="card state">Generating 3 variants…</div>}
+        {result.status === "loading" && (
+          <div className="card state">Generating 3 variants… (a local model can take 10–30 s)</div>
+        )}
         {result.status === "error" && (
           <div className="card state error">
             <span>{result.message}</span>
             <button className="btn" onClick={onRegenerate}>Try again</button>
+          </div>
+        )}
+        {response?.model === "mock" && (
+          <div className="notice">
+            <strong>Sample output</strong> — these scripts are filled from templates, not written by a
+            model yet (the generator comes in MS3).{" "}
+            {response.scorer
+              ? "The scores are real: our reward model ranks them."
+              : "No scorer model is loaded, so they are unscored."}
           </div>
         )}
         {variant && <ScriptBody variant={variant} metric={brief.optimize_for} />}

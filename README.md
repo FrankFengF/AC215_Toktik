@@ -155,5 +155,8 @@ make run     # pipeline-sample, then app scored by data/scorer/sample/ (SCORER_V
 The frontend (`src/frontend/`, React + Vite + TypeScript, served by nginx) posts a `Brief` to
 `api_service` (`src/api_service/`, FastAPI), which returns three script variants, scored by the
 M2.9 scorer when `data/scorer/v1/model.joblib` exists (`make pipeline` builds it) and sorted best
-first. The generator is a stub until the fine-tuned model is served in MS3 (`MODEL_MODE`).
+first. The generator is chosen by `MODEL_MODE` in `.env`: `mock` (default; sample output filled
+from templates, labelled as such in the UI) or `local` (an untrained LLM served by Ollama on your
+machine, a placeholder for the zero-shot / fine-tuned model: install Ollama, `make local-model`,
+then set `MODEL_MODE=local` and `make app`). The fine-tuned model (`remote`) comes in MS3.
 Design, screenshots and the changes from the MS1 mock: [docs/ms2/app_design.md](docs/ms2/app_design.md).

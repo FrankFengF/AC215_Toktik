@@ -5,6 +5,7 @@
 #   make app               api_service (:9000) + frontend (:3000), open http://localhost:3000
 #   make down              stop the app
 #   make run               pipeline-sample, then app scored by scorer/sample/
+#   make local-model       pull the Ollama model for MODEL_MODE=local (runs on the host)
 #   make test / make lint
 
 # Recorded in every manifest.json.
@@ -13,7 +14,7 @@ export GIT_COMMIT := $(shell git rev-parse --short HEAD)
 # Own "sample" version so it never overwrites v1; local only.
 SAMPLE_ENV := -e SAMPLE_N=500 -e DATA_VERSION=sample -e STORAGE_MODE=local
 
-.PHONY: pipeline pipeline-sample upload scorer-permutation app down run test lint
+.PHONY: pipeline pipeline-sample upload scorer-permutation app down run local-model test lint
 
 .env:
 	cp .env.example .env
@@ -63,6 +64,14 @@ down:
 # pipeline-sample trains scorer/sample/, not v1, so the app has to load that model.
 run: pipeline-sample
 	SCORER_VERSION=sample $(MAKE) app
+
+# MODEL_MODE=local generates with an LLM served by Ollama on this machine (not in Docker:
+# containers on a Mac cannot use the GPU). Pulls OLLAMA_MODEL from .env (default qwen2.5:1.5b).
+OLLAMA_MODEL ?= $(or $(shell sed -n 's/^OLLAMA_MODEL=//p' .env 2>/dev/null),qwen2.5:1.5b)
+
+local-model: .env
+	@command -v ollama >/dev/null || { echo "Install Ollama first: https://ollama.com/download"; exit 1; }
+	ollama pull $(OLLAMA_MODEL)
 
 test:
 	uv run pytest -q
