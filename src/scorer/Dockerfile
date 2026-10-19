@@ -15,11 +15,14 @@ COPY shared/ ./shared/
 # pickles PercentileNormalizer as `scorer.normalize.PercentileNormalizer`, and
 # api_service / evaluator can only unpickle it if that import path exists.
 # Files are listed one by one so a local .venv in src/scorer/ is never copied.
-COPY scorer/__init__.py scorer/normalize.py scorer/train_scorer.py scorer/score.py ./scorer/
+COPY scorer/__init__.py scorer/normalize.py scorer/train_scorer.py scorer/score.py \
+     scorer/permutation_test.py ./scorer/
 
 ENV DATA_ROOT=/app/data \
     CONFIG_PATH=/app/config/pipeline.yaml
 
 # Default = train. Inference:
 #   docker compose run --rm --entrypoint "uv run --frozen --no-dev python scorer/score.py" scorer --demo
+# Permutation test (after training; reads scorer/<version>/metrics.json):
+#   make scorer-permutation
 ENTRYPOINT ["uv", "run", "--frozen", "--no-dev", "python", "scorer/train_scorer.py"]
