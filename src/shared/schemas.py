@@ -145,7 +145,7 @@ class VariantScore(BaseModel):
 class Variant(BaseModel):
     id: str                                 # "A", "B", "C" -- display label
     script: Script
-    score: VariantScore | None = None       # None when no scorer model is loaded
+    score: VariantScore | None = None       # None without a scorer model or if scoring failed
 
 
 class GenerateResponse(BaseModel):

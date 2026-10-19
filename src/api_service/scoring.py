@@ -2,9 +2,9 @@
 scoring.py - attach engagement scores to generated variants (plan M2.13)
 
 Purpose: load the M2.9 scorer once if its model file exists, then score each
-         variant with weights taken from Brief.optimize_for. Without a model file
-         the API still works and returns unscored variants (score = None), so
-         `make app` runs on a fresh clone with no data.
+         variant with weights taken from Brief.optimize_for. Without a usable model,
+         or when scoring a request fails, the API still works and returns unscored
+         variants (score = None), so `make app` runs on a fresh clone with no data.
 Inputs:  scorer/<SCORER_VERSION>/model.joblib via shared.io_utils
          (SCORER_VERSION defaults to DATA_VERSION, i.e. v1)
 Outputs: list[shared.schemas.Variant], best score first
@@ -28,31 +28,51 @@ def scorer_version():
 
 
 def load_scorer():
-    """Return (scorer, version), or (None, None) when no usable model file exists."""
-    version = scorer_version()
-    path = f"{data_path('scorer', version)}/{MODEL_FILE}"
-    if not exists(path):
-        log.warning("no scorer model at %s -- variants will be unscored", path)
-        return None, None
+    """Return (scorer, version), or (None, None) when no usable model can be loaded."""
+    path = None
     try:
+        version = scorer_version()
+        path = f"{data_path('scorer', version)}/{MODEL_FILE}"
+        if not exists(path):
+            log.warning("no scorer model at %s -- variants will be unscored", path)
+            return None, None
         return EngagementScorer.load(path), version
-    except Exception:  # a corrupt or incompatible pickle must not take the API down
-        log.exception("could not load scorer from %s -- variants will be unscored", path)
+    # Nothing here may take the API down: a missing config, storage it cannot reach
+    # (e.g. STORAGE_MODE=gcs without a bucket or credentials), a corrupt pickle.
+    except Exception:
+        log.exception("could not load scorer from %s -- variants will be unscored",
+                      path or "(path not resolved)")
         return None, None
+
+
+def score_variants(scripts: list[Script], brief: Brief, scorer) -> list[VariantScore] | None:
+    """One VariantScore per script, or None if scoring fails.
+
+    A model can load and still fail to predict (e.g. a pickle from another
+    scikit-learn version), or predict different metrics than schemas.Metric
+    (weights_for_metric raises). Either way the variants go out unscored, not as a 500.
+    """
+    try:
+        weights = weights_for_metric(brief.optimize_for, scorer.metric_names)
+        scores = []
+        for script in scripts:
+            out = scorer.score_script(script, weights)
+            scores.append(VariantScore(score=out["score"], percentiles=out["percentiles"],
+                                       weights=weights))
+        return scores
+    except Exception:
+        log.exception("scoring failed -- variants will be unscored")
+        return None
 
 
 def build_variants(scripts: list[Script], brief: Brief, scorer=None) -> list[Variant]:
     """Score (when possible), sort best first, then label A, B, C in that order."""
-    scores = [None] * len(scripts)
-    if scorer is not None:
-        weights = weights_for_metric(brief.optimize_for, scorer.metric_names)
-        for i, script in enumerate(scripts):
-            out = scorer.score_script(script, weights)
-            scores[i] = VariantScore(score=out["score"], percentiles=out["percentiles"],
-                                     weights=weights)
-        order = sorted(range(len(scripts)), key=lambda i: scores[i].score, reverse=True)
-    else:
+    scores = score_variants(scripts, brief, scorer) if scorer is not None else None
+    if scores is None:  # no model loaded, or scoring failed: keep generation order
+        scores = [None] * len(scripts)
         order = list(range(len(scripts)))
+    else:
+        order = sorted(range(len(scripts)), key=lambda i: scores[i].score, reverse=True)
 
     labels = string.ascii_uppercase
     return [Variant(id=labels[rank], script=scripts[i], score=scores[i])

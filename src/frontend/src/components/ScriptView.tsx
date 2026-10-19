@@ -150,7 +150,7 @@ function ScriptBody({ variant, metric }: { variant: Variant; metric: string }) {
           ) : (
             <>
               <span className="stat-value">—</span>
-              <span className="muted small">No scorer model loaded (run make pipeline)</span>
+              <span className="muted small">Unscored: no scorer model (run make pipeline) or it failed (see API log)</span>
             </>
           )}
         </div>

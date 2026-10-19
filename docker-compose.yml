@@ -46,6 +46,8 @@ services:
     environment:
       DATA_ROOT: /app/data
       CORS_ORIGINS: http://localhost:3000,http://localhost:5173
+      # From the shell (`make run` sets it to sample), else from .env; empty = DATA_VERSION
+      SCORER_VERSION: ${SCORER_VERSION:-}
     volumes:
       - ./data:/app/data:ro       # reads scorer/<version>/model.joblib if present
       - ./config:/app/config:ro

@@ -3,7 +3,7 @@
 #   make upload           copy data/<stage>/<version>/ to gs://$GCS_BUCKET/ (for STORAGE_MODE=gcs)
 #   make app               api_service (:9000) + frontend (:3000), open http://localhost:3000
 #   make down              stop the app
-#   make run               pipeline-sample, then app
+#   make run               pipeline-sample, then app scored by scorer/sample/
 #   make test / make lint
 
 # Recorded in every manifest.json.
@@ -44,7 +44,8 @@ upload: .env
 		gcloud storage rsync --recursive "$$d" "gs://$(GCS_BUCKET)/$${d#data/}" || exit 1; \
 	done; done
 
-# Scores variants with data/scorer/<DATA_VERSION>/model.joblib if it exists (make pipeline).
+# Scores variants with data/scorer/<SCORER_VERSION, default DATA_VERSION>/model.joblib
+# if it exists (make pipeline).
 # Name the services: a bare `up` would also start the pipeline stages.
 app: .env
 	docker compose --profile app up --build api_service frontend
@@ -52,7 +53,9 @@ app: .env
 down:
 	docker compose --profile app down
 
-run: pipeline-sample app
+# pipeline-sample trains scorer/sample/, not v1, so the app has to load that model.
+run: pipeline-sample
+	SCORER_VERSION=sample $(MAKE) app
 
 test:
 	uv run pytest -q

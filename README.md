@@ -149,7 +149,7 @@ overwrites the real `v1` data.
 ```bash
 make app     # frontend http://localhost:3000, API http://localhost:9000 (docs at /docs)
 make down    # stop it
-make run     # pipeline-sample, then app
+make run     # pipeline-sample, then app scored by data/scorer/sample/ (SCORER_VERSION=sample)
 ```
 
 The frontend (`src/frontend/`, React + Vite + TypeScript, served by nginx) posts a `Brief` to

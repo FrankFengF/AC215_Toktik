@@ -47,7 +47,7 @@ export interface VariantScore {
 export interface Variant {
   id: string; // "A" = best score
   script: Script;
-  score: VariantScore | null; // null when the API has no scorer model loaded
+  score: VariantScore | null; // null when the API has no scorer model or scoring failed
 }
 
 export interface GenerateResponse {

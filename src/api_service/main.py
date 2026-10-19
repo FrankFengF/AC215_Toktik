@@ -59,9 +59,10 @@ def generate(brief: Brief):  # FastAPI validates the body against Brief -> 422 i
     except model_client.ModelNotAvailable as e:
         raise HTTPException(status_code=501, detail=str(e)) from e
     variants = scoring.build_variants(scripts, brief, app.state.scorer)
+    scored = variants[0].score is not None  # False without a model or if scoring failed
     return GenerateResponse(
         variants=variants,
         model=model_client.model_mode(),
-        scorer=app.state.scorer_version,
+        scorer=app.state.scorer_version if scored else None,
         latency_ms=round((time.perf_counter() - t0) * 1000),
     )

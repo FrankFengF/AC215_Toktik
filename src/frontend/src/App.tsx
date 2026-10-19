@@ -1,5 +1,5 @@
 // App shell: holds the brief and the API result, and switches between the two screens.
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { generate } from "./api";
 import BriefForm from "./components/BriefForm";
 import ScriptView, { type Result } from "./components/ScriptView";
@@ -20,16 +20,22 @@ export default function App() {
   const [view, setView] = useState<"brief" | "script">("brief");
   const [result, setResult] = useState<Result>({ status: "loading" });
   const [selectedId, setSelectedId] = useState("A");
+  // Number of the newest request. A brief can be edited and resubmitted while an older
+  // request is still running; its late answer must not replace the newer one.
+  const latestRun = useRef(0);
 
   async function run(b: Brief) {
+    const runId = ++latestRun.current;
     setView("script");
     setResult({ status: "loading" });
     try {
       // tone_custom only means something for the custom tone
       const response = await generate({ ...b, tone_custom: b.tone === "custom" ? b.tone_custom : null });
+      if (runId !== latestRun.current) return; // superseded by a newer request
       setResult({ status: "done", response });
       setSelectedId(response.variants[0].id); // A = best score
     } catch (e) {
+      if (runId !== latestRun.current) return;
       setResult({ status: "error", message: e instanceof Error ? e.message : String(e) });
     }
   }
