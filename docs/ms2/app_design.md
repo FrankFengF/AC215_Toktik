@@ -69,11 +69,11 @@ or unavailable storage just means an empty history.
 |---|---|
 | "Optimize for: Saves" → **Likes** | The scorer predicts likes / comments / shares (TF guidance, decisions 2026-10-12). A Saves option could never be scored. `schemas.Metric` changed with it. |
 | Removed Shorten / Stronger hook / Change tone / Export buttons | No backend for them in MS2. Kept **Regenerate** (calls the API again) and **Copy script** (plain text to the clipboard). |
-| Removed Templates / account from the header; **History** kept, but browser-only | Accounts would need auth and a database the project does not otherwise need. History lives in the browser's localStorage instead (plan M4.2) -- see "History" below. |
+| Removed Templates / account from the header; **History** kept, but browser-only | Accounts would need auth and a database the project does not otherwise need. History lives in the browser's localStorage instead -- see "History" below. |
 | Added a text input when **+ Custom** tone is chosen | `Brief` requires `tone_custom` for a custom tone. |
 | Timeline built from hook + scenes + CTA | `Scene` has no label field; hook and CTA already carry their own time spans. |
 | Score card: removed the "base" marker, added per-metric bars | There is no baseline-model score in MS2. The scorer returns a percentile per metric, and the overall score is their weighted mean (80% on the chosen metric). |
-| Added loading and error states | Plan M2.13 / M4.2. The error state names the API URL and suggests `make app`. |
+| Added loading and error states | Plan M2.13. The error state names the API URL and suggests `make app`. |
 
 ## Reading the score
 
