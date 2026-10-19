@@ -1,4 +1,4 @@
-// History of generations, kept in this browser's localStorage (plan M4.2) -- no backend,
+// History of generations, kept in this browser's localStorage (MS2 app, M2.13) -- no backend,
 // no database, no accounts. Newest first, at most MAX_ENTRIES. The first time History is
 // used, the 5 sample entries are seeded so the page is not empty; "Clear" removes them too.
 import { SAMPLE_HISTORY } from "./sampleHistory";

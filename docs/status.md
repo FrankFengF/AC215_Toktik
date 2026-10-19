@@ -79,6 +79,7 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
 - [x] **M2.13** App skeleton: api_service + frontend — 2026-10-18: src/api_service/ (FastAPI `/health`, `/v1/generate`, `MODEL_MODE=mock` (named `stub` until 2026-10-19), M2.9 scorer scores and sorts the 3 variants), src/frontend/ (React + Vite + TS, nginx :3000); `make app`; tests/integration/test_api.py; design + changes from the MS1 mock in docs/ms2/app_design.md; screenshots docs/ms2/screenshots/app_*.png; sample docs/ms2/sample_io/api_generate.json
   - [x] `MODEL_MODE=stub` renamed `mock`: hooks follow the tone, and the UI labels it "Sample output" — 2026-10-19
   - [x] Optional `MODEL_MODE=local` generator (untrained LLM served by Ollama on the host; `make local-model`; readiness in `/health`), the placeholder for the zero-shot / fine-tuned model; default stays `mock`. Not the M2.10 baseline itself (M3.0) — 2026-10-19, docs/ms2/app_design.md "Generators"
+  - [x] History tab (MS2 app): last 20 generations in the browser's localStorage (no backend / DB), 5 seeded sample entries, reopen / clear — 2026-10-19, docs/ms2/app_design.md "History"
 - [ ] **M2.14** Docs, evidence, `milestone2` branch, commit hash on Canvas
 - [ ] **M2.15** 15-min slides & Q&A rehearsal (10/19)
 
@@ -105,7 +106,6 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
 
 - [ ] M4.1 Design doc
 - [ ] M4.2 Frontend
-  - [x] History tab: last 20 generations in the browser's localStorage (no backend / DB), 5 seeded sample entries, reopen / clear — 2026-10-19, docs/ms2/app_design.md "History"
 - [ ] M4.3 Backend refactor
 - [ ] M4.4 One-command local start
 - [ ] M4.5 CI (GitHub Actions)
