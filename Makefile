@@ -1,6 +1,7 @@
 #   make pipeline          full data pipeline  -> data/{raw,processed,scorer}/v1/
 #   make pipeline-sample   500-row smoke test  -> data/{raw,processed,scorer}/sample/
 #   make upload           copy data/<stage>/<version>/ to gs://$GCS_BUCKET/ (for STORAGE_MODE=gcs)
+#   make scorer-permutation  leakage check for the deployed scorer -> data/scorer/v1/permutation.json
 #   make app               api_service (:9000) + frontend (:3000), open http://localhost:3000
 #   make down              stop the app
 #   make run               pipeline-sample, then app scored by scorer/sample/
@@ -12,7 +13,7 @@ export GIT_COMMIT := $(shell git rev-parse --short HEAD)
 # Own "sample" version so it never overwrites v1; local only.
 SAMPLE_ENV := -e SAMPLE_N=500 -e DATA_VERSION=sample -e STORAGE_MODE=local
 
-.PHONY: pipeline pipeline-sample upload app down run test lint
+.PHONY: pipeline pipeline-sample upload scorer-permutation app down run test lint
 
 .env:
 	cp .env.example .env
@@ -43,6 +44,12 @@ upload: .env
 		echo "$$d -> gs://$(GCS_BUCKET)/$${d#data/}"; \
 		gcloud storage rsync --recursive "$$d" "gs://$(GCS_BUCKET)/$${d#data/}" || exit 1; \
 	done; done
+
+# Refits the deployed scorer config on shuffled training labels (scorer.permutation_n,
+# ~4 min). Run after `make pipeline`; not part of it.
+scorer-permutation: .env
+	docker compose build scorer
+	docker compose run --rm --entrypoint "uv run --frozen --no-dev python scorer/permutation_test.py" scorer
 
 # Scores variants with data/scorer/<SCORER_VERSION, default DATA_VERSION>/model.joblib
 # if it exists (make pipeline).

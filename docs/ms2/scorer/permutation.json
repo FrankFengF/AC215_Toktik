@@ -1,0 +1,71 @@
+{
+  "config": "tfidf|no_caption|creator_resid",
+  "ridge_alpha": 1.0,
+  "n_permutations": 1000,
+  "seed": 42,
+  "shuffled": "training label columns, jointly across metrics; text and creator fixed",
+  "training_target": "creator_resid",
+  "evaluated_against": "raw *_log_rate",
+  "evaluated_on": "test",
+  "row_counts": {
+    "train": 7270,
+    "test": 839
+  },
+  "modeling_subset": {
+    "require_transcript": true,
+    "min_transcript_words": 15,
+    "rows_in": 34525,
+    "rows_out": 8919
+  },
+  "git_commit": "a652375",
+  "results": {
+    "likes": {
+      "spearman": {
+        "observed": 0.3242,
+        "null_mean": 0.0001,
+        "null_sd": 0.0376,
+        "z": 8.63,
+        "p_perm": 0.001
+      },
+      "wc_pairwise": {
+        "observed": 0.5346,
+        "null_mean": 0.4989,
+        "null_sd": 0.0353,
+        "z": 1.01,
+        "p_perm": 0.1718
+      }
+    },
+    "comments": {
+      "spearman": {
+        "observed": 0.2249,
+        "null_mean": 0.0012,
+        "null_sd": 0.0362,
+        "z": 6.19,
+        "p_perm": 0.001
+      },
+      "wc_pairwise": {
+        "observed": 0.5931,
+        "null_mean": 0.4997,
+        "null_sd": 0.0343,
+        "z": 2.72,
+        "p_perm": 0.008
+      }
+    },
+    "shares": {
+      "spearman": {
+        "observed": 0.3733,
+        "null_mean": 0.0014,
+        "null_sd": 0.0388,
+        "z": 9.6,
+        "p_perm": 0.001
+      },
+      "wc_pairwise": {
+        "observed": 0.5996,
+        "null_mean": 0.4998,
+        "null_sd": 0.0366,
+        "z": 2.72,
+        "p_perm": 0.006
+      }
+    }
+  }
+}

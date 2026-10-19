@@ -130,6 +130,8 @@ scorer:
   deploy_target_variant: creator_resid
 
   bootstrap_n: 1000               # resamples for the Spearman interval
+  # Shuffled-label refits in permutation_test.py (deployed config only; ~4 min).
+  permutation_n: 1000
 
   # Weights collapsing the three predicted percentiles into one scalar.
   # A PRODUCT decision, not a fitted quantity. Overridable per request.

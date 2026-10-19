@@ -11,6 +11,7 @@ flattering one), and state what the run does **not** establish.
 |---|---|---|---|---|---|---|---|
 | 2026-10-18 | Kaiyuan | M2.9 v1 | processed/v1 | `93e78d4` | TF-IDF 1–2gram, ridge α by GroupKFold | 0.535 / 0.593 / 0.600 | deployed; §1 |
 | 2026-10-18 | Kaiyuan | M2.9 v2 | processed/v1 | `93e78d4` | DistilBERT, 3 ep, lr 2e-5, bs 16, len 384 | 0.478 / 0.569 / 0.526 | **vanilla, untuned, NOT deployable**; §2 |
+| 2026-10-18 | Kaiyuan | M2.9 v1 permutation | processed/v1 | `a652375` | deployed config, 1,000 label shuffles, seed 42 | null 0.499 / 0.500 / 0.500 | leakage check of the deployed model; §3 |
 
 Shared by both runs: modeling subset `require_transcript` + `min_transcript_words: 15`
 (34,525 → 8,919 rows), splits 7,270 / 810 / 839 train / val / test
@@ -164,6 +165,39 @@ Reproduce:
 ```
 uv run --project src/scorer --group bert python src/scorer/train_scorer_bert.py
 ```
+
+---
+
+## 3. M2.9 v1 permutation test — deployed config (leakage check)
+
+`src/scorer/permutation_test.py` refits the **deployed** configuration
+(`tfidf|no_caption|creator_resid`, α = 1 read from `metrics.json`) on shuffled training labels,
+1,000 times, and scores every refit on the unshuffled test set against the raw log-rate. The label
+columns are shuffled jointly across the three metrics with text and creator fixed, and the
+`creator_resid` target is rebuilt from them by the same functions as in training, so the null
+model differs from the deployed one only in the labels. Output: `docs/ms2/scorer/permutation.json`.
+
+| statistic | | likes | comments | shares |
+|---|---|---|---|---|
+| Spearman ρ | observed | +0.324 | +0.225 | +0.373 |
+| | null mean (sd) | +0.000 (0.038) | +0.001 (0.036) | +0.001 (0.039) |
+| | z / p | 8.6 / 0.001 | 6.2 / 0.001 | 9.6 / 0.001 |
+| **within-creator pairwise** | observed | 0.535 | 0.593 | 0.600 |
+| | null mean (sd) | 0.499 (0.035) | 0.500 (0.034) | 0.500 (0.037) |
+| | z / p | 1.0 / 0.172 ~ | 2.7 / 0.008 | 2.7 / 0.006 |
+
+**Reading.** Both nulls sit exactly at chance, so nothing in the pipeline manufactures signal;
+the observed overall ρ is far outside the null on every metric. On the primary estimand the
+permutation test and the creator-bootstrap CIs of §1 agree: comments and shares are above chance
+within creator, likes is not.
+
+**What this does not show.** It tests leakage in the code path and the size of the effect against
+a no-signal null; it says nothing about out-of-time or out-of-sample-creator generalisation beyond
+this test split, and the within-creator rows still rest on 42 creators / 462 pairs.
+
+**Status.** Replaces the one-off 100-shuffle run on the ≥ 1-word subset with the `raw` target
+(z = 10.4 / 7.9 / 10.9), which no script in the repo regenerated. Re-run after any scorer change:
+`make scorer-permutation`.
 
 ---
 
