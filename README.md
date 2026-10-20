@@ -159,3 +159,27 @@ from templates, labelled as such in the UI) or `local` (an untrained LLM served 
 machine, a placeholder for the zero-shot / fine-tuned model: install Ollama, `make local-model`,
 then set `MODEL_MODE=local` and `make app`). The fine-tuned model (`remote`) comes in MS3.
 Design, screenshots and the changes from the MS1 mock: [docs/ms2/app_design.md](docs/ms2/app_design.md).
+
+
+## References
+
+**Data**
+- Shofo. *shofo-tiktok-general-small* [Dataset]. Hugging Face, revision `93625fe8042be012276b2d88fd27860c4ee68200`. https://huggingface.co/datasets/Shofo/shofo-tiktok-general-small
+
+**Methods**
+- Rafailov, R., Sharma, A., Mitchell, E., Ermon, S., Manning, C. D., & Finn, C. (2023). Direct Preference Optimization: Your Language Model is Secretly a Reward Model. *NeurIPS 2023*. arXiv:2305.18290
+- Ouyang, L., et al. (2022). Training language models to follow instructions with human feedback. *NeurIPS 2022*. arXiv:2203.02155
+- Shao, Z., et al. (2024). DeepSeekMath: Pushing the Limits of Mathematical Reasoning in Open Language Models (introduces GRPO). arXiv:2402.03300
+- Hu, E. J., et al. (2021). LoRA: Low-Rank Adaptation of Large Language Models. *ICLR 2022*. arXiv:2106.09685
+- Qwen Team (2024). Qwen2.5 Technical Report. arXiv:2412.15115
+- Sanh, V., Debut, L., Chaumond, J., & Wolf, T. (2019). DistilBERT, a distilled version of BERT: smaller, faster, cheaper and lighter. arXiv:1910.01108
+- Reimers, N., & Gurevych, I. (2019). Sentence-BERT: Sentence Embeddings using Siamese BERT-Networks. *EMNLP 2019*. arXiv:1908.10084
+- Efron, B., & Tibshirani, R. J. (1993). *An Introduction to the Bootstrap*. Chapman & Hall.
+
+**Software**
+- Pedregosa, F., et al. (2011). Scikit-learn: Machine Learning in Python. *JMLR* 12, 2825–2830.
+- von Werra, L., et al. TRL: Transformer Reinforcement Learning. https://github.com/huggingface/trl
+- Wolf, T., et al. (2020). Transformers: State-of-the-Art Natural Language Processing. *EMNLP 2020 (System Demonstrations)*.
+- DVC (Data Version Control), Iterative. https://dvc.org
+- uv, Astral. https://docs.astral.sh/uv
+- FastAPI. https://fastapi.tiangolo.com · React. https://react.dev · Docker. https://www.docker.com
