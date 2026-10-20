@@ -9,6 +9,23 @@ estimated duration. We build preference pairs from historical TikTok engagement
 ([Shofo/shofo-tiktok-general-small](https://huggingface.co/datasets/Shofo/shofo-tiktok-general-small))
 and fine-tune an open-source LLM (Qwen2.5-1.5B-Instruct) with SFT → DPO.
 
+## Milestone 2 deliverables
+
+| Deliverable | Where |
+|---|---|
+| Slides | [docs/ms2/slides/ScriptCue_MS2.pdf](docs/ms2/slides/ScriptCue_MS2.pdf) |
+| Virtual environment: setup docs and screenshots of the running VM | [docs/setup.md](docs/setup.md), [docs/ms2/screenshots/Running-vm.png](docs/ms2/screenshots/Running-vm.png), [docs/ms2/screenshots/vm_docker_ps.png](docs/ms2/screenshots/vm_docker_ps.png) |
+| One container per component: `Dockerfile` + `pyproject.toml` / `uv.lock` (frontend: `package.json`) | [src/data_ingestion/](src/data_ingestion/), [src/preprocess/](src/preprocess/), [src/scorer/](src/scorer/), [src/api_service/](src/api_service/), [src/frontend/](src/frontend/) |
+| One-command pipeline | [Makefile](Makefile) (`make pipeline`, `make run`), [docker-compose.yml](docker-compose.yml); run instructions in [Data pipeline](#data-pipeline-m25m26-m29) below |
+| Data versioning (which data version each container uses) | [Data versioning](#data-versioning) below, `data/*.dvc` |
+| Logs from end-to-end runs | [docs/ms2/logs/](docs/ms2/logs/) (clean-VM run: `pipeline_run_2026-10-20.log`, `make_run_2026-10-20.log`; full v1 data: `data_ingestion_v1.log`, `preprocess_v1.log`), [docs/ms2/scorer/train_run.log](docs/ms2/scorer/train_run.log) |
+| Sample input → output | [docs/ms2/sample_io/api_generate.json](docs/ms2/sample_io/api_generate.json) (brief → three scored scripts) |
+| Ingestion and preprocessing | [src/data_ingestion/README.md](src/data_ingestion/README.md), [src/preprocess/README.md](src/preprocess/README.md) |
+| EDA (rate distributions, creator effect) | [notebooks/01_eda.ipynb](notebooks/01_eda.ipynb), figures in [docs/ms2/eda/](docs/ms2/eda/) |
+| Baseline reward model: datasets, hyperparameters, model versions | [src/scorer/README.md](src/scorer/README.md), results in [docs/ms2/scorer/](docs/ms2/scorer/) |
+| Experiment log and next iteration | [docs/experiments.md](docs/experiments.md) |
+| App: wireframe and working skeleton | [docs/design/wireframe/](docs/design/wireframe/), [docs/ms2/app_design.md](docs/ms2/app_design.md), screenshots `docs/ms2/screenshots/app_*.png`; run with `make app` |
+| Design decisions | [docs/decisions.md](docs/decisions.md) |
 
 ## Repository layout
 
