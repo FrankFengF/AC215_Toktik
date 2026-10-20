@@ -63,9 +63,9 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
   zero-shot run (Qwen on CPU) is implemented and recorded on branch
   `feat/M2.10-zero-shot-baseline` and is deliberately **not merged** for MS2. Tracked as M3.0
   below.
-- [ ] **M2.11** One-command pipeline (docker compose + Makefile)
+- [x] **M2.11** One-command pipeline (docker compose + Makefile)
   - [x] Makefile: `pipeline`, `pipeline-sample` (500 rows → `data/*/sample/`), `test`, `lint` — 2026-10-14
-  - [ ] Clean-VM run of `make pipeline-sample` + log `docs/ms2/logs/pipeline_run_<date>.log`
+  - [x] Clean-VM run on `scriptcue-dev` (fresh clone, new user) — 2026-10-20: `make pipeline-sample` → raw / processed / scorer `sample` with manifests, log `docs/ms2/logs/pipeline_run_2026-10-20.log`; `make run` (pipeline-sample + app, `/health` and `/v1/generate` answered 200) log `docs/ms2/logs/make_run_2026-10-20.log`
   - [x] `make app` / `make down` / `make run` (with M2.13) — 2026-10-18
 - [x] **M2.12** Data version tracking (manifests + DVC)
   - [x] Manifests with `git_commit` (re-ran `make pipeline` at `072be7a`; parquet md5 unchanged), DVC init, `data/raw/v1.dvc` + `data/processed/v1.dvc`, remote `gs://scriptcue-ac215/dvc`, README "Data versioning" table — 2026-10-17
