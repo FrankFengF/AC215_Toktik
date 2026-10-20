@@ -9,7 +9,6 @@ estimated duration. We build preference pairs from historical TikTok engagement
 ([Shofo/shofo-tiktok-general-small](https://huggingface.co/datasets/Shofo/shofo-tiktok-general-small))
 and fine-tune an open-source LLM (Qwen2.5-1.5B-Instruct) with SFT → DPO.
 
-> Status: **Milestone 2 in progress** — see [docs/status.md](docs/status.md).
 
 ## Repository layout
 
