@@ -60,21 +60,37 @@ def word_count(text: str) -> int:
     return len(str(text or "").split())
 
 
-def assign_times(segments: list[dict], length_s: int) -> list[tuple[float, float]]:
+def assign_times(segments: list[dict], length_s: int, max_hook_s: float | None = None,
+                 max_cta_s: float | None = None) -> list[tuple[float, float]]:
     """Split `length_s` across the segments in proportion to how much is said.
 
-    Speech rate is taken as constant, which is the only assumption available: the
-    transcript carries no timestamps. The last segment is pinned to `length_s`
-    exactly so `estimated_duration_s == length_s` always holds.
+    Speech rate is taken as constant within the body, which is the only assumption
+    available: the transcript carries no timestamps. The last segment is pinned to
+    `length_s` exactly, so `estimated_duration_s == length_s` always holds.
+
+    The hook and the CTA are capped in seconds on top of that. A constant rate is
+    wrong for them specifically: a hook is delivered fast, and on a 60 s video with
+    a slow transcript an obedient 15-word hook still works out at ~9 s, against the
+    0-3 s of plan 3.5. The time the cap frees goes back to the scenes.
     """
     # A segment with no words still needs a slice, or it would collapse to zero.
     weights = [max(word_count(s.get("text", "")), 1) for s in segments]
     total = sum(weights)
+    durations = [length_s * w / total for w in weights]
+
+    if len(durations) >= 3:
+        for idx, cap in ((0, max_hook_s), (-1, max_cta_s)):
+            if cap is not None and durations[idx] > cap:
+                freed = durations[idx] - cap
+                durations[idx] = cap
+                body = range(1, len(durations) - 1)
+                body_total = sum(durations[i] for i in body) or 1.0
+                for i in body:
+                    durations[i] += freed * durations[i] / body_total
+
     spans, cursor = [], 0.0
-    acc = 0
-    for i, w in enumerate(weights):
-        acc += w
-        end = length_s if i == len(weights) - 1 else round(length_s * acc / total, 1)
+    for i, d in enumerate(durations):
+        end = length_s if i == len(durations) - 1 else round(cursor + d, 1)
         end = max(end, cursor)                      # rounding must not go backwards
         spans.append((round(cursor, 1), float(end)))
         cursor = end
@@ -82,7 +98,8 @@ def assign_times(segments: list[dict], length_s: int) -> list[tuple[float, float
 
 
 # ---- 3. assembly ------------------------------------------------------------
-def build_script(segments: list[dict], length_s: int, hashtags: list[str]) -> Script:
+def build_script(segments: list[dict], length_s: int, hashtags: list[str],
+                 max_hook_s: float | None = None, max_cta_s: float | None = None) -> Script:
     """segments -> Script. Raises ValueError if the shape is unusable."""
     roles = [s.get("role") for s in segments]
     if len(segments) < 3 or roles[0] != HOOK or roles[-1] != CTA:
@@ -90,7 +107,7 @@ def build_script(segments: list[dict], length_s: int, hashtags: list[str]) -> Sc
     if any(not str(s.get("text", "")).strip() for s in segments):
         raise ValueError("every segment needs text")
 
-    spans = assign_times(segments, length_s)
+    spans = assign_times(segments, length_s, max_hook_s, max_cta_s)
     body = [
         Scene(id=i + 1, start_s=spans[i + 1][0], end_s=spans[i + 1][1],
               shot=str(seg.get("shot") or "").strip(),

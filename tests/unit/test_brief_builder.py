@@ -28,6 +28,7 @@ from shared.observed_score import add_observed_scores, variance_components
 
 BANDS = {15: [11, 22], 30: [22, 45], 60: [45, 75]}
 CFG_BB = {"duration_bands": BANDS, "n_train": 4, "n_val": 2, "n_test": 2,
+          "max_hook_seconds": {15: 3, 30: 3, 60: 6}, "max_cta_seconds": {15: 3, 30: 4, 60: 6},
           "keep_all_marketing": True, "max_videos_per_creator": 2, "stratify_on": "shares",
           "tail_quota": 0.8, "scenes_per_length": {15: 2, 30: 3, 60: 4},
           "min_voiceover_recall": 0.8, "transcript_max_words": 400, "max_retries": 2,
@@ -463,3 +464,36 @@ def test_render_request_caps_the_hook_and_cta_in_words():
     text = render_request(row, 60, 400, 4, max_hook_words=12)
     assert "at most 12 words" in text
     assert "OPENING LINE" in text and "CLOSING LINE" in text
+
+
+def test_assign_times_caps_the_hook_and_gives_the_time_to_the_scenes():
+    # A 15-word hook on a 60 s video with a slow transcript worked out at ~9 s on
+    # the real run; the plan puts the hook at 0-3 s.
+    segs = [{"role": "hook", "text": " ".join(["w"] * 15)},
+            *[{"role": "scene", "text": " ".join(["w"] * 30)} for _ in range(4)],
+            {"role": "cta", "text": " ".join(["w"] * 10)}]
+    uncapped = assign_times(segs, 60)
+    capped = assign_times(segs, 60, max_hook_s=3, max_cta_s=4)
+    assert uncapped[0][1] > 3                      # the problem
+    assert capped[0][1] <= 3.0                     # the fix
+    assert capped[-1][1] == 60                     # still exactly the requested length
+    assert all(capped[i][1] == capped[i + 1][0] for i in range(len(capped) - 1))
+    # the freed seconds went to the body, not off the end
+    assert sum(e - s for s, e in capped[1:-1]) > sum(e - s for s, e in uncapped[1:-1])
+
+
+def test_assign_times_cap_does_nothing_when_the_hook_is_already_short():
+    segs = [{"role": "hook", "text": "two words"},
+            {"role": "scene", "text": " ".join(["w"] * 100)},
+            {"role": "cta", "text": "bye now"}]
+    assert assign_times(segs, 60, 6, 6) == assign_times(segs, 60)
+
+
+def test_build_script_passes_the_caps_through():
+    segs = [{"role": "hook", "text": " ".join(["w"] * 20)},
+            {"role": "scene", "text": " ".join(["w"] * 20)},
+            {"role": "cta", "text": " ".join(["w"] * 20)}]
+    script = build_script(segs, 30, [], max_hook_s=3, max_cta_s=4)
+    assert script.hook.end_s <= 3.0
+    assert script.cta.end_s - script.cta.start_s <= 4.0
+    assert script.estimated_duration_s == 30

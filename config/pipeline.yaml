@@ -111,6 +111,11 @@ brief_builder:
   # length by word count, so a hook holding a third of the transcript becomes a
   # 15-second hook (seen on the first Gemini run). Plan 3.5's hook is 0-3 s.
   max_hook_words: 15
+  # ...and capped in seconds in code, because a constant speech rate is wrong for
+  # the hook specifically: on a 60 s video with a slow transcript an obedient
+  # 15-word hook still worked out at ~9 s. Plan 3.5: hook 0-3 s, CTA the last few.
+  max_hook_seconds: {15: 3, 30: 3, 60: 6}
+  max_cta_seconds: {15: 3, 30: 4, 60: 6}
   max_retries: 2
   max_concurrency: 8
   temperature: 0.2

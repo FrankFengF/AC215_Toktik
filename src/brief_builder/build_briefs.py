@@ -115,7 +115,10 @@ def build_record(row, payload, usage, metrics, cfg_bb, mode, model_name, attempt
     # dropped -- the row is still usable, the model's obedience is still measured.
     kept = [h for h in proposed if h.lower().lstrip("#") in allowed][:5]
 
-    script = build_script(payload["segments"], length_s, kept)
+    caps = cfg_bb.get("max_hook_seconds") or {}
+    ctas = cfg_bb.get("max_cta_seconds") or {}
+    script = build_script(payload["segments"], length_s, kept,
+                          caps.get(length_s), ctas.get(length_s))
     brief = Brief(**payload["brief"], length_s=length_s)   # optimize_for: default, see README
 
     fid = fidelity(script, row.get("transcript"), list(allowed))
