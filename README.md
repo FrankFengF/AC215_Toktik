@@ -73,7 +73,12 @@ Which data version each container uses:
 | preprocess | `raw/v1/` | `processed/v1/{videos,modeling}.parquet` | `data/processed/v1.dvc` |
 | scorer | `processed/v1/modeling.parquet` | `scorer/v1/{model.joblib,metrics.json}` | `data/scorer/v1.dvc` |
 | brief_builder | `processed/v1/modeling.parquet` | `briefs/v1/` | — |
-| preference_builder | `briefs/v1/` | `prefs/v1/{likes,comments,shares}/` | — |
+| preference_builder | `briefs/v1/` | `prefs/v1/{shares,comments}/` | — |
+
+
+`prefs/` has no `likes/`: within a creator the likes rate barely moves (median |Δ| 0.082
+log10, no pair above 10×), so it cannot supply preference pairs — see `docs/experiments.md`
+§4C and `docs/decisions.md` 2026-10-23.
 
 **Sample version.** `make pipeline-sample` runs the same stages on 500 raw rows (`SAMPLE_N=500`,
 fixed seed) into `<stage>/sample/` instead of `v1/`. `data/raw/sample.dvc` and

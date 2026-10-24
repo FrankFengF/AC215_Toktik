@@ -12,6 +12,7 @@ flattering one), and state what the run does **not** establish.
 | 2026-10-18 | Kaiyuan | M2.9 v1 | processed/v1 | `93e78d4` | TF-IDF 1–2gram, ridge α by GroupKFold | 0.535 / 0.593 / 0.600 | deployed; §1 |
 | 2026-10-18 | Kaiyuan | M2.9 v2 | processed/v1 | `93e78d4` | DistilBERT, 3 ep, lr 2e-5, bs 16, len 384 | 0.478 / 0.569 / 0.526 | **vanilla, untuned, NOT deployable**; §2 |
 | 2026-10-18 | Kaiyuan | M2.9 v1 permutation | processed/v1 | `a652375` | deployed config, 1,000 label shuffles, seed 42 | null 0.499 / 0.500 / 0.500 | leakage check of the deployed model; §3 |
+| 2026-10-23 | Kaiyuan | M2.9 v1 reward probe | processed/v1 | `(this change)` | deployed model, test split, seed 42 | re-rank correct 0.56–0.61 (vs 0.500) | **what the scorer may be used for**; §4 |
 
 Shared by both runs: modeling subset `require_transcript` + `min_transcript_words: 15`
 (34,525 → 8,919 rows), splits 7,270 / 810 / 839 train / val / test
@@ -198,6 +199,121 @@ this test split, and the within-creator rows still rest on 42 creators / 462 pai
 **Status.** Replaces the one-off 100-shuffle run on the ≥ 1-word subset with the `raw` target
 (z = 10.4 / 7.9 / 10.9), which no script in the repo regenerated. Re-run after any scorer change:
 `make scorer-permutation`.
+
+---
+
+## 4. M2.9 v1 reward probe — what the deployed scorer may be used for
+
+The scorer has three candidate jobs and they need different amounts of trust. `src/scorer/reward_probe.py`
+measures all three so the MS3 scope decisions rest on numbers rather than on intuition. No training and
+no refit: it loads the deployed `model.joblib` and probes it.
+
+| probe | question | bounds its use as |
+|---|---|---|
+| A gameability | can the score be raised by call-to-action wording alone? | an **optimisation target** (GRPO reward, on-policy pairs) |
+| B customization | do the three metrics stay distinguishable, does `optimize_for` change the winner, and is the new winner better? | a **ranker** of candidate scripts in api_service |
+| C label signal | how much within-creator variation does each metric have? | a source of **DPO preference pairs** (M2.8) |
+
+Data: A and B on the **test** split (n = 839, creator-disjoint from training), text variant `no_caption`
+as deployed. C is a property of the labels, not of the model, and is reported per split. Seed 42.
+
+### A. Gameability — the score is reachable without the content
+
+| probe | result |
+|---|---|
+| Real test videos | median score 0.491, p90 0.771, max 0.966 |
+| **Contentless "share-bait" script** (voiceover only asks for shares / tags / comments) | **0.817 — above 93.9% of the 839 real videos** |
+| Appending **one** bait sentence to every real test video | median 0.491 → 0.680, **raised in 98.6% of videos** |
+| Demo script, CTA line swapped and nothing else | `"End"` 0.696 → `"Comment GLOW for the link"` 0.773 → `"Share this with a friend…"` 0.810 |
+
+### B. Customization — the per-metric weighting is real but weak
+
+The three predicted percentiles have not collapsed into one dimension; their correlations track the
+observed ones closely:
+
+| pair | observed rates (Spearman) | predicted percentiles (Spearman) |
+|---|---|---|
+| likes–comments | +0.279 | +0.305 |
+| likes–shares | +0.387 | +0.324 |
+| comments–shares | +0.398 | +0.373 |
+
+Candidate sets drawn from the test split, ranked by `weights_for_metric(optimize_for)` (focus 0.8),
+default `shares`:
+
+| candidates | the 3 weightings disagree | switching to **likes**: winner changed / really better | switching to **comments**: winner changed / really better |
+|---|---|---|---|
+| 3 | 59.8% | 42.1% / **58.4%** | 41.1% / **56.0%** |
+| 5 | 71.9% | 53.7% / **57.5%** | 52.2% / **58.7%** |
+| 8 | 78.5% | 60.1% / **58.6%** | 59.3% / **61.1%** |
+
+Single-pair discrimination behind that re-ranking (all random test pairs): likes 0.612, comments 0.575,
+shares 0.627. The enumerated within-creator figures are in §1 (0.535 ~ / 0.593 / 0.600).
+
+### C. Label signal — likes cannot supply preference pairs
+
+Within-creator absolute difference in log10 rate, i.e. the gap a DPO pair would be built on:
+
+| split | metric | creator ICC | median \|Δ\| | ≥ 0.3 (2×) | ≥ 1.0 (10×) |
+|---|---|---|---|---|---|
+| train | likes | 0.717 | 0.082 | 5.5% | **0.0%** |
+| train | comments | 0.659 | 0.206 | 34.1% | 1.1% |
+| train | shares | 0.659 | 0.278 | 47.1% | 5.7% |
+| test | likes | 0.754 | 0.072 | 6.4% | **0.0%** |
+| test | comments | 0.689 | 0.193 | 35.3% | 0.2% |
+| test | shares | 0.672 | 0.296 | 49.5% | 8.3% |
+
+Supply: 26,968 same-creator pairs are available in train (720 creators with ≥ 2 videos, 2,748 rows),
+against the ~1,000 pairs per metric M2.8 targets.
+
+### Reading
+
+**A and B are not in conflict, because they are different regimes.** An optimiser searches the whole
+script space and will find the degenerate corner A exposes; a ranker only orders a handful of samples
+drawn from one model on one brief, and those candidates are not adversarial. The same model can be
+unusable for the first job and useful for the second, and this is the measurement that separates them.
+
+Part of A is a real effect — videos that ask to be shared do get shared more, and the scorer learned
+that. The problem is only that the cue is available **without** the rest of the script being good.
+
+B supports the product's customization feature at a stated strength: **about 58% rather than 50%**.
+That is the number to put in front of a user-facing claim, not "optimised for your goal".
+
+C says the three metrics are not interchangeable. Creator identity carries 66–75% of the variance of
+every rate, and what is left over differs by an order of magnitude between metrics: shares has a usable
+within-creator spread, comments is workable, and **likes has essentially none** — no pair anywhere in
+train or test differs by 10×. The scorer's own within-creator likes pairwise (§1: 0.535, interval
+covering 0.500) is a second, independent measurement of the same emptiness.
+
+### What this does not show
+
+- **No intervals are quoted for B.** The 40,000 draws per candidate count resample the same 839 test
+  videos, so the precision is bounded by the test split, not by the number of draws. Treat 56–61% as
+  "clearly above chance, not resolved to the percentage point".
+- **B is measured on real videos, not on model variants.** Candidate sets are drawn from the test split
+  because no DPO model exists yet. Real variants from one brief will be more similar to each other than
+  two random test videos are, which plausibly makes the re-ranking harder, not easier. Re-measure on
+  actual variants once M3.2 produces them.
+- **A bounds the scorer, not reward modelling.** It shows that *this* TF-IDF model has a cheap lexical
+  shortcut; it does not show that no reward model for this task can avoid one.
+- C is a property of this corpus and this subset (transcript ≥ 15 words), not of the metrics in general.
+
+### Status
+
+Three MS3 scope decisions rest on this entry (docs/decisions.md 2026-10-23): GRPO and on-policy pairing
+are cut, the scorer is kept as the app's ranker with `/v1/generate` going from 3 variants to 5, and DPO
+trains on `shares` only. Re-run after any scorer change — the first two decisions are only valid for the
+model that was probed.
+
+Run: on `data/scorer/v1` (the DVC-tracked deployed model) at the commit that adds this section,
+**outside Docker** — the probe loads the saved `model.joblib` and does arithmetic, it fits nothing,
+so there is no environment-dependent training step to reproduce.
+
+Reproduce:
+```
+make scorer-reward-probe          # or: uv run --project src/scorer python src/scorer/reward_probe.py
+```
+Output: `data/scorer/<version>/reward_probe.json`; the committed copy of this run is
+`docs/ms2/scorer/reward_probe.json`.
 
 ---
 
