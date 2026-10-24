@@ -107,6 +107,11 @@ class GeminiGenerator:
 
     mode = "gemini"
 
+    # Gemini is served from its own endpoint location, which is NOT the project's
+    # region: `gemini-2.5-flash` is a 404 in us-central1 but resolves in `global`.
+    # GCP_REGION stays what it is (Artifact Registry, Cloud Run, the VM).
+    DEFAULT_LOCATION = "global"
+
     def __init__(self, model: str | None = None, temperature: float = 0.2,
                  project: str | None = None, location: str | None = None):
         # imported here, not at module level: mock runs and unit tests need
@@ -119,7 +124,7 @@ class GeminiGenerator:
         self._client = genai.Client(
             vertexai=True,
             project=project or os.getenv("GCP_PROJECT") or None,
-            location=location or os.getenv("GCP_REGION", "us-central1"),
+            location=location or os.getenv("GEMINI_LOCATION") or self.DEFAULT_LOCATION,
         )
 
     def generate(self, row, length_s: int, n_scenes: int, max_transcript_words: int = 400):
