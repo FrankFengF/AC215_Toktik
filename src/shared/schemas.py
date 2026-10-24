@@ -1,9 +1,9 @@
 """
 schemas.py -- data contracts shared by all containers (project plan section 3.5).
 
-Purpose : One place that defines what a Brief, a Script, a DPO preference pair and
-          a manifest.json look like. Every stage validates its inputs/outputs with
-          these models, so a format change only has to be made here.
+Purpose : One place that defines what a Brief, a Script, a DPO preference pair,
+          a manifest.json and the API response look like. Every stage validates its
+          inputs/outputs with these models, so a format change only has to be made here.
 Inputs  : Python dicts / JSON strings (e.g. Gemini output, API request bodies).
 Outputs : Validated pydantic objects (use .model_dump() / .model_dump_json()).
 Run     : Not a script. Import it:  from shared.schemas import Brief, Script
@@ -19,7 +19,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 # 1. Allowed values (keep in sync with the frontend form options)
 # -----------------------------------------------------------------------------
 Tone = Literal["playful", "informative", "emotional", "bold", "custom"]
-Metric = Literal["shares", "comments", "saves"]
+# Must equal config engagement.targets: the scorer can only weight metrics it predicts.
+Metric = Literal["likes", "comments", "shares"]
 LengthS = Literal[15, 30, 60]
 
 
@@ -128,3 +129,27 @@ class Manifest(BaseModel):
     row_counts: dict[str, int] = {}
     output_files: list[str] = []
     extra: dict = {}                 # stage-specific info, e.g. HF dataset revision
+
+
+# -----------------------------------------------------------------------------
+# 6. API -- what POST /v1/generate returns (api_service -> frontend)
+# -----------------------------------------------------------------------------
+class VariantScore(BaseModel):
+    """Engagement scorer output for one variant (see src/scorer/score.py)."""
+
+    score: float = Field(ge=0, le=1)        # weighted mean of the percentiles
+    percentiles: dict[str, float] = {}      # per metric, vs. the scorer's training set
+    weights: dict[str, float] = {}          # the weights behind `score`
+
+
+class Variant(BaseModel):
+    id: str                                 # "A", "B", "C" -- display label
+    script: Script
+    score: VariantScore | None = None       # None without a scorer model or if scoring failed
+
+
+class GenerateResponse(BaseModel):
+    variants: list[Variant] = Field(min_length=1)  # best score first when scored
+    model: str                              # which generator produced them, e.g. "mock"
+    scorer: str | None = None               # scorer version used, None = unscored
+    latency_ms: int = Field(ge=0)

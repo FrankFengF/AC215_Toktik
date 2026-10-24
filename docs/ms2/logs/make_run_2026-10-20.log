@@ -1,0 +1,420 @@
+docker compose build
+ Image scriptcue/data_ingestion:latest Building 
+ Image scriptcue/preprocess:latest Building 
+ Image scriptcue/scorer:latest Building 
+#1 [internal] load local bake definitions
+#1 reading from stdin 1.55kB done
+#1 DONE 0.0s
+
+#2 [preprocess internal] load build definition from Dockerfile
+#2 transferring dockerfile:
+#2 transferring dockerfile: 567B 0.0s done
+#2 DONE 0.1s
+
+#3 [data_ingestion internal] load build definition from Dockerfile
+#3 transferring dockerfile: 575B done
+#3 DONE 0.1s
+
+#4 [scorer internal] load build definition from Dockerfile
+#4 transferring dockerfile: 1.20kB 0.0s done
+#4 DONE 0.2s
+
+#5 [scorer internal] load metadata for docker.io/library/python:3.11-slim
+#5 DONE 0.1s
+
+#6 [scorer internal] load metadata for ghcr.io/astral-sh/uv:0.12.12
+#6 DONE 0.6s
+
+#7 [scorer internal] load .dockerignore
+#7 transferring context: 538B 0.0s done
+#7 DONE 0.0s
+
+#8 [scorer] FROM ghcr.io/astral-sh/uv:0.12.12@sha256:73d2665b478d8fa2de1cf105c6841f8e9cb6b09e568fc7700440c09f8fcd7ac4
+#8 resolve ghcr.io/astral-sh/uv:0.12.12@sha256:73d2665b478d8fa2de1cf105c6841f8e9cb6b09e568fc7700440c09f8fcd7ac4
+#8 resolve ghcr.io/astral-sh/uv:0.12.12@sha256:73d2665b478d8fa2de1cf105c6841f8e9cb6b09e568fc7700440c09f8fcd7ac4 0.1s done
+#8 DONE 0.1s
+
+#9 [scorer internal] load build context
+#9 transferring context: 551B 0.0s done
+#9 DONE 0.0s
+
+#10 [data_ingestion stage-0 1/7] FROM docker.io/library/python:3.11-slim@sha256:e88e9763f943ec1834f992a4b51e0f24500486803e8bc534e5767af9ea65f6ce
+#10 resolve docker.io/library/python:3.11-slim@sha256:e88e9763f943ec1834f992a4b51e0f24500486803e8bc534e5767af9ea65f6ce 0.1s done
+#10 DONE 0.1s
+
+#11 [preprocess internal] load build context
+#11 transferring context: 133.67kB 0.1s done
+#11 DONE 0.1s
+
+#12 [data_ingestion internal] load build context
+#12 transferring context: 139.93kB 0.1s done
+#12 DONE 0.1s
+
+#13 [scorer stage-0 4/7] COPY scorer/pyproject.toml scorer/uv.lock ./
+#13 CACHED
+
+#14 [scorer stage-0 6/7] COPY shared/ ./shared/
+#14 CACHED
+
+#15 [scorer stage-0 5/7] RUN uv sync --frozen --no-dev
+#15 CACHED
+
+#16 [scorer stage-0 7/7] COPY scorer/__init__.py scorer/normalize.py scorer/train_scorer.py scorer/score.py      scorer/permutation_test.py ./scorer/
+#16 CACHED
+
+#17 [preprocess stage-0 4/7] COPY preprocess/pyproject.toml preprocess/uv.lock ./
+#17 CACHED
+
+#18 [preprocess stage-0 3/7] WORKDIR /app
+#18 CACHED
+
+#19 [preprocess stage-0 5/7] RUN uv sync --frozen --no-dev
+#19 CACHED
+
+#20 [preprocess stage-0 2/7] COPY --from=ghcr.io/astral-sh/uv:0.12.12 /uv /uvx /bin/
+#20 CACHED
+
+#21 [preprocess stage-0 6/7] COPY shared/ ./shared/
+#21 CACHED
+
+#22 [preprocess stage-0 7/7] COPY preprocess/preprocess.py ./
+#22 CACHED
+
+#23 [data_ingestion stage-0 5/7] RUN uv sync --frozen --no-dev
+#23 CACHED
+
+#18 [data_ingestion stage-0 3/7] WORKDIR /app
+#18 CACHED
+
+#24 [data_ingestion stage-0 6/7] COPY shared/ ./shared/
+#24 CACHED
+
+#20 [data_ingestion stage-0 2/7] COPY --from=ghcr.io/astral-sh/uv:0.12.12 /uv /uvx /bin/
+#20 CACHED
+
+#25 [data_ingestion stage-0 4/7] COPY data_ingestion/pyproject.toml data_ingestion/uv.lock ./
+#25 CACHED
+
+#26 [data_ingestion stage-0 7/7] COPY data_ingestion/ingest.py ./
+#26 CACHED
+
+#27 [preprocess] exporting to image
+#27 exporting layers done
+#27 exporting manifest sha256:8c2ad08b9fec4c34542abc43137dc8f3bdfc4c4f8a470dbd4f2542a5f2794b30 0.0s done
+#27 exporting config sha256:dc0a1197562ce10eb235660d8b070df802ff77953e0dfb4edf89acfc77157e76 0.0s done
+#27 exporting attestation manifest sha256:d989843d056411d1b4b3b2bb91fc82efe5a2991728efad891dedb0eb343a4a78
+#27 exporting attestation manifest sha256:d989843d056411d1b4b3b2bb91fc82efe5a2991728efad891dedb0eb343a4a78 0.1s done
+#27 exporting manifest list sha256:a5f7a2ea68e3ad98ccf4667d5724fdf4d595ef73e662032eb49c2b05db0ea8c3
+#27 ...
+
+#28 [scorer] exporting to image
+#28 exporting layers done
+#28 exporting manifest sha256:d752dd21ea2df2266b4b2ab7644dbd45aaf03c177b237b2c8fe58b522a61aeea done
+#28 exporting config sha256:aeb00d1e4c873d7d77263f6e04d792aa8bb6b313d1095f44805dbb4c7092bba0 done
+#28 exporting attestation manifest sha256:f56c0e1bf66034a6626abadd8ac637225f3efb1aaed6eaacb08227036116f898 0.1s done
+#28 exporting manifest list sha256:38b632289d835d8f5ac6e2e743bf3852ae4df7f015f0614381488f28070a6d92 0.1s done
+#28 naming to docker.io/scriptcue/scorer:latest 0.0s done
+#28 unpacking to docker.io/scriptcue/scorer:latest 0.0s done
+#28 DONE 0.4s
+
+#27 [preprocess] exporting to image
+#27 exporting manifest list sha256:a5f7a2ea68e3ad98ccf4667d5724fdf4d595ef73e662032eb49c2b05db0ea8c3 0.0s done
+#27 naming to docker.io/scriptcue/preprocess:latest done
+#27 unpacking to docker.io/scriptcue/preprocess:latest 0.0s done
+#27 DONE 0.3s
+
+#29 [data_ingestion] exporting to image
+#29 exporting layers done
+#29 exporting manifest sha256:246d61da0bd60c01f83aa9547d2a036082dc373e825f6be499c08063d4c923e0 done
+#29 exporting config sha256:a8a6a0990bf67ec62112228d3ea0abc87c2b40271221343e82735724bb27c8d3 done
+#29 exporting attestation manifest sha256:65fa57a04a95304a4c2f7ef2bfde23ee42d19f41fb40a1169ff72a26e2f7e3dd 0.1s done
+#29 exporting manifest list sha256:1e8edd06fe519d4ac28981c6a7715bb27329cbf5e0d3167fccd42ac642e5022e 0.1s done
+#29 naming to docker.io/scriptcue/data_ingestion:latest 0.0s done
+#29 unpacking to docker.io/scriptcue/data_ingestion:latest 0.0s done
+#29 DONE 0.3s
+
+#30 [scorer] resolving provenance for metadata file
+#30 DONE 0.1s
+
+#31 [data_ingestion] resolving provenance for metadata file
+#31 DONE 0.1s
+
+#32 [preprocess] resolving provenance for metadata file
+#32 DONE 0.0s
+ Image scriptcue/data_ingestion:latest Built 
+ Image scriptcue/preprocess:latest Built 
+ Image scriptcue/scorer:latest Built 
+docker compose run --rm -e SAMPLE_N=500 -e DATA_VERSION=sample -e STORAGE_MODE=local data_ingestion
+ Container ac215_toktik-data_ingestion-run-454d8561d7ce Creating 
+ Container ac215_toktik-data_ingestion-run-454d8561d7ce Created 
+[ingest] downloading Shofo/shofo-tiktok-general-small @ 93625fe8042be012276b2d88fd27860c4ee68200
+Fetching 1 files:   0%|          | 0/1 [00:00<?, ?it/s]Fetching 1 files: 100%|██████████| 1/1 [00:06<00:00,  6.82s/it]Fetching 1 files: 100%|██████████| 1/1 [00:06<00:00,  6.82s/it]
+[ingest] read 57,960 rows, 17 columns
+[ingest] SAMPLE_N=500, kept 500 rows
+[ingest] saved 500 rows to /app/data/raw/sample/metadata.parquet
+[ingest] manifest: /app/data/raw/sample/manifest.json
+docker compose run --rm -e SAMPLE_N=500 -e DATA_VERSION=sample -e STORAGE_MODE=local preprocess
+ Container ac215_toktik-preprocess-run-bd528c9c710a Creating 
+ Container ac215_toktik-preprocess-run-bd528c9c710a Created 
+[preprocess] read 500 rows from /app/data/raw/sample
+[preprocess]   parsed                     500
+[preprocess]   after_dedupe               500
+[preprocess]   after_counts_present       500
+[preprocess]   after_min_views            497
+[preprocess]   after_counts_le_views      497
+[preprocess]   after_language             326
+[preprocess]   after_duration             313
+[preprocess]   after_not_ai               313
+[preprocess]   after_min_text             310
+[preprocess] splits: {'train': 248, 'val': 32, 'test': 30}, has_transcript: 31.6%
+[preprocess] modeling subset: 310 -> 90 rows {'train': 73, 'val': 10, 'test': 7}
+[preprocess] saved 310 rows to /app/data/processed/sample/videos.parquet
+[preprocess] saved 90 rows to /app/data/processed/sample/modeling.parquet
+[preprocess] manifest: /app/data/processed/sample/manifest.json
+docker compose run --rm -e SAMPLE_N=500 -e DATA_VERSION=sample -e STORAGE_MODE=local scorer
+ Container ac215_toktik-scorer-run-43642490ccb3 Creating 
+ Container ac215_toktik-scorer-run-43642490ccb3 Created 
+/app/scorer/train_scorer.py:235: ConstantInputWarning: An input array is constant; the correlation coefficient is not defined.
+  rho = stats.spearmanr(y, p).statistic
+/app/scorer/train_scorer.py:235: ConstantInputWarning: An input array is constant; the correlation coefficient is not defined.
+  rho = stats.spearmanr(y, p).statistic
+/app/scorer/train_scorer.py:235: ConstantInputWarning: An input array is constant; the correlation coefficient is not defined.
+  rho = stats.spearmanr(y, p).statistic
+/app/scorer/train_scorer.py:235: ConstantInputWarning: An input array is constant; the correlation coefficient is not defined.
+  rho = stats.spearmanr(y, p).statistic
+[scorer] read 90 modeling-subset rows from /app/data/processed/sample/modeling.parquet (of 310; transcript >= 15 words)
+[scorer] train=73 val=10 test=7
+[scorer] rung 0 (mean) done
+[scorer] tfidf|full|raw                     features=229  alpha=100
+[scorer] tfidf|full|eb                      features=229  alpha=100
+[scorer] tfidf|full|creator_resid           features=229  alpha=100
+[scorer] tfidf|no_caption|raw               features=207  alpha=100
+[scorer] tfidf|no_caption|eb                features=207  alpha=100
+[scorer] tfidf|no_caption|creator_resid     features=207  alpha=100
+
+[scorer] selected tfidf|no_caption|creator_resid (val within-creator pair-acc=0.0000, pinned by config)
+[scorer] val argmax would have been tfidf|no_caption|raw (val within-creator pair-acc=0.0000)
+[scorer] ceiling if captions were available: tfidf|full|raw (val within-creator pair-acc=0.0000) -- not servable
+
+================================================================================================
+TEST SPEARMAN   (* selected, ~ = 95% CI straddles zero, wc = within-creator)
+================================================================================================
+model|text|target                                  likes            comments              shares
+------------------------------------------------------------------------------------------------
+ mean                                       +0.0000    ~        +0.0000    ~        +0.0000    ~
+                                       wc-rho:   likes=+0.0000  comments=+0.0000  shares=+0.0000
+                                       pair-acc: likes=0.500/n/a  comments=0.500/n/a  shares=0.500/n/a
+ metadata|full|creator_resid                -0.2143    ~        -0.3571    ~        +0.0357    ~
+                                       wc-rho:   likes=+0.0000  comments=+0.0000  shares=+0.0000
+                                       pair-acc: likes=0.429/n/a  comments=0.335/n/a  shares=0.524/n/a
+ metadata|full|eb                           -0.2143    ~        -0.3571    ~        +0.0357    ~
+                                       wc-rho:   likes=+0.0000  comments=+0.0000  shares=+0.0000
+                                       pair-acc: likes=0.429/n/a  comments=0.335/n/a  shares=0.524/n/a
+ metadata|full|raw                          -0.2143    ~        -0.3571    ~        +0.0357    ~
+                                       wc-rho:   likes=+0.0000  comments=+0.0000  shares=+0.0000
+                                       pair-acc: likes=0.429/n/a  comments=0.335/n/a  shares=0.524/n/a
+ metadata|no_caption|creator_resid          -0.1071    ~        -0.4286    ~        +0.3571    ~
+                                       wc-rho:   likes=+0.0000  comments=+0.0000  shares=+0.0000
+                                       pair-acc: likes=0.431/n/a  comments=0.286/n/a  shares=0.619/n/a
+ metadata|no_caption|eb                     -0.1071    ~        -0.4286    ~        +0.3571    ~
+                                       wc-rho:   likes=+0.0000  comments=+0.0000  shares=+0.0000
+                                       pair-acc: likes=0.431/n/a  comments=0.286/n/a  shares=0.619/n/a
+ metadata|no_caption|raw                    -0.1071    ~        -0.4286    ~        +0.3571    ~
+                                       wc-rho:   likes=+0.0000  comments=+0.0000  shares=+0.0000
+                                       pair-acc: likes=0.431/n/a  comments=0.286/n/a  shares=0.619/n/a
+ tfidf|full|creator_resid                   +0.1071    ~        -0.1429    ~        +0.2857    ~
+                                       wc-rho:   likes=+0.0000  comments=+0.0000  shares=+0.0000
+                                       pair-acc: likes=0.575/n/a  comments=0.476/n/a  shares=0.572/n/a
+ tfidf|full|eb                              +0.1071    ~        -0.1429    ~        +0.2857    ~
+                                       wc-rho:   likes=+0.0000  comments=+0.0000  shares=+0.0000
+                                       pair-acc: likes=0.575/n/a  comments=0.476/n/a  shares=0.572/n/a
+ tfidf|full|raw                             +0.1071    ~        -0.1429    ~        +0.2857    ~
+                                       wc-rho:   likes=+0.0000  comments=+0.0000  shares=+0.0000
+                                       pair-acc: likes=0.575/n/a  comments=0.476/n/a  shares=0.572/n/a
+*tfidf|no_caption|creator_resid             -0.1786    ~        -0.0714    ~        +0.3214    ~
+                                       wc-rho:   likes=+0.0000  comments=+0.0000  shares=+0.0000
+                                       pair-acc: likes=0.473/n/a  comments=0.470/n/a  shares=0.619/n/a
+ tfidf|no_caption|eb                        -0.1786    ~        -0.1786    ~        +0.3214    ~
+                                       wc-rho:   likes=+0.0000  comments=+0.0000  shares=+0.0000
+                                       pair-acc: likes=0.473/n/a  comments=0.422/n/a  shares=0.619/n/a
+ tfidf|no_caption|raw                       -0.1786    ~        -0.0714    ~        +0.3214    ~
+                                       wc-rho:   likes=+0.0000  comments=+0.0000  shares=+0.0000
+                                       pair-acc: likes=0.473/n/a  comments=0.470/n/a  shares=0.619/n/a
+------------------------------------------------------------------------------------------------
+pair-acc is overall/within-creator: share of held-out pairs ordered
+correctly (TF requirement, and what M2.8 pair construction depends on).
+~ means the correlation is not distinguishable from no signal at all.
+If the selected row is marked ~, talk to the TF before building on this.
+
+[scorer] saved model to /app/data/scorer/sample/model.joblib
+[scorer] manifest: /app/data/scorer/sample/manifest.json
+SCORER_VERSION=sample make app
+make[1]: Entering directory '/home/xhu03204_gmail_com/AC215_Toktik'
+docker compose --profile app up --build api_service frontend
+ Image scriptcue/api_service:latest Building 
+ Image scriptcue/frontend:latest Building 
+#1 [internal] load local bake definitions
+#1 reading from stdin 1.14kB done
+#1 DONE 0.0s
+
+#2 [frontend internal] load build definition from Dockerfile
+#2 transferring dockerfile: 607B 0.0s done
+#2 DONE 0.1s
+
+#3 [api_service internal] load build definition from Dockerfile
+#3 transferring dockerfile: 958B 0.0s done
+#3 DONE 0.1s
+
+#4 [api_service internal] load metadata for docker.io/library/python:3.11-slim
+#4 DONE 0.0s
+
+#5 [api_service internal] load metadata for ghcr.io/astral-sh/uv:0.12.12
+#5 DONE 0.3s
+
+#6 [frontend internal] load metadata for docker.io/library/node:24-alpine
+#6 ...
+
+#7 [api_service internal] load .dockerignore
+#7 transferring context: 538B done
+#7 DONE 0.0s
+
+#8 [api_service internal] load build context
+#8 transferring context: 170.27kB 0.0s done
+#8 DONE 0.1s
+
+#9 [api_service] FROM ghcr.io/astral-sh/uv:0.12.12@sha256:73d2665b478d8fa2de1cf105c6841f8e9cb6b09e568fc7700440c09f8fcd7ac4
+#9 resolve ghcr.io/astral-sh/uv:0.12.12@sha256:73d2665b478d8fa2de1cf105c6841f8e9cb6b09e568fc7700440c09f8fcd7ac4 0.1s done
+#9 DONE 0.1s
+
+#10 [api_service stage-0 1/8] FROM docker.io/library/python:3.11-slim@sha256:e88e9763f943ec1834f992a4b51e0f24500486803e8bc534e5767af9ea65f6ce
+#10 resolve docker.io/library/python:3.11-slim@sha256:e88e9763f943ec1834f992a4b51e0f24500486803e8bc534e5767af9ea65f6ce 0.1s done
+#10 DONE 0.1s
+
+#11 [api_service stage-0 2/8] COPY --from=ghcr.io/astral-sh/uv:0.12.12 /uv /uvx /bin/
+#11 CACHED
+
+#12 [api_service stage-0 7/8] COPY scorer/__init__.py scorer/normalize.py scorer/score.py ./scorer/
+#12 CACHED
+
+#13 [api_service stage-0 5/8] RUN uv sync --frozen --no-dev
+#13 CACHED
+
+#14 [api_service stage-0 4/8] COPY api_service/pyproject.toml api_service/uv.lock ./
+#14 CACHED
+
+#15 [api_service stage-0 6/8] COPY shared/ ./shared/
+#15 CACHED
+
+#16 [api_service stage-0 3/8] WORKDIR /app
+#16 CACHED
+
+#17 [api_service stage-0 8/8] COPY api_service/__init__.py api_service/main.py api_service/model_client.py api_service/prompt.py api_service/scoring.py ./api_service/
+#17 CACHED
+
+#6 [frontend internal] load metadata for docker.io/library/node:24-alpine
+#6 DONE 0.4s
+
+#18 [frontend internal] load metadata for docker.io/library/nginx:alpine
+#18 DONE 0.5s
+
+#19 [frontend internal] load .dockerignore
+#19 transferring context: 72B 0.0s done
+#19 DONE 0.1s
+
+#20 [frontend internal] load build context
+#20 DONE 0.0s
+
+#21 [frontend stage-1 1/3] FROM docker.io/library/nginx:alpine@sha256:892bb2152464f0c5d8972593a5f5afaf8054552580b699d95f8ff4af08c2d33d
+#21 resolve docker.io/library/nginx:alpine@sha256:892bb2152464f0c5d8972593a5f5afaf8054552580b699d95f8ff4af08c2d33d
+#21 resolve docker.io/library/nginx:alpine@sha256:892bb2152464f0c5d8972593a5f5afaf8054552580b699d95f8ff4af08c2d33d 0.1s done
+#21 DONE 0.1s
+
+#22 [frontend build 1/6] FROM docker.io/library/node:24-alpine@sha256:44fce696f38ba8c987c4db89954051000bbd05ffd8d8659ba15ed4a8602e937f
+#22 resolve docker.io/library/node:24-alpine@sha256:44fce696f38ba8c987c4db89954051000bbd05ffd8d8659ba15ed4a8602e937f 0.1s done
+#22 DONE 0.1s
+
+#23 [api_service] exporting to image
+#23 exporting layers done
+#23 exporting manifest sha256:4ec642dc31c39783a009bfc803afcba295308c152e9df5b403f6e9dda3a41215 done
+#23 exporting config sha256:b2569e44a1e9e5b8294b02291e9bf61cf159f9601b3671a9a1f3265316549e13 done
+#23 exporting attestation manifest sha256:bc67a7daf946f3e5ba19d624336db68bd92d9f1f2ae0e9375023cfaff1a17069 0.0s done
+#23 exporting manifest list sha256:e54a86cd9b7826202422592a71c4dc528b7d00c3fafe3c9b91bece1391446f24 0.0s done
+#23 naming to docker.io/scriptcue/api_service:latest done
+#23 unpacking to docker.io/scriptcue/api_service:latest 0.0s done
+#23 DONE 0.2s
+
+#20 [frontend internal] load build context
+#20 transferring context: 761B 0.0s done
+#20 DONE 0.1s
+
+#24 [frontend build 4/6] RUN npm ci
+#24 CACHED
+
+#25 [frontend build 6/6] RUN npm run build
+#25 CACHED
+
+#26 [frontend build 2/6] WORKDIR /app
+#26 CACHED
+
+#27 [frontend build 5/6] COPY . .
+#27 CACHED
+
+#28 [frontend stage-1 2/3] COPY nginx.conf /etc/nginx/conf.d/default.conf
+#28 CACHED
+
+#29 [frontend build 3/6] COPY package.json package-lock.json ./
+#29 CACHED
+
+#30 [frontend stage-1 3/3] COPY --from=build /app/dist /usr/share/nginx/html
+#30 CACHED
+
+#31 [frontend] exporting to image
+#31 exporting layers done
+#31 exporting manifest sha256:58e57f36f83fb3048ff87d3cf5749f5701deef3657bd006b61157b0b14783da0 done
+#31 exporting config sha256:87c37e98025ebbe1328c21cf127278a158e90bb8f3e65de1e8924858982f62b5 0.0s done
+#31 exporting attestation manifest sha256:c4fa7fb8db7abb57eb6e59e6cb8020fe96683d2165b23def51eedf92588e98f7 0.0s done
+#31 exporting manifest list sha256:4143e71197ffcd9c2171db084d87837ea4c099d8c7ad64830d393b28216cc54a
+#31 exporting manifest list sha256:4143e71197ffcd9c2171db084d87837ea4c099d8c7ad64830d393b28216cc54a 0.0s done
+#31 naming to docker.io/scriptcue/frontend:latest done
+#31 unpacking to docker.io/scriptcue/frontend:latest 0.0s done
+#31 DONE 0.2s
+
+#32 [api_service] resolving provenance for metadata file
+#32 DONE 0.0s
+
+#33 [frontend] resolving provenance for metadata file
+#33 DONE 0.0s
+ Image scriptcue/api_service:latest Built 
+ Image scriptcue/frontend:latest Built 
+Attaching to api_service-1, frontend-1
+ Container ac215_toktik-api_service-1 Starting 
+ Container ac215_toktik-api_service-1 Started 
+ Container ac215_toktik-frontend-1 Starting 
+ Container ac215_toktik-frontend-1 Started 
+frontend-1  | /docker-entrypoint.sh: /docker-entrypoint.d/ is not empty, will attempt to perform configuration
+frontend-1  | /docker-entrypoint.sh: Looking for shell scripts in /docker-entrypoint.d/
+frontend-1  | /docker-entrypoint.sh: Launching /docker-entrypoint.d/10-listen-on-ipv6-by-default.sh
+frontend-1  | 10-listen-on-ipv6-by-default.sh: info: Getting the checksum of /etc/nginx/conf.d/default.conf
+frontend-1  | 10-listen-on-ipv6-by-default.sh: info: /etc/nginx/conf.d/default.conf differs from the packaged version
+frontend-1  | /docker-entrypoint.sh: Sourcing /docker-entrypoint.d/15-local-resolvers.envsh
+frontend-1  | /docker-entrypoint.sh: Launching /docker-entrypoint.d/20-envsubst-on-templates.sh
+frontend-1  | /docker-entrypoint.sh: Launching /docker-entrypoint.d/30-tune-worker-processes.sh
+frontend-1  | /docker-entrypoint.sh: Configuration complete; ready for start up
+frontend-1  | 2026/10/20 20:02:20 [notice] 1#1: using the "epoll" event method
+frontend-1  | 2026/10/20 20:02:20 [notice] 1#1: nginx/1.31.7
+frontend-1  | 2026/10/20 20:02:20 [notice] 1#1: built by gcc 15.2.0 (Alpine 15.2.0) 
+frontend-1  | 2026/10/20 20:02:20 [notice] 1#1: OS: Linux 6.8.0-1070-gcp
+frontend-1  | 2026/10/20 20:02:20 [notice] 1#1: getrlimit(RLIMIT_NOFILE): 1024:524288
+frontend-1  | 2026/10/20 20:02:20 [notice] 1#1: start worker processes
+frontend-1  | 2026/10/20 20:02:20 [notice] 1#1: start worker process 29
+frontend-1  | 2026/10/20 20:02:20 [notice] 1#1: start worker process 30
+frontend-1  | 2026/10/20 20:02:20 [notice] 1#1: start worker process 31
+frontend-1  | 2026/10/20 20:02:20 [notice] 1#1: start worker process 32
+api_service-1  | INFO:     Started server process [9]
+api_service-1  | INFO:     Waiting for application startup.
+api_service-1  | INFO:     Application startup complete.
+api_service-1  | INFO:     Uvicorn running on http://0.0.0.0:9000 (Press CTRL+C to quit)
+api_service-1  | INFO:     172.19.0.1:37644 - "GET /health HTTP/1.1" 200 OK
+api_service-1  | INFO:     172.19.0.1:37650 - "POST /v1/generate HTTP/1.1" 200 OK
+api_service-1  | INFO:     172.19.0.1:55698 - "GET /health HTTP/1.1" 200 OK
+api_service-1  | INFO:     172.19.0.1:55714 - "POST /v1/generate HTTP/1.1" 200 OK

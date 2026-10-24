@@ -12,6 +12,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from scorer import permutation_test as pt
 from scorer import score as score_mod
 from scorer import train_scorer as ts
 from scorer.normalize import PercentileNormalizer
@@ -100,7 +101,7 @@ def test_weights_for_metric_sum_to_one_and_favour_the_choice():
 
 
 def test_weights_for_unmodelled_metric_explains_the_schema_mismatch():
-    """Brief.optimize_for allows 'saves', which the scorer does not predict."""
+    """A metric the scorer does not predict fails loudly instead of mis-weighting."""
     with pytest.raises(ValueError, match="decisions.md"):
         score_mod.weights_for_metric("saves", ["likes", "comments", "shares"])
 
@@ -265,3 +266,38 @@ def test_select_alpha_breaks_ties_towards_more_shrinkage():
     flat = np.zeros_like(Y)
     best, _ = ts.select_alpha(folds, flat, flat, creators, [0.1, 1.0, 10.0], 3)
     assert best == 10.0
+
+
+# ---- permutation test (deployed config, shuffled training labels) ----------
+def _label_frame():
+    return pd.DataFrame({"text": list("abcdef"), "creator": list("xxyyzz"),
+                         "likes_log_rate": [1., 2., 3., 4., 5., 6.],
+                         "shares_log_rate": [10., 20., 30., 40., 50., 60.]})
+
+
+def test_shuffle_labels_moves_labels_jointly_and_keeps_text_and_creator():
+    df = _label_frame()
+    cols = ["likes_log_rate", "shares_log_rate"]
+    out = pt.shuffle_labels(df, cols, np.random.default_rng(0))
+    assert out["text"].tolist() == df["text"].tolist()
+    assert out["creator"].tolist() == df["creator"].tolist()
+    # each row keeps a real (likes, shares) pair: shuffled jointly, not per column
+    assert (out["shares_log_rate"] == 10 * out["likes_log_rate"]).all()
+    assert sorted(out["likes_log_rate"]) == sorted(df["likes_log_rate"])
+    assert df["likes_log_rate"].tolist() == [1., 2., 3., 4., 5., 6.]   # input untouched
+
+
+def test_shuffle_labels_is_reproducible_for_a_seed():
+    df, cols = _label_frame(), ["likes_log_rate"]
+    a = pt.shuffle_labels(df, cols, np.random.default_rng(42))
+    b = pt.shuffle_labels(df, cols, np.random.default_rng(42))
+    assert a.equals(b)
+
+
+def test_summarise_permutation_p_never_reaches_zero():
+    observed = {"likes": {"spearman": 0.9, "wc_pairwise": 0.9}}
+    null = [{"likes": {"spearman": s, "wc_pairwise": 0.5 + s}} for s in (-0.1, 0.0, 0.1)]
+    res = pt.summarise(observed, null, ["likes"])["likes"]
+    assert res["spearman"]["p_perm"] == 0.25       # (1 + 0) / (3 + 1)
+    assert res["spearman"]["null_mean"] == 0.0
+    assert res["spearman"]["z"] == 9.0             # (0.9 - 0) / 0.1

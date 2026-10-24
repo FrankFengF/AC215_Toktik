@@ -12,9 +12,16 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
 
 ## Milestone 2 — MLOps infrastructure (due 10/20 22:00 ET)
 
+> **Scope note.** On 2026-10-12 the TF (Javier, after asking Pavlos) scoped MS2 to the course's
+> "vision / other teams" track — a robust ingestion + preprocessing pipeline, **one** trained or
+> adapted baseline model, and experiment logs. The LLM fine-tuning chain moves to MS3, so
+> **brief_builder (M2.7), preference_builder (M2.8) and the zero-shot LLM baseline (M2.10) are not
+> MS2 requirements**; they are listed under Milestone 3 as M3.0. See `docs/decisions.md`
+> (2026-10-12, and 2026-10-13 for preference_builder) and the course Milestone 2 page.
+
 - [ ] **M2.1** GCP & team setup
   - [x] Project `scriptcue-ac215`, budget alerts, APIs, bucket, Artifact Registry, service account — 2026-10-12, see docs/setup.md
-  - [x] GitHub repo `FrankFengF/Scriptcue`
+  - [x] GitHub repo `FrankFengF/AC215_Toktik` (renamed from `Scriptcue`)
   - [x] Teammates invited to GitHub (collaborators) — 2026-10-12
   - [ ] Teammates added to GCP (IAM)
   - [ ] Branch protection on `main`
@@ -23,38 +30,66 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
 - [ ] **M2.2** VMs & dev environment
   - [x] CPU VM `scriptcue-dev` (e2-standard-4) with Docker, uv, Claude Code — 2026-10-12
   - [x] docs/setup.md
-  - [ ] Screenshot `docs/ms2/screenshots/vm_running.png` + `docker ps` on VM
+  - [x] Screenshots — 2026-10-19: `docs/ms2/screenshots/Running-vm.png` (GCP console, instance
+        running) and `docs/ms2/screenshots/vm_docker_ps.png` (`docker ps` on the VM)
   - [ ] A teammate follows docs/setup.md end-to-end in < 30 min
   - [ ] GPU VM (after quota)
 - [x] **M2.3** Repo skeleton & shared modules — 2026-10-12: directory layout, .gitignore, .env.example, config/pipeline.yaml, src/shared/{schemas,io_utils,manifest}.py, tests/unit/test_shared.py, CLAUDE.md
 - [x] **M2.4** EDA — 2026-10-13: notebooks/01_eda.ipynb (missing transcripts, views, language, filter funnel, rate distributions, creator-alone R²), figures in docs/ms2/eda/
-- [x] **M2.5** Container data_ingestion — 2026-10-13: src/data_ingestion/ (pinned HF revision, metadata parquet only, SAMPLE_N, manifest) → data/raw/v1/ (57,960 rows); log docs/ms2/logs/data_ingestion_v1.log; not yet uploaded to GCS
-- [x] **M2.6** Container preprocess — 2026-10-13: src/preprocess/ (filters, combined text + has_transcript, likes/comments/shares/saves per view + log10, creator-grouped split) → data/processed/v1/videos.parquet (34,525 rows); log docs/ms2/logs/preprocess_v1.log; not yet uploaded to GCS
-- [ ] **M2.7** Container brief_builder
-  - Note 2026-10-18: sample from `shared.subset.select_modeling_rows` (transcript ≥ 15 words). Plan's "prefer is_marketing" is nearly vacuous: only 142 train rows with a transcript are marketing — decide a replacement before building.
-- [ ] **M2.8** Container preference_builder
+- [x] **M2.5** Container data_ingestion — 2026-10-13: src/data_ingestion/ (pinned HF revision, metadata parquet only, SAMPLE_N, manifest) → data/raw/v1/ (57,960 rows); log docs/ms2/logs/data_ingestion_v1.log; uploaded to GCS 2026-10-18 (`make upload`)
+- [x] **M2.6** Container preprocess — 2026-10-13: src/preprocess/ (filters, combined text + has_transcript, likes/comments/shares/saves per view + log10, creator-grouped split) → data/processed/v1/videos.parquet (34,525 rows); log docs/ms2/logs/preprocess_v1.log; uploaded to GCS 2026-10-18 (`make upload`)
+- **M2.7** Container brief_builder — **not an MS2 requirement; moved to MS3** (decisions.md
+  2026-10-12). Tracked as M3.0 below.
+  - Note 2026-10-18: sample from `processed/v1/modeling.parquet` via `shared.subset.load_modeling_rows` (transcript ≥ 15 words). Plan's "prefer is_marketing" is nearly vacuous: only 142 train rows with a transcript are marketing — decide a replacement before building.
+- **M2.8** Container preference_builder — **not an MS2 requirement; moved to MS3** (decisions.md
+  2026-10-12; the plan 3.4 labels it needs were deferred to it on 2026-10-13). Tracked as M3.0
+  below.
 - [ ] **M2.9** Baseline 1: engagement scorer
   - [x] Merged into `src/scorer/` on shared config/io/manifest; grouped-CV ridge alpha — 2026-10-18, results in docs/ms2/scorer/
+  - [x] v1 (TF-IDF + ridge) is the deployed scorer; results and ladder in `docs/experiments.md` §1
+  - [ ] 🔬 **v2 (fine-tuned encoder) — first version FAILED; cause still open.** Branch
+        `research/M2.9-v2-encoder`, not merged. A vanilla DistilBERT (no hyperparameter search)
+        sits at chance on the within-creator metrics — every interval covers 0.500 — which is the
+        estimand the product depends on. Training loss falls while validation is flat, so it is
+        overfitting, and the run does not separate the candidate explanations (objective, capacity
+        vs signal, domain mismatch, pooling, or the size of the held-out creator base). Write-up:
+        `docs/experiments.md` §2. **v1 (TF-IDF + ridge) stays the scorer. Follow-up runs continue
+        on the research branch and their results are reserved for the MS3 report.**
   - [x] Deployed target variant pinned to `creator_resid` (decisions.md 2026-10-18)
   - [x] Shared modeling subset (transcript ≥ 15 words), rerun in Docker — 2026-10-18, 8,919 rows, results docs/ms2/scorer/
   - [x] Container: src/scorer/Dockerfile, compose service `scorer`, in `make pipeline` after preprocess — 2026-10-18; full v1 run in Docker ~2 min → data/scorer/v1/
-- [x] **M2.10** Baseline 2: open LLM zero-shot (optional SFT) — 2026-10-18: Qwen/Qwen3.5-2B on CPU, src/trainer/baseline_generate.py + src/shared/prompt_template.py, compose service `trainer` (in `make pipeline`, `make baseline`); 5 top-scored train videos → brief → zero-shot script → scorer; results docs/ms2/baseline/ + `data/eval/v1.dvc`, examples docs/ms2/sample_io/. SFT deferred to MS3 (no GPU)
-- [ ] **M2.11** One-command pipeline (docker compose + Makefile)
+- **M2.10** Baseline 2: open LLM zero-shot (optional SFT) — **not an MS2 requirement; moved to
+  MS3** (decisions.md 2026-10-12); M2.9's engagement scorer is the baseline MS2 asks for. A
+  zero-shot run (Qwen on CPU) is implemented and recorded on branch
+  `feat/M2.10-zero-shot-baseline` and is deliberately **not merged** for MS2. Tracked as M3.0
+  below.
+- [x] **M2.11** One-command pipeline (docker compose + Makefile)
   - [x] Makefile: `pipeline`, `pipeline-sample` (500 rows → `data/*/sample/`), `test`, `lint` — 2026-10-14
-  - [ ] Clean-VM run of `make pipeline-sample` + log `docs/ms2/logs/pipeline_run_<date>.log`
-  - [ ] `make app` / `make run` (with M2.13)
+  - [x] Clean-VM run on `scriptcue-dev` (fresh clone, new user) — 2026-10-20: `make pipeline-sample` → raw / processed / scorer `sample` with manifests, log `docs/ms2/logs/pipeline_run_2026-10-20.log`; `make run` (pipeline-sample + app, `/health` and `/v1/generate` answered 200) log `docs/ms2/logs/make_run_2026-10-20.log`
+  - [x] `make app` / `make down` / `make run` (with M2.13) — 2026-10-18
 - [x] **M2.12** Data version tracking (manifests + DVC)
   - [x] Manifests with `git_commit` (re-ran `make pipeline` at `072be7a`; parquet md5 unchanged), DVC init, `data/raw/v1.dvc` + `data/processed/v1.dvc`, remote `gs://scriptcue-ac215/dvc`, README "Data versioning" table — 2026-10-17
   - [x] `dvc push` to GCS — 2026-10-17, 311 MB in `gs://scriptcue-ac215/dvc`
   - [x] `data/scorer/v1.dvc` — 2026-10-18: scorer re-run in Docker at `93e78d4` on the DVC `processed/v1`; metrics.json byte-identical to docs/ms2/scorer/, predictions identical; pushed to the DVC remote
   - [x] EDA sections 8–10 use the shared modeling subset (`select_modeling_rows`) — 2026-10-18
   - [x] Sample data (plan M2.12.2): `data/raw/sample.dvc` + `data/processed/sample.dvc` from `make pipeline-sample` at `8feb806` (500 → 310 rows), pushed — 2026-10-18
-- [ ] **M2.13** App skeleton: api_service + frontend
+  - [x] `STORAGE_MODE=gcs` works: `make upload` copies `data/<stage>/{v1,sample}/` to `gs://scriptcue-ac215/<stage>/<version>/`; checked with the scorer container in gcs mode on `sample` — 2026-10-18
+  - [x] preprocess saves the modeling subset as `processed/<version>/modeling.parquet` (v1: 8,919 rows); scorer loads it via `shared.subset.load_modeling_rows`; scorer metrics unchanged — 2026-10-18
+  - [x] Docs for data access after PR #5: README (dvc pull / `STORAGE_MODE=gcs` / publishing a version, scorer pickle bytes, root-owned dirs), docs/setup.md (`dvc pull` on onboarding), scorer README input, EDA notebook text, docs/ms2/logs/preprocess_v1.log re-run at `f9b2f52` (parquets byte-identical) — 2026-10-18
+- [x] **M2.13** App skeleton: api_service + frontend — 2026-10-18: src/api_service/ (FastAPI `/health`, `/v1/generate`, `MODEL_MODE=mock` (named `stub` until 2026-10-19), M2.9 scorer scores and sorts the 3 variants), src/frontend/ (React + Vite + TS, nginx :3000); `make app`; tests/integration/test_api.py; design + changes from the MS1 mock in docs/ms2/app_design.md; screenshots docs/ms2/screenshots/app_*.png; sample docs/ms2/sample_io/api_generate.json
+  - [x] `MODEL_MODE=stub` renamed `mock`: hooks follow the tone, and the UI labels it "Sample output" — 2026-10-19
+  - [x] Optional `MODEL_MODE=local` generator (untrained LLM served by Ollama on the host; `make local-model`; readiness in `/health`), the placeholder for the zero-shot / fine-tuned model; default stays `mock`. Not the M2.10 baseline itself (M3.0) — 2026-10-19, docs/ms2/app_design.md "Generators"
+  - [x] History tab (MS2 app): last 20 generations in the browser's localStorage (no backend / DB), 5 seeded sample entries, reopen / clear — 2026-10-19, docs/ms2/app_design.md "History"
 - [ ] **M2.14** Docs, evidence, `milestone2` branch, commit hash on Canvas
 - [ ] **M2.15** 15-min slides & Q&A rehearsal (10/19)
 
 ## Milestone 3 — Integration & deployment (due 11/12)
 
+- [ ] **M3.0** Carried over from MS2 by TF guidance (decisions.md 2026-10-12)
+  - [ ] Container brief_builder (plan M2.7)
+  - [ ] Container preference_builder (plan M2.8)
+  - [ ] Baseline: open LLM zero-shot (plan M2.10) — implemented on
+        `feat/M2.10-zero-shot-baseline`, to be merged for MS3
 - [ ] M3.1 W&B integration
 - [ ] M3.2 trainer: SFT → DPO
 - [ ] M3.3 Vertex AI serverless training

@@ -1,0 +1,21 @@
+[permutation] tfidf|no_caption|creator_resid alpha=1  train=7,270 test=839  n=1000
+  100/1000  22s
+  200/1000  44s
+  300/1000  68s
+  400/1000  90s
+  500/1000  112s
+  600/1000  134s
+  700/1000  156s
+  800/1000  177s
+  900/1000  199s
+  1000/1000  221s
+
+metric     statistic     observed  null mean  null sd      z       p
+likes      spearman        0.3242     0.0001   0.0376   8.63  0.0010
+likes      wc_pairwise     0.5346     0.4989   0.0353   1.01  0.1718
+comments   spearman        0.2249     0.0012   0.0362   6.19  0.0010
+comments   wc_pairwise     0.5931     0.4997   0.0343   2.72  0.0080
+shares     spearman        0.3733     0.0014   0.0388   9.60  0.0010
+shares     wc_pairwise     0.5996     0.4998   0.0366   2.72  0.0060
+
+[permutation] saved data/scorer/v1/permutation.json

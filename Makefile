@@ -1,6 +1,12 @@
 #   make pipeline          full data pipeline  -> data/{raw,processed,scorer,eval}/v1/
-#   make pipeline-sample   500-row smoke test  -> data/{raw,processed,scorer,eval}/sample/
+#   make pipeline-sample   500-row smoke test  -> data/{raw,processed,scorer}/sample/
 #   make baseline          M2.10 zero-shot baseline only (CPU, ~20 min for 5 briefs)
+#   make upload           copy data/<stage>/<version>/ to gs://$GCS_BUCKET/ (for STORAGE_MODE=gcs)
+#   make scorer-permutation  leakage check for the deployed scorer -> data/scorer/v1/permutation.json
+#   make app               api_service (:9000) + frontend (:3000), open http://localhost:3000
+#   make down              stop the app
+#   make run               pipeline-sample, then app scored by scorer/sample/
+#   make local-model       pull the Ollama model for MODEL_MODE=local (runs on the host)
 #   make test / make lint
 
 # Recorded in every manifest.json.
@@ -9,7 +15,7 @@ export GIT_COMMIT := $(shell git rev-parse --short HEAD)
 # Own "sample" version so it never overwrites v1; local only.
 SAMPLE_ENV := -e SAMPLE_N=500 -e DATA_VERSION=sample -e STORAGE_MODE=local
 
-.PHONY: pipeline pipeline-sample baseline test lint
+.PHONY: pipeline pipeline-sample baseline upload scorer-permutation app down run local-model test lint
 
 .env:
 	cp .env.example .env
@@ -33,6 +39,47 @@ pipeline-sample: .env
 baseline: .env
 	docker compose build trainer
 	docker compose run --rm trainer
+
+# Containers in STORAGE_MODE=gcs read gs://$GCS_BUCKET/<stage>/<version>/. DVC's copy
+# (gs://.../dvc/) is content-addressed and cannot be read by path, so upload the
+# versioned directories themselves. rsync never deletes anything in the bucket.
+UPLOAD_VERSIONS ?= v1 sample
+GCS_BUCKET ?= $(shell sed -n 's/^GCS_BUCKET=//p' .env 2>/dev/null)
+
+upload: .env
+	@test -n "$(GCS_BUCKET)" || { echo "GCS_BUCKET is empty in .env"; exit 1; }
+	@for v in $(UPLOAD_VERSIONS); do for d in data/*/$$v; do \
+		[ -d "$$d" ] || continue; \
+		echo "$$d -> gs://$(GCS_BUCKET)/$${d#data/}"; \
+		gcloud storage rsync --recursive "$$d" "gs://$(GCS_BUCKET)/$${d#data/}" || exit 1; \
+	done; done
+
+# Refits the deployed scorer config on shuffled training labels (scorer.permutation_n,
+# ~4 min). Run after `make pipeline`; not part of it.
+scorer-permutation: .env
+	docker compose build scorer
+	docker compose run --rm --entrypoint "uv run --frozen --no-dev python scorer/permutation_test.py" scorer
+
+# Scores variants with data/scorer/<SCORER_VERSION, default DATA_VERSION>/model.joblib
+# if it exists (make pipeline).
+# Name the services: a bare `up` would also start the pipeline stages.
+app: .env
+	docker compose --profile app up --build api_service frontend
+
+down:
+	docker compose --profile app down
+
+# pipeline-sample trains scorer/sample/, not v1, so the app has to load that model.
+run: pipeline-sample
+	SCORER_VERSION=sample $(MAKE) app
+
+# MODEL_MODE=local generates with an LLM served by Ollama on this machine (not in Docker:
+# containers on a Mac cannot use the GPU). Pulls OLLAMA_MODEL from .env (default qwen2.5:1.5b).
+OLLAMA_MODEL ?= $(or $(shell sed -n 's/^OLLAMA_MODEL=//p' .env 2>/dev/null),qwen2.5:1.5b)
+
+local-model: .env
+	@command -v ollama >/dev/null || { echo "Install Ollama first: https://ollama.com/download"; exit 1; }
+	ollama pull $(OLLAMA_MODEL)
 
 test:
 	uv run pytest -q

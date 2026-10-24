@@ -3,6 +3,7 @@
 # docker compose run --rm preprocess
 # docker compose run --rm scorer          (reads processed/, so run preprocess first)
 # docker compose run --rm trainer         (M2.10 zero-shot baseline; reads processed/ + scorer/)
+# docker compose --profile app up --build (api_service :9000 + frontend :3000)
 
 x-stage: &stage
   env_file: .env
@@ -45,6 +46,40 @@ services:
       - ./data:/app/data
       - ./config:/app/config:ro
       - hf_cache:/app/.cache/huggingface   # model weights survive between runs
+
+  # ---- App (M2.13): only started with `--profile app`, i.e. `make app` ----
+  api_service:
+    profiles: ["app"]
+    build:
+      context: ./src
+      dockerfile: api_service/Dockerfile
+    image: scriptcue/api_service:latest
+    env_file: .env
+    environment:
+      DATA_ROOT: /app/data
+      CORS_ORIGINS: http://localhost:3000,http://localhost:5173
+      # From the shell (`make run` sets it to sample), else from .env; empty = DATA_VERSION
+      SCORER_VERSION: ${SCORER_VERSION:-}
+      OLLAMA_URL: http://host.docker.internal:11434   # MODEL_MODE=local: Ollama on the host
+    extra_hosts:
+      - "host.docker.internal:host-gateway"          # same name on Linux (the VM) as on Mac
+    volumes:
+      - ./data:/app/data:ro       # reads scorer/<version>/model.joblib if present
+      - ./config:/app/config:ro
+    ports:
+      - "9000:9000"
+
+  frontend:
+    profiles: ["app"]
+    build:
+      context: ./src/frontend
+      args:
+        VITE_API_URL: http://localhost:9000   # the browser calls the API on the host
+    image: scriptcue/frontend:latest
+    ports:
+      - "3000:3000"
+    depends_on:
+      - api_service
 
 volumes:
   hf_cache:

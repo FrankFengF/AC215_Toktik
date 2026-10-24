@@ -5,7 +5,9 @@ Purpose: clean the raw TikTok metadata, build the text input for the reward mode
          (caption + hashtags + on-screen text + transcript), compute likes / comments /
          shares / saves per view, and split train/val/test by creator.
 Inputs:  raw/<version>/metadata.parquet, config/pipeline.yaml, .env
-Outputs: processed/<version>/videos.parquet, processed/<version>/manifest.json
+Outputs: processed/<version>/videos.parquet   every kept video
+         processed/<version>/modeling.parquet  the modeling subset (shared/subset.py)
+         processed/<version>/manifest.json
 Run:     uv run --project src/preprocess python src/preprocess/preprocess.py
 """
 
@@ -22,6 +24,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from shared.config import data_version, load_config, sample_n
 from shared.io_utils import data_path, read_parquet, write_parquet
 from shared.manifest import build_manifest, write_manifest
+from shared.subset import MODELING_FILE, select_modeling_rows
 
 OUTPUT_FILE = "videos.parquet"
 # columns we need from raw (skip "comments", it's big and we don't use it)
@@ -176,8 +179,16 @@ def main():
     print(f"[preprocess] splits: {split_counts}, "
           f"has_transcript: {df['has_transcript'].mean():.1%}")
 
+    # the modeling subset (transcript >= 15 words), saved once here so every
+    # modeling stage loads the same rows instead of filtering on its own
+    modeling, subset_info = select_modeling_rows(df, cfg)
+    modeling_splits = modeling["split"].value_counts().to_dict()
+    print(f"[preprocess] modeling subset: {len(df):,} -> {len(modeling):,} rows "
+          f"{modeling_splits}")
+
     out_dir = data_path("processed", version)
     write_parquet(df, f"{out_dir}/{OUTPUT_FILE}")
+    write_parquet(modeling, f"{out_dir}/{MODELING_FILE}")
     manifest = build_manifest(
         stage="preprocess",
         data_version=version,
@@ -186,11 +197,15 @@ def main():
                 "split": sp, "sample_n": n},
         row_counts={**counts, **{f"split_{k}": int(v) for k, v in split_counts.items()},
                     "has_transcript": int(df["has_transcript"].sum()),
-                    "creators": int(df["creator"].nunique())},
-        output_files=[OUTPUT_FILE],
-        extra={"columns": list(df.columns)},
+                    "creators": int(df["creator"].nunique()),
+                    "modeling_rows": len(modeling),
+                    **{f"modeling_{k}": int(v) for k, v in modeling_splits.items()}},
+        output_files=[OUTPUT_FILE, MODELING_FILE],
+        # load_modeling_rows() checks this against the config before using the file
+        extra={"columns": list(df.columns), "modeling_subset": subset_info},
     )
     print(f"[preprocess] saved {len(df):,} rows to {out_dir}/{OUTPUT_FILE}")
+    print(f"[preprocess] saved {len(modeling):,} rows to {out_dir}/{MODELING_FILE}")
     print(f"[preprocess] manifest: {write_manifest(manifest, out_dir)}")
 
 

@@ -1,0 +1,268 @@
+cp .env.example .env
+docker compose build
+ Image scriptcue/preprocess:latest Building 
+ Image scriptcue/scorer:latest Building 
+ Image scriptcue/data_ingestion:latest Building 
+#1 [internal] load local bake definitions
+#1 reading from stdin 1.55kB done
+#1 DONE 0.0s
+
+#2 [scorer internal] load build definition from Dockerfile
+#2 transferring dockerfile:
+#2 transferring dockerfile: 1.20kB done
+#2 DONE 0.2s
+
+#3 [preprocess internal] load build definition from Dockerfile
+#3 transferring dockerfile: 567B done
+#3 DONE 0.2s
+
+#4 [data_ingestion internal] load build definition from Dockerfile
+#4 transferring dockerfile: 575B done
+#4 DONE 0.2s
+
+#5 [scorer internal] load metadata for ghcr.io/astral-sh/uv:0.12.12
+#5 ...
+
+#6 [preprocess internal] load metadata for docker.io/library/python:3.11-slim
+#6 DONE 0.0s
+
+#5 [scorer internal] load metadata for ghcr.io/astral-sh/uv:0.12.12
+#5 DONE 0.6s
+
+#7 [scorer internal] load .dockerignore
+#7 transferring context: 538B done
+#7 DONE 0.0s
+
+#8 [scorer stage-0 1/7] FROM docker.io/library/python:3.11-slim@sha256:e88e9763f943ec1834f992a4b51e0f24500486803e8bc534e5767af9ea65f6ce
+#8 resolve docker.io/library/python:3.11-slim@sha256:e88e9763f943ec1834f992a4b51e0f24500486803e8bc534e5767af9ea65f6ce
+#8 resolve docker.io/library/python:3.11-slim@sha256:e88e9763f943ec1834f992a4b51e0f24500486803e8bc534e5767af9ea65f6ce 0.1s done
+#8 DONE 0.1s
+
+#9 [preprocess] FROM ghcr.io/astral-sh/uv:0.12.12@sha256:73d2665b478d8fa2de1cf105c6841f8e9cb6b09e568fc7700440c09f8fcd7ac4
+#9 resolve ghcr.io/astral-sh/uv:0.12.12@sha256:73d2665b478d8fa2de1cf105c6841f8e9cb6b09e568fc7700440c09f8fcd7ac4 0.1s done
+#9 DONE 0.1s
+
+#10 [scorer internal] load build context
+#10 transferring context: 208.01kB 0.0s done
+#10 DONE 0.1s
+
+#11 [data_ingestion internal] load build context
+#11 transferring context: 158.28kB 0.0s done
+#11 DONE 0.1s
+
+#12 [preprocess internal] load build context
+#12 transferring context: 152.03kB 0.0s done
+#12 DONE 0.1s
+
+#13 [data_ingestion stage-0 2/7] COPY --from=ghcr.io/astral-sh/uv:0.12.12 /uv /uvx /bin/
+#13 CACHED
+
+#14 [data_ingestion stage-0 3/7] WORKDIR /app
+#14 CACHED
+
+#15 [data_ingestion stage-0 4/7] COPY data_ingestion/pyproject.toml data_ingestion/uv.lock ./
+#15 CACHED
+
+#16 [data_ingestion stage-0 5/7] RUN uv sync --frozen --no-dev
+#16 CACHED
+
+#17 [scorer stage-0 4/7] COPY scorer/pyproject.toml scorer/uv.lock ./
+#17 CACHED
+
+#18 [scorer stage-0 5/7] RUN uv sync --frozen --no-dev
+#18 CACHED
+
+#19 [preprocess stage-0 4/7] COPY preprocess/pyproject.toml preprocess/uv.lock ./
+#19 CACHED
+
+#13 [preprocess stage-0 2/7] COPY --from=ghcr.io/astral-sh/uv:0.12.12 /uv /uvx /bin/
+#13 CACHED
+
+#14 [preprocess stage-0 3/7] WORKDIR /app
+#14 CACHED
+
+#20 [preprocess stage-0 5/7] RUN uv sync --frozen --no-dev
+#20 CACHED
+
+#21 [preprocess stage-0 6/7] COPY shared/ ./shared/
+#21 ...
+
+#22 [data_ingestion stage-0 6/7] COPY shared/ ./shared/
+#22 DONE 0.2s
+
+#23 [scorer stage-0 6/7] COPY shared/ ./shared/
+#23 DONE 0.3s
+
+#21 [preprocess stage-0 6/7] COPY shared/ ./shared/
+#21 DONE 0.3s
+
+#24 [data_ingestion stage-0 7/7] COPY data_ingestion/ingest.py ./
+#24 DONE 0.1s
+
+#25 [data_ingestion] exporting to image
+#25 exporting layers
+#25 ...
+
+#26 [scorer stage-0 7/7] COPY scorer/__init__.py scorer/normalize.py scorer/train_scorer.py scorer/score.py      scorer/permutation_test.py ./scorer/
+#26 DONE 0.3s
+
+#27 [preprocess stage-0 7/7] COPY preprocess/preprocess.py ./
+#27 DONE 0.3s
+
+#28 [preprocess] exporting to image
+#28 exporting layers 0.5s done
+#28 exporting manifest sha256:8c2ad08b9fec4c34542abc43137dc8f3bdfc4c4f8a470dbd4f2542a5f2794b30 0.1s done
+#28 exporting config sha256:dc0a1197562ce10eb235660d8b070df802ff77953e0dfb4edf89acfc77157e76
+#28 exporting config sha256:dc0a1197562ce10eb235660d8b070df802ff77953e0dfb4edf89acfc77157e76 0.1s done
+#28 exporting attestation manifest sha256:771c9cae5b552394b5ecb74ba6421602ffe267c5b1e2d302e24f3e394cc05dd2
+#28 exporting attestation manifest sha256:771c9cae5b552394b5ecb74ba6421602ffe267c5b1e2d302e24f3e394cc05dd2 0.2s done
+#28 exporting manifest list sha256:0abd89e80b2b8cba8125c5a5b7266884f40b2313a9f189b11068e27cd50f5824
+#28 exporting manifest list sha256:0abd89e80b2b8cba8125c5a5b7266884f40b2313a9f189b11068e27cd50f5824 0.1s done
+#28 naming to docker.io/scriptcue/preprocess:latest 0.0s done
+#28 unpacking to docker.io/scriptcue/preprocess:latest
+#28 unpacking to docker.io/scriptcue/preprocess:latest 0.2s done
+#28 DONE 1.5s
+
+#29 [scorer] exporting to image
+#29 exporting layers 0.5s done
+#29 exporting manifest sha256:d752dd21ea2df2266b4b2ab7644dbd45aaf03c177b237b2c8fe58b522a61aeea 0.1s done
+#29 exporting config sha256:aeb00d1e4c873d7d77263f6e04d792aa8bb6b313d1095f44805dbb4c7092bba0 0.0s done
+#29 exporting attestation manifest sha256:d42b0c198fca1efeb8d17c604c2493aef31568b34c4e079adfadd926024ec438 0.2s done
+#29 exporting manifest list sha256:4bfcde345fc7f5a197117bd6a9d90d4f11f4931fc8fbe3a9bc62b21a04d2899e 0.1s done
+#29 naming to docker.io/scriptcue/scorer:latest 0.0s done
+#29 unpacking to docker.io/scriptcue/scorer:latest 0.2s done
+#29 DONE 1.5s
+
+#25 [data_ingestion] exporting to image
+#25 exporting layers 0.6s done
+#25 exporting manifest sha256:246d61da0bd60c01f83aa9547d2a036082dc373e825f6be499c08063d4c923e0 0.1s done
+#25 exporting config sha256:a8a6a0990bf67ec62112228d3ea0abc87c2b40271221343e82735724bb27c8d3 0.0s done
+#25 exporting attestation manifest sha256:6687fc501a04852ff6c96cb03250f15211c663802114747a96ec48ba46b56977 0.0s done
+#25 exporting manifest list sha256:8b1418fec20850d9e166ca2964e7eb4e89ddbc2055a6e9ba83a6b33ff0ce1a55 0.1s done
+#25 naming to docker.io/scriptcue/data_ingestion:latest 0.0s done
+#25 unpacking to docker.io/scriptcue/data_ingestion:latest
+#25 ...
+
+#30 [scorer] resolving provenance for metadata file
+#30 DONE 0.0s
+
+#31 [preprocess] resolving provenance for metadata file
+#31 DONE 0.0s
+
+#25 [data_ingestion] exporting to image
+#25 unpacking to docker.io/scriptcue/data_ingestion:latest 10.6s done
+#25 DONE 11.4s
+
+#32 [data_ingestion] resolving provenance for metadata file
+#32 DONE 0.0s
+ Image scriptcue/scorer:latest Built 
+ Image scriptcue/data_ingestion:latest Built 
+ Image scriptcue/preprocess:latest Built 
+docker compose run --rm -e SAMPLE_N=500 -e DATA_VERSION=sample -e STORAGE_MODE=local data_ingestion
+ Network ac215_toktik_default Creating 
+ Network ac215_toktik_default Creating 
+ Network ac215_toktik_default Created 
+ Network ac215_toktik_default Created 
+ Container ac215_toktik-data_ingestion-run-50643fd5edf9 Creating 
+ Container ac215_toktik-data_ingestion-run-50643fd5edf9 Created 
+[ingest] downloading Shofo/shofo-tiktok-general-small @ 93625fe8042be012276b2d88fd27860c4ee68200
+Fetching 1 files:   0%|          | 0/1 [00:00<?, ?it/s]Fetching 1 files: 100%|██████████| 1/1 [00:04<00:00,  4.87s/it]Fetching 1 files: 100%|██████████| 1/1 [00:04<00:00,  4.87s/it]
+[ingest] read 57,960 rows, 17 columns
+[ingest] SAMPLE_N=500, kept 500 rows
+[ingest] saved 500 rows to /app/data/raw/sample/metadata.parquet
+[ingest] manifest: /app/data/raw/sample/manifest.json
+docker compose run --rm -e SAMPLE_N=500 -e DATA_VERSION=sample -e STORAGE_MODE=local preprocess
+ Container ac215_toktik-preprocess-run-68e0b7d04a81 Creating 
+ Container ac215_toktik-preprocess-run-68e0b7d04a81 Created 
+[preprocess] read 500 rows from /app/data/raw/sample
+[preprocess]   parsed                     500
+[preprocess]   after_dedupe               500
+[preprocess]   after_counts_present       500
+[preprocess]   after_min_views            497
+[preprocess]   after_counts_le_views      497
+[preprocess]   after_language             326
+[preprocess]   after_duration             313
+[preprocess]   after_not_ai               313
+[preprocess]   after_min_text             310
+[preprocess] splits: {'train': 248, 'val': 32, 'test': 30}, has_transcript: 31.6%
+[preprocess] modeling subset: 310 -> 90 rows {'train': 73, 'val': 10, 'test': 7}
+[preprocess] saved 310 rows to /app/data/processed/sample/videos.parquet
+[preprocess] saved 90 rows to /app/data/processed/sample/modeling.parquet
+[preprocess] manifest: /app/data/processed/sample/manifest.json
+docker compose run --rm -e SAMPLE_N=500 -e DATA_VERSION=sample -e STORAGE_MODE=local scorer
+ Container ac215_toktik-scorer-run-05db6c641a30 Creating 
+ Container ac215_toktik-scorer-run-05db6c641a30 Created 
+/app/scorer/train_scorer.py:235: ConstantInputWarning: An input array is constant; the correlation coefficient is not defined.
+  rho = stats.spearmanr(y, p).statistic
+/app/scorer/train_scorer.py:235: ConstantInputWarning: An input array is constant; the correlation coefficient is not defined.
+  rho = stats.spearmanr(y, p).statistic
+/app/scorer/train_scorer.py:235: ConstantInputWarning: An input array is constant; the correlation coefficient is not defined.
+  rho = stats.spearmanr(y, p).statistic
+/app/scorer/train_scorer.py:235: ConstantInputWarning: An input array is constant; the correlation coefficient is not defined.
+  rho = stats.spearmanr(y, p).statistic
+[scorer] read 90 modeling-subset rows from /app/data/processed/sample/modeling.parquet (of 310; transcript >= 15 words)
+[scorer] train=73 val=10 test=7
+[scorer] rung 0 (mean) done
+[scorer] tfidf|full|raw                     features=229  alpha=100
+[scorer] tfidf|full|eb                      features=229  alpha=100
+[scorer] tfidf|full|creator_resid           features=229  alpha=100
+[scorer] tfidf|no_caption|raw               features=207  alpha=100
+[scorer] tfidf|no_caption|eb                features=207  alpha=100
+[scorer] tfidf|no_caption|creator_resid     features=207  alpha=100
+
+[scorer] selected tfidf|no_caption|creator_resid (val within-creator pair-acc=0.0000, pinned by config)
+[scorer] val argmax would have been tfidf|no_caption|raw (val within-creator pair-acc=0.0000)
+[scorer] ceiling if captions were available: tfidf|full|raw (val within-creator pair-acc=0.0000) -- not servable
+
+================================================================================================
+TEST SPEARMAN   (* selected, ~ = 95% CI straddles zero, wc = within-creator)
+================================================================================================
+model|text|target                                  likes            comments              shares
+------------------------------------------------------------------------------------------------
+ mean                                       +0.0000    ~        +0.0000    ~        +0.0000    ~
+                                       wc-rho:   likes=+0.0000  comments=+0.0000  shares=+0.0000
+                                       pair-acc: likes=0.500/n/a  comments=0.500/n/a  shares=0.500/n/a
+ metadata|full|creator_resid                -0.2143    ~        -0.3571    ~        +0.0357    ~
+                                       wc-rho:   likes=+0.0000  comments=+0.0000  shares=+0.0000
+                                       pair-acc: likes=0.429/n/a  comments=0.335/n/a  shares=0.524/n/a
+ metadata|full|eb                           -0.2143    ~        -0.3571    ~        +0.0357    ~
+                                       wc-rho:   likes=+0.0000  comments=+0.0000  shares=+0.0000
+                                       pair-acc: likes=0.429/n/a  comments=0.335/n/a  shares=0.524/n/a
+ metadata|full|raw                          -0.2143    ~        -0.3571    ~        +0.0357    ~
+                                       wc-rho:   likes=+0.0000  comments=+0.0000  shares=+0.0000
+                                       pair-acc: likes=0.429/n/a  comments=0.335/n/a  shares=0.524/n/a
+ metadata|no_caption|creator_resid          -0.1071    ~        -0.4286    ~        +0.3571    ~
+                                       wc-rho:   likes=+0.0000  comments=+0.0000  shares=+0.0000
+                                       pair-acc: likes=0.431/n/a  comments=0.286/n/a  shares=0.619/n/a
+ metadata|no_caption|eb                     -0.1071    ~        -0.4286    ~        +0.3571    ~
+                                       wc-rho:   likes=+0.0000  comments=+0.0000  shares=+0.0000
+                                       pair-acc: likes=0.431/n/a  comments=0.286/n/a  shares=0.619/n/a
+ metadata|no_caption|raw                    -0.1071    ~        -0.4286    ~        +0.3571    ~
+                                       wc-rho:   likes=+0.0000  comments=+0.0000  shares=+0.0000
+                                       pair-acc: likes=0.431/n/a  comments=0.286/n/a  shares=0.619/n/a
+ tfidf|full|creator_resid                   +0.1071    ~        -0.1429    ~        +0.2857    ~
+                                       wc-rho:   likes=+0.0000  comments=+0.0000  shares=+0.0000
+                                       pair-acc: likes=0.575/n/a  comments=0.476/n/a  shares=0.572/n/a
+ tfidf|full|eb                              +0.1071    ~        -0.1429    ~        +0.2857    ~
+                                       wc-rho:   likes=+0.0000  comments=+0.0000  shares=+0.0000
+                                       pair-acc: likes=0.575/n/a  comments=0.476/n/a  shares=0.572/n/a
+ tfidf|full|raw                             +0.1071    ~        -0.1429    ~        +0.2857    ~
+                                       wc-rho:   likes=+0.0000  comments=+0.0000  shares=+0.0000
+                                       pair-acc: likes=0.575/n/a  comments=0.476/n/a  shares=0.572/n/a
+*tfidf|no_caption|creator_resid             -0.1786    ~        -0.0714    ~        +0.3214    ~
+                                       wc-rho:   likes=+0.0000  comments=+0.0000  shares=+0.0000
+                                       pair-acc: likes=0.473/n/a  comments=0.470/n/a  shares=0.619/n/a
+ tfidf|no_caption|eb                        -0.1786    ~        -0.1786    ~        +0.3214    ~
+                                       wc-rho:   likes=+0.0000  comments=+0.0000  shares=+0.0000
+                                       pair-acc: likes=0.473/n/a  comments=0.422/n/a  shares=0.619/n/a
+ tfidf|no_caption|raw                       -0.1786    ~        -0.0714    ~        +0.3214    ~
+                                       wc-rho:   likes=+0.0000  comments=+0.0000  shares=+0.0000
+                                       pair-acc: likes=0.473/n/a  comments=0.470/n/a  shares=0.619/n/a
+------------------------------------------------------------------------------------------------
+pair-acc is overall/within-creator: share of held-out pairs ordered
+correctly (TF requirement, and what M2.8 pair construction depends on).
+~ means the correlation is not distinguishable from no signal at all.
+If the selected row is marked ~, talk to the TF before building on this.
+
+[scorer] saved model to /app/data/scorer/sample/model.joblib
+[scorer] manifest: /app/data/scorer/sample/manifest.json

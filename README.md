@@ -9,7 +9,23 @@ estimated duration. We build preference pairs from historical TikTok engagement
 ([Shofo/shofo-tiktok-general-small](https://huggingface.co/datasets/Shofo/shofo-tiktok-general-small))
 and fine-tune an open-source LLM (Qwen3.5-2B) with SFT → DPO.
 
-> Status: **Milestone 2 in progress** — see [docs/status.md](docs/status.md).
+## Milestone 2 deliverables
+
+| Deliverable | Where |
+|---|---|
+| Slides | [docs/ms2/slides/ScriptCue_MS2.pdf](docs/ms2/slides/ScriptCue_MS2.pdf) |
+| Virtual environment: setup docs and screenshots of the running VM | [docs/setup.md](docs/setup.md), [docs/ms2/screenshots/Running-vm.png](docs/ms2/screenshots/Running-vm.png), [docs/ms2/screenshots/vm_docker_ps.png](docs/ms2/screenshots/vm_docker_ps.png) |
+| One container per component: `Dockerfile` + `pyproject.toml` / `uv.lock` (frontend: `package.json`) | [src/data_ingestion/](src/data_ingestion/), [src/preprocess/](src/preprocess/), [src/scorer/](src/scorer/), [src/api_service/](src/api_service/), [src/frontend/](src/frontend/) |
+| One-command pipeline | [Makefile](Makefile) (`make pipeline`, `make run`), [docker-compose.yml](docker-compose.yml); run instructions in [Data pipeline](#data-pipeline-m25m26-m29) below |
+| Data versioning (which data version each container uses) | [Data versioning](#data-versioning) below, `data/*.dvc` |
+| Logs from end-to-end runs | [docs/ms2/logs/](docs/ms2/logs/) (clean-VM run: `pipeline_run_2026-10-20.log`, `make_run_2026-10-20.log`; full v1 data: `data_ingestion_v1.log`, `preprocess_v1.log`), [docs/ms2/scorer/train_run.log](docs/ms2/scorer/train_run.log) |
+| Sample input → output | [docs/ms2/sample_io/api_generate.json](docs/ms2/sample_io/api_generate.json) (brief → three scored scripts) |
+| Ingestion and preprocessing | [src/data_ingestion/README.md](src/data_ingestion/README.md), [src/preprocess/README.md](src/preprocess/README.md) |
+| EDA (rate distributions, creator effect) | [notebooks/01_eda.ipynb](notebooks/01_eda.ipynb), figures in [docs/ms2/eda/](docs/ms2/eda/) |
+| Baseline reward model: datasets, hyperparameters, model versions | [src/scorer/README.md](src/scorer/README.md), results in [docs/ms2/scorer/](docs/ms2/scorer/) |
+| Experiment log and next iteration | [docs/experiments.md](docs/experiments.md) |
+| App: wireframe and working skeleton | [docs/design/wireframe/](docs/design/wireframe/), [docs/ms2/app_design.md](docs/ms2/app_design.md), screenshots `docs/ms2/screenshots/app_*.png`; run with `make app` |
+| Design decisions | [docs/decisions.md](docs/decisions.md) |
 
 ## Repository layout
 
@@ -39,6 +55,8 @@ Three layers, from coarse to fine:
 1. **Versioned directories.** Every stage writes to `<stage>/<version>/` (locally `data/...`,
    in the cloud `gs://scriptcue-ac215/...`). A new version (`v2`, ...) is created only when a
    stage's output changes; adding a downstream stage does not bump upstream versions.
+   `STORAGE_MODE=gcs` makes containers read and write the bucket copy directly; after a local
+   run, `make upload` copies `data/<stage>/{v1,sample}/` there (never deletes anything).
 2. **`manifest.json` in every output directory** (`src/shared/manifest.py`): stage,
    `data_version`, `input_version`, `git_commit`, parameters and row counts. Chaining
    `input_version → data_version` gives the lineage. The raw manifest also records the pinned
@@ -52,10 +70,10 @@ Which data version each container uses:
 | Container | Reads | Writes | Tracked by DVC |
 |---|---|---|---|
 | data_ingestion | HF `Shofo/shofo-tiktok-general-small` @ `93625fe8…` | `raw/v1/` | `data/raw/v1.dvc` |
-| preprocess | `raw/v1/` | `processed/v1/videos.parquet` | `data/processed/v1.dvc` |
-| scorer | `processed/v1/videos.parquet`, modeling subset | `scorer/v1/{model.joblib,metrics.json}` | `data/scorer/v1.dvc` |
-| brief_builder | `processed/v1/`, modeling subset | `briefs/v1/` | — |
-| preference_builder | `briefs/v1/` | `prefs/v1/{shares,comments,saves}/` | — |
+| preprocess | `raw/v1/` | `processed/v1/{videos,modeling}.parquet` | `data/processed/v1.dvc` |
+| scorer | `processed/v1/modeling.parquet` | `scorer/v1/{model.joblib,metrics.json}` | `data/scorer/v1.dvc` |
+| brief_builder | `processed/v1/modeling.parquet` | `briefs/v1/` | — |
+| preference_builder | `briefs/v1/` | `prefs/v1/{likes,comments,shares}/` | — |
 | trainer (M2.10 zero-shot baseline) | `processed/v1/` + `scorer/v1/` + `Qwen/Qwen3.5-2B` @ `15852e8c` | `eval/v1/zero_shot/{results.jsonl,report.json}` | `data/eval/v1.dvc` |
 
 **Sample version.** `make pipeline-sample` runs the same stages on 500 raw rows (`SAMPLE_N=500`,
@@ -64,25 +82,48 @@ fixed seed) into `<stage>/sample/` instead of `v1/`. `data/raw/sample.dvc` and
 and CI. `scorer/sample` is not tracked: it rebuilds in seconds, and `model.joblib` bytes differ
 between identical runs, so its hash would change on every re-run.
 
-**Modeling subset.** preprocess keeps all 34,525 videos. Every modeling stage (scorer,
-brief_builder, preference_builder) then reads the same subset — videos with a transcript of
-≥ 15 words (`modeling_subset` in `config/pipeline.yaml`, applied by
-`src/shared/subset.py:select_modeling_rows`, 8,919 rows in v1). The filter and its row counts
-are recorded in each consumer's manifest, so it does not create a new `processed` version;
-see section 8 of the EDA notebook and `docs/decisions.md` (2026-10-18).
+**Modeling subset.** preprocess keeps all 34,525 videos in `videos.parquet` and also saves
+the subset every modeling stage (scorer, brief_builder, preference_builder) uses —
+videos with a transcript of ≥ 15 words — as `processed/v1/modeling.parquet` (8,919 rows,
+train 7,270 / val 810 / test 839, same columns and creator split). The filter is
+`modeling_subset` in `config/pipeline.yaml`, applied by `shared/subset.py:select_modeling_rows`
+and recorded in the processed manifest (`extra.modeling_subset`). Stages load the file with
+`shared/subset.py:load_modeling_rows`, which refuses a file built with a different
+`modeling_subset` than the current config (re-run preprocess after changing it). Notebooks can
+simply `pd.read_parquet("data/processed/v1/modeling.parquet")`. See section 8 of the EDA
+notebook and `docs/decisions.md` (2026-10-18).
 
-Getting the exact data without re-running the pipeline (needs
-`gcloud auth application-default login` once on a laptop):
+**Getting the data** without re-running the pipeline (on a laptop, run
+`gcloud auth application-default login` once first):
 
 ```bash
 uv sync
-uv run dvc pull                       # all tracked data (v1 + sample)
+uv run dvc pull                       # all tracked data (v1 + sample) into ./data
 uv run dvc pull data/raw/sample.dvc data/processed/sample.dvc   # only the small sample
 uv run dvc status                     # local data matches the committed .dvc files?
 ```
 
-After a stage produces a new version: `uv run dvc add data/<stage>/<version>`, commit the new
-`.dvc` file, then `uv run dvc push`. DVC is already initialised — do **not** run `dvc init` again.
+Or read the bucket directly without downloading: set `STORAGE_MODE=gcs` in `.env`; every stage
+then reads and writes `gs://scriptcue-ac215/<stage>/<version>/`.
+
+**Publishing a new or re-run version** (DVC is already initialised — do **not** run `dvc init`):
+
+```bash
+uv run dvc add data/<stage>/<version>   # updates data/<stage>/<version>.dvc
+git add data/<stage>/<version>.dvc data/<stage>/.gitignore && git commit
+uv run dvc push                         # bytes -> gs://scriptcue-ac215/dvc
+make upload                             # same directory -> gs://scriptcue-ac215/<stage>/<version>/
+```
+
+Two things to know:
+
+- **Re-running the scorer changes the `model.joblib` bytes even when the model is identical**
+  (pickle ordering), so `dvc status` reports `scorer/v1` as modified after every re-run. Compare
+  `metrics.json` first; if it is unchanged, restore the tracked copy with
+  `uv run dvc checkout --force data/scorer/v1.dvc` instead of committing a new hash.
+- **Containers run as root**, so a directory a stage creates for the first time (e.g. a new
+  `data/<stage>/`) is owned by root and `dvc add` fails with *Permission denied*. Fix with
+  `docker run --rm -v "$PWD/data:/d" python:3.11-slim chown -R "$(id -u):$(id -g)" /d`.
 
 ## Data pipeline (M2.5–M2.6, M2.9, M2.10)
 
@@ -90,7 +131,7 @@ After a stage produces a new version: `uv run dvc add data/<stage>/<version>`, c
 cp .env.example .env                          # STORAGE_MODE=local writes to ./data
 docker compose build
 docker compose run --rm data_ingestion        # HF metadata.parquet -> data/raw/v1/
-docker compose run --rm preprocess            # -> data/processed/v1/videos.parquet
+docker compose run --rm preprocess            # -> data/processed/v1/{videos,modeling}.parquet
 docker compose run --rm scorer                # -> data/scorer/v1/model.joblib (~2 min)
 docker compose run --rm trainer               # zero-shot baseline -> data/eval/v1/zero_shot/ (CPU, ~20 min)
 ```
@@ -114,11 +155,53 @@ One command (M2.11, see `Makefile`):
 
 ```bash
 make pipeline          # full run -> data/{raw,processed,scorer,eval}/v1/
-make pipeline-sample   # 500-row smoke test (1 baseline brief) -> data/*/sample/
+make pipeline-sample   # 500-row smoke test -> data/raw/sample/, data/processed/sample/
+make upload            # copy data/<stage>/{v1,sample}/ to gs://$GCS_BUCKET/ (for STORAGE_MODE=gcs)
 make baseline          # only the M2.10 zero-shot baseline, on existing processed/ + scorer/
 make test              # unit tests
 make lint              # ruff
 ```
 
 `make pipeline-sample` writes to its own `sample` version and always runs locally, so it never
-overwrites the real `v1` data. `make app` / `make run` are added with the app skeleton (M2.13).
+overwrites the real `v1` data.
+
+## App (M2.13)
+
+```bash
+make app     # frontend http://localhost:3000, API http://localhost:9000 (docs at /docs)
+make down    # stop it
+make run     # pipeline-sample, then app scored by data/scorer/sample/ (SCORER_VERSION=sample)
+```
+
+The frontend (`src/frontend/`, React + Vite + TypeScript, served by nginx) posts a `Brief` to
+`api_service` (`src/api_service/`, FastAPI), which returns three script variants, scored by the
+M2.9 scorer when `data/scorer/v1/model.joblib` exists (`make pipeline` builds it) and sorted best
+first. The generator is chosen by `MODEL_MODE` in `.env`: `mock` (default; sample output filled
+from templates, labelled as such in the UI) or `local` (an untrained LLM served by Ollama on your
+machine, a placeholder for the zero-shot / fine-tuned model: install Ollama, `make local-model`,
+then set `MODEL_MODE=local` and `make app`). The fine-tuned model (`remote`) comes in MS3.
+Design, screenshots and the changes from the MS1 mock: [docs/ms2/app_design.md](docs/ms2/app_design.md).
+
+
+## References
+
+**Data**
+- Shofo. *shofo-tiktok-general-small* [Dataset]. Hugging Face, revision `93625fe8042be012276b2d88fd27860c4ee68200`. https://huggingface.co/datasets/Shofo/shofo-tiktok-general-small
+
+**Methods**
+- Rafailov, R., Sharma, A., Mitchell, E., Ermon, S., Manning, C. D., & Finn, C. (2023). Direct Preference Optimization: Your Language Model is Secretly a Reward Model. *NeurIPS 2023*. arXiv:2305.18290
+- Ouyang, L., et al. (2022). Training language models to follow instructions with human feedback. *NeurIPS 2022*. arXiv:2203.02155
+- Shao, Z., et al. (2024). DeepSeekMath: Pushing the Limits of Mathematical Reasoning in Open Language Models (introduces GRPO). arXiv:2402.03300
+- Hu, E. J., et al. (2021). LoRA: Low-Rank Adaptation of Large Language Models. *ICLR 2022*. arXiv:2106.09685
+- Qwen Team (2024). Qwen2.5 Technical Report. arXiv:2412.15115
+- Sanh, V., Debut, L., Chaumond, J., & Wolf, T. (2019). DistilBERT, a distilled version of BERT: smaller, faster, cheaper and lighter. arXiv:1910.01108
+- Reimers, N., & Gurevych, I. (2019). Sentence-BERT: Sentence Embeddings using Siamese BERT-Networks. *EMNLP 2019*. arXiv:1908.10084
+- Efron, B., & Tibshirani, R. J. (1993). *An Introduction to the Bootstrap*. Chapman & Hall.
+
+**Software**
+- Pedregosa, F., et al. (2011). Scikit-learn: Machine Learning in Python. *JMLR* 12, 2825–2830.
+- von Werra, L., et al. TRL: Transformer Reinforcement Learning. https://github.com/huggingface/trl
+- Wolf, T., et al. (2020). Transformers: State-of-the-Art Natural Language Processing. *EMNLP 2020 (System Demonstrations)*.
+- DVC (Data Version Control), Iterative. https://dvc.org
+- uv, Astral. https://docs.astral.sh/uv
+- FastAPI. https://fastapi.tiangolo.com · React. https://react.dev · Docker. https://www.docker.com
