@@ -154,6 +154,20 @@ Cost estimate for the real run: ~2,600 calls at roughly 900 input / 500 output t
 **$4–5** on `gemini-2.5-flash` list price. `stats.json` records the actual token counts and
 recomputes the cost from `brief_builder.cost_per_1m_tokens`.
 
+## Reproducibility
+
+The mock path is deterministic: the same inputs select the same videos and cut them the same
+way. Verified by running it bare-metal on an Apple M-series laptop and in Docker on the
+`scriptcue-dev` VM (linux/amd64) — **the same 2,600 `video_id`s, the same counts, the same
+`stats.json`**.
+
+`briefs.jsonl` is nevertheless **not byte-identical across architectures**. The observed-score
+columns differ in the last floating-point digit (e.g. `likes.z` 0.5159476718177449 against
+0.5159476718177454, ~1e-16), because the variance components and the standardisation are
+accumulated by numpy in a different order on arm64 and amd64. Compare `stats.json` and the
+selected `video_id`s, not the md5 — the same caveat the scorer's `model.joblib` carries in the
+root README.
+
 ## Files
 
 | file | role |
