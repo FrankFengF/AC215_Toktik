@@ -1,13 +1,13 @@
 {
   "n": 5,
   "json_valid_rate": 1.0,
-  "schema_pass_rate": 0.8,
+  "schema_pass_rate": 0.4,
   "mean_abs_duration_error_s": 0.0,
-  "mean_latency_s": 185.64,
-  "mean_new_tokens": 366.6,
+  "mean_latency_s": 108.36,
+  "mean_new_tokens": 497.6,
   "mean_score": {
     "real": 0.9911,
-    "zero_shot": 0.8065
+    "zero_shot": 0.7722
   },
   "mean_percentiles": {
     "real": {
@@ -16,9 +16,9 @@
       "shares": 0.9939
     },
     "zero_shot": {
-      "likes": 0.4033,
-      "comments": 0.8857,
-      "shares": 0.9201
+      "likes": 0.4142,
+      "comments": 0.9115,
+      "shares": 0.8319
     }
   },
   "zero_shot_beats_real": 0,

@@ -7,7 +7,7 @@ A user enters a campaign brief (product, audience, tone, length, metric to optim
 returns a structured short-video script: hook, storyboard scenes, voiceover, on-screen text, CTA and
 estimated duration. We build preference pairs from historical TikTok engagement
 ([Shofo/shofo-tiktok-general-small](https://huggingface.co/datasets/Shofo/shofo-tiktok-general-small))
-and fine-tune an open-source LLM (Qwen3.5-2B) with SFT → DPO.
+and fine-tune an open-source LLM (Qwen3.5-0.8B) with SFT → DPO.
 
 ## Milestone 2 deliverables
 
@@ -16,7 +16,7 @@ and fine-tune an open-source LLM (Qwen3.5-2B) with SFT → DPO.
 | Slides | [docs/ms2/slides/ScriptCue_MS2.pdf](docs/ms2/slides/ScriptCue_MS2.pdf) |
 | Virtual environment: setup docs and screenshots of the running VM | [docs/setup.md](docs/setup.md), [docs/ms2/screenshots/Running-vm.png](docs/ms2/screenshots/Running-vm.png), [docs/ms2/screenshots/vm_docker_ps.png](docs/ms2/screenshots/vm_docker_ps.png) |
 | One container per component: `Dockerfile` + `pyproject.toml` / `uv.lock` (frontend: `package.json`) | [src/data_ingestion/](src/data_ingestion/), [src/preprocess/](src/preprocess/), [src/scorer/](src/scorer/), [src/api_service/](src/api_service/), [src/frontend/](src/frontend/) |
-| One-command pipeline | [Makefile](Makefile) (`make pipeline`, `make run`), [docker-compose.yml](docker-compose.yml); run instructions in [Data pipeline](#data-pipeline-m25m26-m29) below |
+| One-command pipeline | [Makefile](Makefile) (`make pipeline`, `make run`), [docker-compose.yml](docker-compose.yml); run instructions in [Data pipeline](#data-pipeline-m25m26-m29-m210) below |
 | Data versioning (which data version each container uses) | [Data versioning](#data-versioning) below, `data/*.dvc` |
 | Logs from end-to-end runs | [docs/ms2/logs/](docs/ms2/logs/) (clean-VM run: `pipeline_run_2026-10-20.log`, `make_run_2026-10-20.log`; full v1 data: `data_ingestion_v1.log`, `preprocess_v1.log`), [docs/ms2/scorer/train_run.log](docs/ms2/scorer/train_run.log) |
 | Sample input → output | [docs/ms2/sample_io/api_generate.json](docs/ms2/sample_io/api_generate.json) (brief → three scored scripts) |
@@ -74,7 +74,7 @@ Which data version each container uses:
 | scorer | `processed/v1/modeling.parquet` | `scorer/v1/{model.joblib,metrics.json}` | `data/scorer/v1.dvc` |
 | brief_builder | `processed/v1/modeling.parquet` | `briefs/v1/` | — |
 | preference_builder | `briefs/v1/` | `prefs/v1/{likes,comments,shares}/` | — |
-| trainer (M2.10 zero-shot baseline) | `processed/v1/` + `scorer/v1/` + `Qwen/Qwen3.5-2B` @ `15852e8c` | `eval/v1/zero_shot/{results.jsonl,report.json}` | `data/eval/v1.dvc` |
+| trainer (M2.10 zero-shot baseline) | `processed/v1/modeling.parquet` + `scorer/v1/` + `Qwen/Qwen3.5-0.8B` @ `2fc06364` | `eval/v1/zero_shot/{results.jsonl,report.json}` | `data/eval/v1.dvc` |
 
 **Sample version.** `make pipeline-sample` runs the same stages on 500 raw rows (`SAMPLE_N=500`,
 fixed seed) into `<stage>/sample/` instead of `v1/`. `data/raw/sample.dvc` and
@@ -133,7 +133,7 @@ docker compose build
 docker compose run --rm data_ingestion        # HF metadata.parquet -> data/raw/v1/
 docker compose run --rm preprocess            # -> data/processed/v1/{videos,modeling}.parquet
 docker compose run --rm scorer                # -> data/scorer/v1/model.joblib (~2 min)
-docker compose run --rm trainer               # zero-shot baseline -> data/eval/v1/zero_shot/ (CPU, ~20 min)
+docker compose run --rm trainer               # zero-shot baseline -> data/eval/v1/zero_shot/ (CPU, ~12 min)
 ```
 
 Without Docker (from the repo root):
@@ -194,6 +194,7 @@ Design, screenshots and the changes from the MS1 mock: [docs/ms2/app_design.md](
 - Shao, Z., et al. (2024). DeepSeekMath: Pushing the Limits of Mathematical Reasoning in Open Language Models (introduces GRPO). arXiv:2402.03300
 - Hu, E. J., et al. (2021). LoRA: Low-Rank Adaptation of Large Language Models. *ICLR 2022*. arXiv:2106.09685
 - Qwen Team (2024). Qwen2.5 Technical Report. arXiv:2412.15115
+- Qwen Team (2026). *Qwen3.5-0.8B* [Model card]. Hugging Face, revision `2fc06364715b967f1860aea9cf38778875588b17`. https://huggingface.co/Qwen/Qwen3.5-0.8B
 - Sanh, V., Debut, L., Chaumond, J., & Wolf, T. (2019). DistilBERT, a distilled version of BERT: smaller, faster, cheaper and lighter. arXiv:1910.01108
 - Reimers, N., & Gurevych, I. (2019). Sentence-BERT: Sentence Embeddings using Siamese BERT-Networks. *EMNLP 2019*. arXiv:1908.10084
 - Efron, B., & Tibshirani, R. J. (1993). *An Introduction to the Bootstrap*. Chapman & Hall.

@@ -1,6 +1,6 @@
 #   make pipeline          full data pipeline  -> data/{raw,processed,scorer,eval}/v1/
 #   make pipeline-sample   500-row smoke test  -> data/{raw,processed,scorer}/sample/
-#   make baseline          M2.10 zero-shot baseline only (CPU, ~10 min for 5 briefs)
+#   make baseline          M2.10 zero-shot baseline only (CPU, ~12 min for 5 briefs)
 #   make upload           copy data/<stage>/<version>/ to gs://$GCS_BUCKET/ (for STORAGE_MODE=gcs)
 #   make scorer-permutation  leakage check for the deployed scorer -> data/scorer/v1/permutation.json
 #   make app               api_service (:9000) + frontend (:3000), open http://localhost:3000

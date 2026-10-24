@@ -60,8 +60,8 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
   - [x] Container: src/scorer/Dockerfile, compose service `scorer`, in `make pipeline` after preprocess — 2026-10-18; full v1 run in Docker ~2 min → data/scorer/v1/
 - **M2.10** Baseline 2: open LLM zero-shot (optional SFT) — **not an MS2 requirement; moved to
   MS3** (decisions.md 2026-10-12); M2.9's engagement scorer is the baseline MS2 asks for. A
-  zero-shot run (Qwen on CPU) is implemented and recorded on branch
-  `feat/M2.10-zero-shot-baseline` and is deliberately **not merged** for MS2. Tracked as M3.0
+  zero-shot run (Qwen on CPU) was implemented and recorded on branch
+  `feat/M2.10-zero-shot-baseline` and deliberately **not merged** for MS2. Tracked as M3.0
   below.
 - [x] **M2.11** One-command pipeline (docker compose + Makefile)
   - [x] Makefile: `pipeline`, `pipeline-sample` (500 rows → `data/*/sample/`), `test`, `lint` — 2026-10-14
@@ -88,8 +88,11 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
 - [ ] **M3.0** Carried over from MS2 by TF guidance (decisions.md 2026-10-12)
   - [ ] Container brief_builder (plan M2.7)
   - [ ] Container preference_builder (plan M2.8)
-  - [ ] Baseline: open LLM zero-shot (plan M2.10) — implemented on
-        `feat/M2.10-zero-shot-baseline`, to be merged for MS3
+  - [x] Baseline: open LLM zero-shot (plan M2.10) — 2026-10-24: Qwen/Qwen3.5-0.8B on CPU (was 2B, decisions.md 2026-10-24),
+        src/trainer/baseline_generate.py + src/shared/prompt_template.py (api_service now uses it too), compose service
+        `trainer` (`make pipeline`, `make baseline`); 5 top-scored train videos → brief → zero-shot script → scorer;
+        Docker run at `2dec756`: JSON 5/5, schema 2/5, 108 s/script; docs/ms2/baseline/ + `data/eval/v1.dvc`,
+        examples docs/ms2/sample_io/zero_shot_*.json, experiments.md §4. SFT is M3.2
 - [ ] M3.1 W&B integration
 - [ ] M3.2 trainer: SFT → DPO
 - [ ] M3.3 Vertex AI serverless training

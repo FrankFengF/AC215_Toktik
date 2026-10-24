@@ -12,7 +12,8 @@ flattering one), and state what the run does **not** establish.
 | 2026-10-18 | Kaiyuan | M2.9 v1 | processed/v1 | `93e78d4` | TF-IDF 1–2gram, ridge α by GroupKFold | 0.535 / 0.593 / 0.600 | deployed; §1 |
 | 2026-10-18 | Kaiyuan | M2.9 v2 | processed/v1 | `93e78d4` | DistilBERT, 3 ep, lr 2e-5, bs 16, len 384 | 0.478 / 0.569 / 0.526 | **vanilla, untuned, NOT deployable**; §2 |
 | 2026-10-18 | Kaiyuan | M2.9 v1 permutation | processed/v1 | `a652375` | deployed config, 1,000 label shuffles, seed 42 | null 0.499 / 0.500 / 0.500 | leakage check of the deployed model; §3 |
-| 2026-10-18 | Kaiyuan | M2.10 | processed/v1 + scorer/v1 (train, top-5 by scorer, 1 per creator) | `074e62c` | Qwen/Qwen3.5-2B @15852e8c, zero-shot, CPU fp32, T=0.7 top_p=0.8 top_k=20, seed 42 | JSON valid 5/5, schema pass 4/5, duration error 0 s, latency 184 s/script; scorer real 0.991 vs zero-shot 0.807 (0/5 zero-shot > real) | Real side is in-sample and selected on score, so the gap is expected. Zero-shot scripts still rank at the 78–98th pct of real test videos: scorer rewards share/tag CTAs. Details docs/ms2/baseline/README.md |
+| 2026-10-18 | Kaiyuan | M2.10 | processed/v1 + scorer/v1 (train, top-5 by scorer, 1 per creator) | `074e62c` | Qwen/Qwen3.5-2B @15852e8c, zero-shot, CPU fp32, T=0.7 top_p=0.8 top_k=20, seed 42 | JSON valid 5/5, schema pass 4/5, duration error 0 s, latency 186 s/script; scorer real 0.991 vs zero-shot 0.807 (0/5 zero-shot > real) | Real side is in-sample and selected on score, so the gap is expected. Zero-shot scripts still rank at the 78–98th pct of real test videos: scorer rewards share/tag CTAs. Superseded by the 0.8B run; §4 |
+| 2026-10-24 | Kaiyuan | M2.10 (M3.0) | processed/v1 (modeling.parquet) + scorer/v1 (train, top-5 by scorer, 1 per creator) | `2dec756` | Qwen/Qwen3.5-0.8B @2fc06364, zero-shot, CPU fp32, T=0.7 top_p=0.8 top_k=20, seed 42 | JSON valid 5/5, **schema pass 2/5**, duration error 0 s, latency 108 s/script; scorer real 0.991 vs zero-shot 0.772 (0/5 zero-shot > real) | Current base model. Not a within-creator metric: no scorer is trained here. Same 5 videos as the 2B row; §4 |
 
 Shared by both runs: modeling subset `require_transcript` + `min_transcript_words: 15`
 (34,525 → 8,919 rows), splits 7,270 / 810 / 839 train / val / test
@@ -199,6 +200,56 @@ this test split, and the within-creator rows still rest on 42 creators / 462 pai
 **Status.** Replaces the one-off 100-shuffle run on the ≥ 1-word subset with the `raw` target
 (z = 10.4 / 7.9 / 10.9), which no script in the repo regenerated. Re-run after any scorer change:
 `make scorer-permutation`.
+
+---
+
+## 4. M2.10 (M3.0) — zero-shot Qwen3.5-0.8B baseline (research, not deployable)
+
+The zero-shot baseline for the generator, which MS3 has to beat. It turns the 5 train videos the
+deployed v1 scorer rates highest (one per creator) into Briefs with the same model, generates one
+Script per Brief with `shared/prompt_template.py`, and scores the real video and the script with
+the v1 scorer. Scoring and the modeling subset are **reused unchanged** from §1. Same setup and the
+same 5 videos as the earlier 2B run (row 2026-10-18), so the two rows compare only the model.
+Full write-up and per-video tables: `docs/ms2/baseline/README.md`.
+
+Data: `processed/v1/modeling.parquet`, train split (7,270 rows), top 5 by scorer score, one per
+creator. Scored with the deployed config (`no_caption`, `creator_resid`, default weights).
+Hyperparameters (defaults, not searched): T 0.7, top_p 0.8, top_k 20, seed 42, 1,024 new tokens,
+one attempt per brief, non-thinking mode.
+Hardware / cost: e2-standard-4 CPU, float32, Docker; ~12 min in total, ~108 s per script, ~5.5 GB peak RAM.
+
+### Results
+
+| model | JSON valid | schema pass | latency / script | zero-shot score (real 0.991) | zero-shot pct. among test videos |
+|---|---|---|---|---|---|
+| Qwen3.5-0.8B @ `2fc06364` | 5 / 5 | 2 / 5 | 108 s (~4.6 tok/s) | 0.772 | 82–95% |
+| Qwen3.5-2B @ `15852e8c` | 5 / 5 | 4 / 5 | 186 s (~2 tok/s) | 0.807 | 78–98% |
+
+### Reading
+
+The 0.8B model is ~1.7x faster per script and loads in the same time, but breaks the Script
+schema more often. Every failure, for both models, is the same: the object closes after `scenes`.
+At 0.8B the long failures also pack several scenes into one object with repeated keys. The scorer
+still puts generic zero-shot scripts at the 82–95th percentile of real test videos, as it did for 2B.
+
+### What this does not show
+
+n = 5 and one seed, so 2 / 5 vs 4 / 5 is not a significant difference. The real side is in-sample
+and selected on the score, so "real > zero-shot" is expected. The briefs come from the model
+itself, not from M2.7. The score is not a measure of script quality (see the CTA caveat in
+the baseline README).
+
+### Follow-up work (not done)
+
+1. Evaluator (M3.4): check that the last timestamp matches `length_s`, not just
+   `estimated_duration_s`. Both valid 0.8B scripts copy 60 but end at 53 s and 38 s.
+2. Repeat on held-out (test) briefs with several seeds once M2.7 briefs exist.
+3. Score with vs without CTA / "share" wording before using the scorer as a reward.
+
+### Status
+
+Research baseline on the M3.0 branch. Not used for generation in the app; `api_service`
+`MODEL_MODE=local` still uses Ollama's `qwen2.5:1.5b` (decisions.md 2026-10-24).
 
 ---
 
