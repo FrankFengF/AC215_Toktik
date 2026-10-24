@@ -127,10 +127,12 @@ class GeminiGenerator:
             location=location or os.getenv("GEMINI_LOCATION") or self.DEFAULT_LOCATION,
         )
 
-    def generate(self, row, length_s: int, n_scenes: int, max_transcript_words: int = 400):
+    def generate(self, row, length_s: int, n_scenes: int, max_transcript_words: int = 400,
+                 max_hook_words: int = 15):
         resp = self._client.models.generate_content(
             model=self.name,
-            contents=render_request(row, length_s, max_transcript_words, n_scenes),
+            contents=render_request(row, length_s, max_transcript_words, n_scenes,
+                                    max_hook_words),
             config={
                 "system_instruction": SYSTEM_PROMPT,
                 "temperature": self.temperature,

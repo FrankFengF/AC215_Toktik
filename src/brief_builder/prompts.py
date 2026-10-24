@@ -10,6 +10,10 @@ Outputs : the messages / response schema for the call, and a parsed payload
 Run     : Not a script.
               from brief_builder.prompts import render_request, RESPONSE_SCHEMA
 
+The hook and the CTA are capped in words, not in seconds: `scripts.assign_times`
+spreads the length by word count, so a model that puts a third of the transcript
+in the hook produces a 15-second hook, and DPO would learn to write them.
+
 Two things are deliberately NOT asked for:
   * times -- the model chooses only which words go where, `scripts.py` computes
     every number, so a miscounted second cannot fail the schema;
@@ -64,7 +68,8 @@ def truncate_words(text: str, n: int) -> str:
     return " ".join(words[:n]) + (" ..." if len(words) > n else "")
 
 
-def render_request(row, length_s: int, max_transcript_words: int, n_scenes: int) -> str:
+def render_request(row, length_s: int, max_transcript_words: int, n_scenes: int,
+                   max_hook_words: int = 15) -> str:
     """The user message: the video, then exactly what to return."""
     hashtags = [h for h in str(row.get("hashtags") or "").split() if h]
     return "\n".join([
@@ -85,6 +90,10 @@ def render_request(row, length_s: int, max_transcript_words: int, n_scenes: int)
         (f'- "segments": {n_scenes + 2} objects in time order. The first has '
          '"role": "hook", the last has "role": "cta", the ones between '
          'have "role": "scene".'),
+        ('    The hook is the OPENING LINE only: at most '
+         f'{max_hook_words} words, because it has to land in the first few '
+         'seconds. The cta is the CLOSING LINE only, at most '
+         f'{max_hook_words} words. Everything else belongs to the scenes.'),
         ('    "text": the words from the TRANSCRIPT that belong to this segment. Copy '
          "them VERBATIM and in order. Do not rephrase, shorten, correct or improve "
          "them. Together, the segments must cover the whole transcript, each word "
@@ -97,10 +106,11 @@ def render_request(row, length_s: int, max_transcript_words: int, n_scenes: int)
     ])
 
 
-def render_messages(row, length_s: int, max_transcript_words: int, n_scenes: int) -> list[dict]:
+def render_messages(row, length_s: int, max_transcript_words: int, n_scenes: int,
+                    max_hook_words: int = 15) -> list[dict]:
     return [{"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user",
-             "content": render_request(row, length_s, max_transcript_words, n_scenes)}]
+            {"role": "user", "content": render_request(row, length_s, max_transcript_words,
+                                                       n_scenes, max_hook_words)}]
 
 
 # ---- reading the answer -----------------------------------------------------

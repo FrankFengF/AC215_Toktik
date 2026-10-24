@@ -357,7 +357,8 @@ def test_a_rewritten_transcript_is_rejected_by_the_recall_gate():
     class Paraphraser:
         mode, name = "gemini", "fake"
 
-        def generate(self, row, length_s, n_scenes, max_transcript_words=400):
+        def generate(self, row, length_s, n_scenes, max_transcript_words=400,
+                     max_hook_words=15):
             return {"brief": {"product": "p", "product_details": "d",
                               "target_audience": "a", "tone": "bold"},
                     "segments": segments(2, text="freshly written marketing prose"),
@@ -453,3 +454,12 @@ def test_filter_latin_script_can_be_switched_off():
     df = pd.DataFrame({"video_id": ["a"], "transcript": ["رب دکھتا"]})
     out, info = filter_latin_script(df, 0.0)
     assert len(out) == 1 and info["dropped"] == 0
+
+
+def test_render_request_caps_the_hook_and_cta_in_words():
+    # assign_times spreads the length by word count, so an unbounded hook becomes a
+    # 15-second hook -- seen on the first real Gemini run.
+    row = {"description": "c", "hashtags": "", "duration_s": 60.0, "transcript": TRANSCRIPT}
+    text = render_request(row, 60, 400, 4, max_hook_words=12)
+    assert "at most 12 words" in text
+    assert "OPENING LINE" in text and "CLOSING LINE" in text

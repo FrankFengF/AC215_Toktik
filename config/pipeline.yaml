@@ -107,6 +107,10 @@ brief_builder:
   # the subset has an English caption over non-English speech. Their transcript
   # cannot become an English voiceover, so they are skipped here.
   min_latin_word_fraction: 0.5
+  # The hook and the CTA are capped in WORDS, not seconds: assign_times spreads the
+  # length by word count, so a hook holding a third of the transcript becomes a
+  # 15-second hook (seen on the first Gemini run). Plan 3.5's hook is 0-3 s.
+  max_hook_words: 15
   max_retries: 2
   max_concurrency: 8
   temperature: 0.2

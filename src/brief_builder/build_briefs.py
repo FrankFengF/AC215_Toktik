@@ -151,8 +151,10 @@ def process_one(row, generator, metrics, cfg_bb):
     for attempt in range(1, attempts_allowed + 1):
         try:
             payload, usage = generator.generate(row, int(row["length_s"]), n_scenes,
-                                                **({} if generator.mode == "mock"
-                                                   else {"max_transcript_words": max_words}))
+                                                **({} if generator.mode == "mock" else {
+                                                    "max_transcript_words": max_words,
+                                                    "max_hook_words": int(
+                                                        cfg_bb.get("max_hook_words", 15))}))
             if not isinstance(payload, dict) or "segments" not in payload:
                 payload = parse_payload(payload)
             record = build_record(row, payload, usage, metrics, cfg_bb,
@@ -193,7 +195,11 @@ def summarise(records, failures, cfg_bb, attempted):
         **_q([r.fidelity.voiceover_recall for r in records], "voiceover_recall"),
         **_q([r.fidelity.voiceover_precision for r in records], "voiceover_precision"),
         "hashtags_all_from_video": sum(r.fidelity.hashtags_subset for r in records),
+        # A model that puts a third of the transcript in the hook makes a
+        # 15-second hook; the plan's hook is 0-3 s, so watch the tail, not the median.
         "hook_seconds_median": round(float(np.median(hook_s)), 2) if hook_s else None,
+        "hook_seconds_p90": round(float(np.percentile(hook_s, 90)), 2) if hook_s else None,
+        "hook_over_5s": sum(h > 5 for h in hook_s),
         "tokens": {"input": tok_in, "output": tok_out},
         "estimated_cost_usd": round(cost, 4) if price else None,
         "creator_adjusted_rows": sum(r.creator_adjusted for r in records),
