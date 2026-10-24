@@ -1,5 +1,5 @@
 """
-baseline_generate.py - M2.10 baseline 2: zero-shot open LLM (Qwen3.5-2B on CPU)
+baseline_generate.py - M2.10 baseline 2: zero-shot open LLM (Qwen3.5-0.8B on CPU)
 
 Purpose: show the generation half of the pipeline end to end, and give MS3 a
          number to beat. For the n_briefs TRAIN videos the M2.9 scorer rates
@@ -10,15 +10,15 @@ Purpose: show the generation half of the pipeline end to end, and give MS3 a
               prompt template (src/shared/prompt_template.py),
            3. score the REAL video (its caption-free text) and the GENERATED
               script with the same scorer, and compare.
-Inputs:  processed/<version>/videos.parquet, scorer/<version>/model.joblib,
+Inputs:  processed/<version>/modeling.parquet, scorer/<version>/model.joblib,
          config/pipeline.yaml `baseline:`, HF model (pinned revision)
 Outputs: eval/<version>/zero_shot/results.jsonl  one row per video
          eval/<version>/zero_shot/report.json    validity rates, latency, scores
          eval/<version>/zero_shot/manifest.json
 Run:     uv run --project src/trainer python src/trainer/baseline_generate.py
          BASELINE_N=1 uv run --project src/trainer python src/trainer/baseline_generate.py
-         (CPU: ~2 tokens/s on e2-standard-4, so 5 videos take ~20 min;
-          the first run also downloads ~4.5 GB of weights into the HF cache)
+         (CPU: ~4.5 tokens/s on e2-standard-4, ~2 min per video, so 5 videos take ~10 min;
+          the first run also downloads ~1.7 GB of weights into the HF cache)
 
 Read the comparison with care
     The videos are picked BECAUSE the scorer rates them highly, and the scorer
@@ -42,13 +42,12 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from scorer.score import MODEL_FILE, EngagementScorer, render_script
 from scorer.train_scorer import strip_caption
 from shared.config import data_version, load_config, sample_n
-from shared.io_utils import data_path, read_parquet, write_json, write_jsonl
+from shared.io_utils import data_path, write_json, write_jsonl
 from shared.manifest import build_manifest, write_manifest
 from shared.prompt_template import build_messages, extract_json_object, parse_script_output
 from shared.schemas import Brief
-from shared.subset import select_modeling_rows
+from shared.subset import load_modeling_rows
 
-INPUT_FILE = "videos.parquet"
 RESULTS_FILE = "results.jsonl"
 REPORT_FILE = "report.json"
 LENGTHS = (15, 30, 60)            # allowed Brief.length_s values (schemas.LengthS)
@@ -146,14 +145,14 @@ class LocalLLM:
         self.seed = seed
         self.tok = AutoTokenizer.from_pretrained(model_name, revision=revision)
         # float32: this CPU (AMD EPYC Rome) has no bf16 instructions, and bf16
-        # emulation is slower than fp32. ~7.5 GB RAM for the 1.9B text model.
+        # emulation is slower than fp32. ~5.5 GB peak RSS for the whole run.
         self.model = AutoModelForCausalLM.from_pretrained(
             model_name, revision=revision, dtype=torch.float32)
         self.model.eval()
 
     def generate(self, messages, max_new_tokens, temperature=None, top_p=None, top_k=None):
         """One chat completion -> (text, n_new_tokens, seconds). temperature=None = greedy."""
-        # enable_thinking=False: plain answer, no <think> block (Qwen3.5-2B default,
+        # enable_thinking=False: plain answer, no <think> block (Qwen3.5-0.8B default,
         # stated explicitly so a template change cannot switch it on silently)
         prompt = self.tok.apply_chat_template(
             messages, tokenize=False, add_generation_prompt=True, enable_thinking=False)
@@ -239,8 +238,7 @@ def main():
     n_briefs = args.n or int(os.getenv("BASELINE_N", "").strip() or bc["n_briefs"])
 
     # ---- 6.1 candidates: modeling subset, one split ----
-    df = read_parquet(data_path("processed", version, INPUT_FILE))
-    df, subset_info = select_modeling_rows(df, cfg)
+    df, subset_info = load_modeling_rows(cfg, version)
     df = df[df["split"] == bc["split"]].reset_index(drop=True)
     n_rows = sample_n()
     if n_rows and n_rows < len(df):

@@ -7,6 +7,8 @@ small model wraps or breaks its JSON. Run: uv run pytest tests/unit/test_prompt_
 
 import json
 
+import pytest
+
 from shared.prompt_template import (
     SCRIPT_EXAMPLE,
     build_messages,
@@ -30,6 +32,22 @@ def test_prompt_contains_every_brief_field():
     for part in ["Glow serum", "Vitamin C, $24", "college students", "playful",
                  "30 seconds", "SHARE"]:
         assert part in text
+
+
+@pytest.mark.parametrize("metric", ["likes", "comments", "shares"])
+def test_prompt_has_a_goal_for_every_metric(metric):
+    # METRIC_HINT must cover schemas.Metric, or that Brief raises KeyError
+    assert metric.rstrip("s").upper() in render_brief_prompt(_brief(optimize_for=metric))
+
+
+def test_system_prompt_asks_for_json_only():
+    assert "JSON" in build_messages(_brief())[0]["content"]
+
+
+def test_prompt_names_every_script_field():
+    text = render_brief_prompt(_brief())
+    for field in Script.model_fields:
+        assert field in text
 
 
 def test_prompt_uses_custom_tone_text():

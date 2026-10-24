@@ -3,7 +3,7 @@ prompt_template.py -- the ONE way a Brief becomes an LLM prompt, and the one way
 the model's answer becomes a Script.
 
 Purpose : Plan M2.10: zero-shot baseline, SFT, DPO (PreferencePair.prompt) and the
-          API must all use the same template, or a fine-tuned model is evaluated
+          API (api_service MODEL_MODE=local) must all use the same template, or a fine-tuned model is evaluated
           on a prompt it was never trained on. Change the wording here only.
 Inputs  : a shared.schemas.Brief; the raw text the model generated.
 Outputs : chat messages (list of {"role", "content"}) / a parse result dict.
@@ -46,10 +46,11 @@ SCRIPT_EXAMPLE = {
 }
 
 # What each optimize_for value means in words (the model knows nothing else about it).
+# Keys must equal schemas.Metric (= config engagement.targets).
 METRIC_HINT = {
-    "shares": "get viewers to SHARE the video",
+    "likes": "get viewers to LIKE the video",
     "comments": "get viewers to COMMENT",
-    "saves": "get viewers to SAVE the video",
+    "shares": "get viewers to SHARE the video",
 }
 
 

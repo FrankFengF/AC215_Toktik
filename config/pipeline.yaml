@@ -138,16 +138,16 @@ scorer:
   default_weights: {likes: 0.2, comments: 0.3, shares: 0.5}
 
 # ---- M2.10 baseline generation ----------------------------------------------
-# Zero-shot base LLM on CPU (no GPU in MS2). MS2 scope (decisions.md 2026-10-18):
+# Zero-shot base LLM on CPU (no GPU yet). Scope (decisions.md 2026-10-18, model 2026-10-24):
 # take the n_briefs TRAIN videos the scorer rates highest (one per creator),
 # turn each into a Brief, generate a Script zero-shot, and score the real video
 # and the generated script with the same scorer.
 baseline:
-  base_model: Qwen/Qwen3.5-2B     # replaces Qwen2.5-1.5B-Instruct (decisions.md 2026-10-18)
+  base_model: Qwen/Qwen3.5-0.8B   # was Qwen3.5-2B (decisions.md 2026-10-24)
   # Pinned HF commit so every run loads the same weights ("main" would drift).
-  base_model_revision: 15852e8c16360a2fea060d615a32b45270f8a8fc
+  base_model_revision: 2fc06364715b967f1860aea9cf38778875588b17
   split: train
-  n_briefs: 5                     # env BASELINE_N overrides (make pipeline-sample uses 1)
+  n_briefs: 5                     # env BASELINE_N or --n overrides
   one_per_creator: true           # the top of the ranking is otherwise one creator's videos
   optimize_for: shares            # every Brief gets this metric (largest default weight)
   seed: 42
@@ -155,7 +155,10 @@ baseline:
   brief_max_new_tokens: 256
   brief_max_attempts: 3           # attempt 2+ samples; then the next-ranked video is used
   brief_transcript_words: 250     # truncate long transcripts in the extraction prompt
-  # Script generation: Qwen3.5 non-thinking sampling settings (model card).
+  # Script generation: the model card's non-thinking benchmark settings (T 0.7, top_p 0.8,
+  # top_k 20), kept from the 2B run so the two are comparable. The card's text-task
+  # recommendation (T 1.0, top_p 1.0, presence_penalty 2.0) is not used: transformers has
+  # no presence_penalty. Also read by api_service (MODEL_MODE=local).
   max_new_tokens: 1024
   temperature: 0.7
   top_p: 0.8

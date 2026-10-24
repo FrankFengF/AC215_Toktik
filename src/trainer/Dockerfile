@@ -16,7 +16,7 @@ COPY shared/ ./shared/
 COPY scorer/__init__.py scorer/normalize.py scorer/train_scorer.py scorer/score.py ./scorer/
 COPY trainer/__init__.py trainer/baseline_generate.py ./trainer/
 
-# HF_HOME is a named volume in docker-compose.yml, so the ~4.5 GB of weights
+# HF_HOME is a named volume in docker-compose.yml, so the ~1.7 GB of weights
 # are downloaded once, not on every run.
 ENV DATA_ROOT=/app/data \
     CONFIG_PATH=/app/config/pipeline.yaml \

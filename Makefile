@@ -1,6 +1,6 @@
 #   make pipeline          full data pipeline  -> data/{raw,processed,scorer,eval}/v1/
 #   make pipeline-sample   500-row smoke test  -> data/{raw,processed,scorer}/sample/
-#   make baseline          M2.10 zero-shot baseline only (CPU, ~20 min for 5 briefs)
+#   make baseline          M2.10 zero-shot baseline only (CPU, ~10 min for 5 briefs)
 #   make upload           copy data/<stage>/<version>/ to gs://$GCS_BUCKET/ (for STORAGE_MODE=gcs)
 #   make scorer-permutation  leakage check for the deployed scorer -> data/scorer/v1/permutation.json
 #   make app               api_service (:9000) + frontend (:3000), open http://localhost:3000
@@ -28,17 +28,18 @@ pipeline: .env
 	docker compose run --rm scorer
 	docker compose run --rm trainer
 
+# No trainer: it needs the torch image and the model weights, and `make run` (the
+# clean-VM demo) should stay quick. `make baseline` runs it on its own.
 pipeline-sample: .env
-	docker compose build
+	docker compose build data_ingestion preprocess scorer
 	docker compose run --rm $(SAMPLE_ENV) data_ingestion
 	docker compose run --rm $(SAMPLE_ENV) preprocess
 	docker compose run --rm $(SAMPLE_ENV) scorer
-	docker compose run --rm $(SAMPLE_ENV) -e BASELINE_N=1 trainer
 
-# Reuses processed/ and scorer/ from an earlier `make pipeline`.
+# Reuses processed/ and scorer/ from an earlier `make pipeline`. BASELINE_N=1 for one brief.
 baseline: .env
 	docker compose build trainer
-	docker compose run --rm trainer
+	docker compose run --rm $(if $(BASELINE_N),-e BASELINE_N=$(BASELINE_N)) trainer
 
 # Containers in STORAGE_MODE=gcs read gs://$GCS_BUCKET/<stage>/<version>/. DVC's copy
 # (gs://.../dvc/) is content-addressed and cannot be read by path, so upload the
