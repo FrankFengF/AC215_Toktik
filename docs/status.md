@@ -91,7 +91,9 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
 > measurements in `docs/experiments.md` §4. Every change is a row in `docs/decisions.md`
 > (2026-10-23). Two of them are cuts, not deferrals: **GRPO is removed** because the scorer is
 > gameable by CTA wording, and the **GPU serving path is demoted** because the quota is still not
-> secured. Headline: **DPO trains `shares` only** — shares is the metric that corresponds to reach
+> secured. 🛑 **Blocked as of 2026-10-23: the project's Agent Platform (Vertex AI) access is
+> restricted** after the brief_builder run, so brief_builder's Gemini path and M3.4's Gemini judge
+> are both unavailable until the appeal clears — the single biggest risk to this milestone. Headline: **DPO trains `shares` only** — shares is the metric that corresponds to reach
 > beyond the existing audience, which is what a marketing brief asks for; per-metric
 > personalisation comes from the scorer at ranking time, not from the generator.
 
@@ -104,8 +106,10 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
         after the language filter → **2,600 briefs, 100% schema-valid**, recall/precision 1.0 by
         construction. 153 unit tests. Container verified on `scriptcue-dev`.
         **Gemini verified on 20 videos** (`gemini-3.7-flash`, 2026-10-23): 100% schema-valid,
-        recall/precision median 1.000 (min 0.924 / 1.000), hook 3.0 s median — the full 2,600-video
-        run (~$3) has **not** been done yet. Design: duration band
+        recall/precision median 1.000 (min 0.924 / 1.000), hook 3.0 s median.
+        🛑 **The full run was cut off: the project's Vertex access is restricted** (decisions.md
+        2026-10-23). 205 / 2,600 briefs were written before the cut-off and are kept; `make briefs`
+        must not be re-run until the appeal clears. Design: duration band
         11–75 s mapped to 15/30/60 with times rescaled to `length_s`; `on_screen_text` always empty;
         `prefer_marketing` dropped as a sort key (128 / 7,270 train rows); sampling stratified on the
         observed score with ≤ 3 videos per creator; one Gemini call per video returning Brief + Script
