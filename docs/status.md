@@ -102,8 +102,10 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
         `make briefs` (Gemini) and `make briefs-mock`; `shared/observed_score.py` and
         `schemas.BriefRecord` added. Mock run on `processed/v1`: 8,919 → 6,614 in band → 6,598
         after the language filter → **2,600 briefs, 100% schema-valid**, recall/precision 1.0 by
-        construction. 48 unit tests. **The Gemini run still has to be done** (needs ADC + budget);
-        its done criteria are in `src/brief_builder/README.md`. Design: duration band
+        construction. 153 unit tests. Container verified on `scriptcue-dev`.
+        **Gemini verified on 20 videos** (`gemini-3.7-flash`, 2026-10-23): 100% schema-valid,
+        recall/precision median 1.000 (min 0.924 / 1.000), hook 3.0 s median — the full 2,600-video
+        run (~$3) has **not** been done yet. Design: duration band
         11–75 s mapped to 15/30/60 with times rescaled to `length_s`; `on_screen_text` always empty;
         `prefer_marketing` dropped as a sort key (128 / 7,270 train rows); sampling stratified on the
         observed score with ≤ 3 videos per creator; one Gemini call per video returning Brief + Script

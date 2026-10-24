@@ -141,18 +141,65 @@ The manifest states this as `extra.sft_scope`.
 
 ## Done criteria
 
-| | plan | status |
-|---|---|---|
-| schema validity | ≥ 95% | mock: **100%** (2,600 / 2,600 on `processed/v1`) |
-| no obvious hallucination | manual spot check of 30 | replaced by a number: median `voiceover_recall` ≥ 0.9, plus `review_sample.jsonl` for the manual pass |
+| | plan | mock (2,600) | **Gemini, 20 videos** |
+|---|---|---|---|
+| schema validity | ≥ 95% | 100% | **100%** |
+| `voiceover_recall` median | — | 1.000 | **1.000** (min 0.924, gate 0.8) |
+| `voiceover_precision` median | — | 1.000 | **1.000** (min 1.000 — nothing invented) |
+| no obvious hallucination | spot check 30 | — | replaced by the two numbers above, plus `review_sample.jsonl` |
+| hook seconds (plan 3.5: 0–3 s) | — | 2.9 median | **3.0 median, 5.5 p90**, 3 / 20 over 5 s |
+| hashtags all from the video | — | 20 / 20 | 16 / 20 (the other 4 proposed invented tags; they are dropped and flagged) |
 
-The mock generator only cuts the transcript, so it scores 1.0 on both fidelity measures by
-construction — that is a check of the pipeline, **not** a quality result. The numbers that
-matter come from the Gemini run, which needs credentials and a budget.
+The mock generator only cuts the transcript, so its 1.0 fidelity is true **by construction** —
+a check of the pipeline, not a quality result. The Gemini column is the real measurement, on
+`gemini-3.7-flash`, 2026-10-23.
 
-Cost estimate for the real run: ~2,600 calls at roughly 900 input / 500 output tokens is about
-**$4–5** on `gemini-2.5-flash` list price. `stats.json` records the actual token counts and
-recomputes the cost from `brief_builder.cost_per_1m_tokens`.
+Cost: 20 videos cost 16,729 input / 7,577 output tokens, so the full 2,600 is roughly
+**$3**. `stats.json` records the exact token counts; the dollar figure is only as good as
+`brief_builder.cost_per_1m_tokens`, which still holds 2.5-flash list prices.
+
+## Which Gemini model, and where
+
+**The endpoint location is not `GCP_REGION`.** `gemini-3.7-flash` is a 404 under
+`locations/us-central1`; Gemini is served from `global`, which is what `GEMINI_LOCATION`
+defaults to. `GCP_REGION` stays what it is for Artifact Registry, Cloud Run and the VM.
+
+**The model names move, and listing them is not the same as having access.** The 2.5 family
+is retired for this project (404) even though `models.list()` still returns it. What a project
+can actually call:
+
+```bash
+docker compose run --rm --entrypoint \
+  "uv run --frozen --no-dev python -c 'from google import genai; \
+   c=genai.Client(vertexai=True, location="global"); \
+   print(c.models.generate_content(model="gemini-3.7-flash", contents="ok").text)'" brief_builder
+```
+
+Three models were compared on the same 20 videos. All reached 100% validity and 1.000 median
+fidelity — the gate cannot separate them — so the choice came from the parts the model writes
+itself:
+
+| model | hook med / p90 | hooks > 5 s | hashtags all from video | ~cost for 2,600 |
+|---|---|---|---|---|
+| `gemini-3.5-flash` | 5.0 / 7.0 s | 10 / 20 | 4 / 20 | $2.87 |
+| `gemini-3.5-flash-lite` | 5.3 / 12.2 s | 11 / 20 | 14 / 20 | $3.21 |
+| **`gemini-3.7-flash`** | **4.8 / 6.4 s** | **8 / 20** | 12 / 20 | $3.08 |
+
+(Those hook numbers are from before the seconds cap; it later brought `gemini-3.7-flash` to
+3.0 / 5.5 s.) `gemini-3.5-flash` invented hashtags on 16 of 20 videos, which is the clearest
+obedience difference between them.
+
+## Known limitation: the CTA is whatever was said last
+
+"Restructure, do not rewrite" means the CTA segment is the closing line of the transcript, and
+many real videos simply do not end with a call to action — real examples from the run are
+*"ta da. Thanks for watching."* and *"cautious with vaseline over retinal, it can increase
+irritation."* A DPO model trained on these learns that a CTA is however the video ended.
+
+This is a consequence of the rule, not a bug in it: the alternative is letting the LLM write a
+CTA, which is exactly the rewriting that would erase the difference between high- and
+low-engagement videos. If MS3 wants real CTAs, the honest route is to select for videos whose
+closing line already is one, not to generate them.
 
 ## Reproducibility
 

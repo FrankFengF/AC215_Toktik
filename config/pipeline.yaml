@@ -120,8 +120,10 @@ brief_builder:
   max_concurrency: 8
   temperature: 0.2
   review_sample_n: 30             # rows written to review_sample.jsonl for manual QA
-  # List price of GEMINI_MODEL per 1M tokens, only used to turn the recorded token
-  # counts into the cost estimate the plan asks for. Check before quoting it.
+  # Per 1M tokens, only used to turn the recorded token counts into the cost
+  # estimate the plan asks for. These are gemini-2.5-flash list prices and the
+  # deployed model is now a 3.x one, so `estimated_cost_usd` is an ORDER OF
+  # MAGNITUDE, not a bill. The token counts next to it are exact.
   cost_per_1m_tokens: {input: 0.30, output: 2.50}
 
 # ---- Observed preference score (brief_builder writes it, preference_builder reads it) ----
