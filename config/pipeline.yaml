@@ -77,14 +77,46 @@ modeling_subset:
   min_transcript_words: 15        # plan 3.4's original floor; shorter cannot be split into hook/scenes/CTA
 
 # ---- M2.7 brief_builder ------------------------------------------------------
+# Reads processed/<version>/modeling.parquet through shared/subset.py, then applies
+# its OWN duration filter on top (recorded in its manifest). See docs/decisions.md
+# 2026-10-23 for every value here.
 brief_builder:
   n_train: 2000                   # MS2: 2,000-5,000
   n_val: 300
   n_test: 300
-  prefer_marketing: true
+  # Brief.length_s only allows 15/30/60, but 40% of the subset is longer than 60 s.
+  # Videos outside the bands are SKIPPED; inside, the scene times are rescaled so
+  # estimated_duration_s == length_s exactly. Keeps ~70% of the subset (~5,000 train).
+  duration_bands: {15: [11, 22], 30: [22, 45], 60: [45, 75]}
+  # `prefer_marketing` was a sort key in the plan; it is vacuous here (128 of 7,270
+  # train rows, is_ad false everywhere), so it is now a "keep all of them" quota and
+  # sampling is stratified on the observed score instead.
+  keep_all_marketing: true
+  max_videos_per_creator: 3       # a few prolific accounts must not dominate
+  # Scene.on_screen_text is always left empty: 69% of the subset has no sticker_text,
+  # and inventing it breaks "restructure, do not rewrite".
+  on_screen_text: empty           # empty | sticker  (only `empty` is used for MS3)
+  # "Restructure, do not rewrite" made checkable: the concatenated voiceover must
+  # reuse the transcript's words, and hashtags must be a subset of the video's.
+  min_voiceover_recall: 0.8
+  transcript_max_words: 400       # truncate the long tail in the extraction prompt
   max_retries: 2
   max_concurrency: 8
   temperature: 0.2
+  review_sample_n: 30             # rows written to review_sample.jsonl for manual QA
+
+# ---- Observed preference score (brief_builder writes it, preference_builder reads it) ----
+# Labels come from OBSERVED engagement, never from the scorer's prediction
+# (docs/decisions.md 2026-10-23). Per metric and PER SPLIT:
+#   adj = log_rate - mu - c_hat,  c_hat = n_k/(n_k+lambda) * (mean_k - mu)
+#   lambda = var_within / var_creator  (estimated from the split, not configured)
+#   z   = adj / sd(adj);  pct = percentile of z
+# A plain creator residual is degenerate here: 62% of train rows come from creators
+# with a single train video, where it is identically 0.
+observed_score:
+  shrink_creator_mean: true
+  estimate_per_split: true        # creators are disjoint across splits
+  min_creator_videos_for_adjustment: 2   # below this, `creator_adjusted` is false
 
 # ---- M2.8 preference_builder -------------------------------------------------
 preference_builder:
@@ -93,6 +125,18 @@ preference_builder:
   min_brief_similarity: 0.6
   max_pairs_per_video: 3
   seed: 42
+  # Metrics that get preference pairs, in priority order. `likes` is excluded on
+  # purpose: within creator its median |delta| is 0.082 log10 (~1.2x) and not one
+  # pair in train or test differs by 10x -- it would train on noise.
+  # `make scorer-reward-probe` section C; docs/experiments.md section 4C.
+  metrics: [shares, comments]
+  # Minimum gap between chosen and rejected, in SD of the observed score.
+  min_margin_z: 0.5
+  # Within-creator pairs cancel the creator effect exactly (ICC is 0.66-0.75), so
+  # they are preferred; cross-creator pairs additionally need both sides to have
+  # enough videos for the creator mean to mean anything.
+  prefer_within_creator: true
+  cross_creator_min_creator_videos: 3
 
 # ---- M2.9 scorer -------------------------------------------------------------
 # TF-IDF + multi-output ridge over the engagement.targets log-rates (not the

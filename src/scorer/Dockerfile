@@ -16,7 +16,7 @@ COPY shared/ ./shared/
 # api_service / evaluator can only unpickle it if that import path exists.
 # Files are listed one by one so a local .venv in src/scorer/ is never copied.
 COPY scorer/__init__.py scorer/normalize.py scorer/train_scorer.py scorer/score.py \
-     scorer/permutation_test.py ./scorer/
+     scorer/permutation_test.py scorer/reward_probe.py ./scorer/
 
 ENV DATA_ROOT=/app/data \
     CONFIG_PATH=/app/config/pipeline.yaml
@@ -25,4 +25,6 @@ ENV DATA_ROOT=/app/data \
 #   docker compose run --rm --entrypoint "uv run --frozen --no-dev python scorer/score.py" scorer --demo
 # Permutation test (after training; reads scorer/<version>/metrics.json):
 #   make scorer-permutation
+# What the scorer may be used for (reward / ranker / label signal):
+#   make scorer-reward-probe
 ENTRYPOINT ["uv", "run", "--frozen", "--no-dev", "python", "scorer/train_scorer.py"]

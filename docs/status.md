@@ -40,7 +40,7 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
 - [x] **M2.6** Container preprocess — 2026-10-13: src/preprocess/ (filters, combined text + has_transcript, likes/comments/shares/saves per view + log10, creator-grouped split) → data/processed/v1/videos.parquet (34,525 rows); log docs/ms2/logs/preprocess_v1.log; uploaded to GCS 2026-10-18 (`make upload`)
 - **M2.7** Container brief_builder — **not an MS2 requirement; moved to MS3** (decisions.md
   2026-10-12). Tracked as M3.0 below.
-  - Note 2026-10-18: sample from `processed/v1/modeling.parquet` via `shared.subset.load_modeling_rows` (transcript ≥ 15 words). Plan's "prefer is_marketing" is nearly vacuous: only 142 train rows with a transcript are marketing — decide a replacement before building.
+  - Note 2026-10-18: sample from `processed/v1/modeling.parquet` via `shared.subset.load_modeling_rows` (transcript ≥ 15 words). Plan's "prefer is_marketing" is nearly vacuous: only 128 train rows in the modeling subset are marketing (`is_ad` is false everywhere) — **replacement decided 2026-10-23** (decisions.md): stratify on the observed score with ≤ 3 videos per creator, keep the marketing rows as a quota. Full design under M3.0 below.
 - **M2.8** Container preference_builder — **not an MS2 requirement; moved to MS3** (decisions.md
   2026-10-12; the plan 3.4 labels it needs were deferred to it on 2026-10-13). Tracked as M3.0
   below.
@@ -85,22 +85,59 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
 
 ## Milestone 3 — Integration & deployment (due 11/12)
 
-- [ ] **M3.0** Carried over from MS2 by TF guidance (decisions.md 2026-10-12)
-  - [ ] Container brief_builder (plan M2.7)
-  - [ ] Container preference_builder (plan M2.8)
+> **Scope revision 2026-10-23.** The plan's MS3 schedule (10/21–10/26 for M3.1–M3.3) was written
+> before M3.0 existed: the three containers the TF moved out of MS2 are not in it, so the model
+> track starts about a week in debt. The items below are re-scoped against that, and against the
+> measurements in `docs/experiments.md` §4. Every change is a row in `docs/decisions.md`
+> (2026-10-23). Two of them are cuts, not deferrals: **GRPO is removed** because the scorer is
+> gameable by CTA wording, and the **GPU serving path is demoted** because the quota is still not
+> secured. Headline: **DPO trains `shares` only** — shares is the metric that corresponds to reach
+> beyond the existing audience, which is what a marketing brief asks for; per-metric
+> personalisation comes from the scorer at ranking time, not from the generator.
+
+- [ ] **M3.0** Carried over from MS2 by TF guidance (decisions.md 2026-10-12) — **critical path,
+      everything below depends on it**
+  - [ ] Container brief_builder (plan M2.7) — design fixed 2026-10-23 (decisions.md): duration band
+        11–75 s mapped to 15/30/60 with times rescaled to `length_s`; `on_screen_text` always empty;
+        `prefer_marketing` dropped as a sort key (128 / 7,270 train rows); sampling stratified on the
+        observed score with ≤ 3 videos per creator; one Gemini call per video returning Brief + Script
+        with the model choosing only the text segmentation (code computes all times); fidelity gate
+        (voiceover unigram recall vs transcript ≥ 0.8, hashtags a subset of the video's);
+        `BRIEF_BUILDER_MODE=mock` so the stage runs in CI without credentials or cost; resumable by
+        `video_id`. Done criteria: schema validity ≥ 95% **and** median voiceover recall ≥ 0.9
+  - [ ] Container preference_builder (plan M2.8) — labels from **observed** engagement only
+        (decisions.md 2026-10-23); score per metric = shrunk creator residual → z; prefer
+        within-creator pairs (26,968 available in train) and gate cross-creator pairs on a margin;
+        **plan option B (on-policy pairs scored by the scorer) is cut**
+  - [ ] Reserve the videos behind DPO val/test pairs from the SFT training set (decisions.md 2026-10-23)
   - [ ] Baseline: open LLM zero-shot (plan M2.10) — implemented on
-        `feat/M2.10-zero-shot-baseline`, to be merged for MS3
-- [ ] M3.1 W&B integration
-- [ ] M3.2 trainer: SFT → DPO
-- [ ] M3.3 Vertex AI serverless training
-- [ ] M3.4 evaluator
-- [ ] M3.5 (optional) GRPO
-- [ ] M3.6 Vertex AI Pipelines
-- [ ] M3.7 model_server on Cloud Run GPU
-- [ ] M3.8 api_service upgrade & deploy
+        `feat/M2.10-zero-shot-baseline`, to be merged for MS3. Merging also switches the base model to
+        `Qwen/Qwen3.5-2B`; align `OLLAMA_MODEL` (still `qwen2.5:1.5b`) before M3.7/M3.8 so training and
+        serving share a base
+- [ ] M3.1 W&B integration — **minus plan M3.1.4** (scorer training into W&B): it already has
+      metrics.json + manifest + DVC + permutation test
+- [ ] M3.2 trainer: SFT → DPO — **`shares` only**; `comments` a stretch; **no `likes` adapter**
+      (no within-creator signal: median |Δ| 0.082 log10, 0 pairs ≥ 10×). QLoRA only if a run actually
+      runs out of memory, not by default
+- [ ] M3.3 Vertex AI serverless training — one reproducible run is the bar; **multi-GPU `accelerate`
+      demo dropped** (the plan marks it optional)
+- [ ] M3.4 evaluator — **80 briefs, not 200** (200 × 3 systems × 184 s ≈ 30 h on the dev VM). Primary:
+      format metrics + Gemini **pairwise** win rate with randomised order. The 1–5 scales are dropped.
+      Scorer mean score is secondary and must be reported next to a CTA-removed control
+- [ ] ~~M3.5 (optional) GRPO~~ — **cut** (decisions.md 2026-10-23). A contentless share-bait script
+      beats 93.9% of real test videos; the measurement is the deliverable, not a GRPO run
+- [ ] M3.6 Vertex AI Pipelines — DAG over the cheap stages + one training component, for the run
+      screenshot. Must **not** become the only way to launch training
+- [ ] M3.7 model_server — **primary: quantised model on Cloud Run CPU** (builds on `MODEL_MODE=local`).
+      Cloud Run GPU + vLLM is a stretch goal; if it lands, the cold-start / cost comparison becomes the
+      M3.11 trade-off slide
+- [ ] M3.8 api_service upgrade & deploy — `/v1/generate` returns **5 variants** (was 3): the
+      `optimize_for` re-ranking changes the winner in 42% of 3-candidate sets but 54% of 5-candidate
+      sets (experiments.md §4B). Keep showing the three percentiles and the weights
 - [ ] M3.9 Monitoring
 - [ ] M3.10 API tests
-- [ ] M3.11 Docs, screenshots, `milestone3` branch, slides
+- [ ] M3.11 Docs, screenshots, `milestone3` branch, slides — the reward probe (experiments.md §4) is a
+      slide: we measured our own reward model and dropped a planned method because of it
 
 ## Milestone 4 — Design & development (due 12/1)
 

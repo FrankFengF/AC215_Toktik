@@ -2,6 +2,7 @@
 #   make pipeline-sample   500-row smoke test  -> data/{raw,processed,scorer}/sample/
 #   make upload           copy data/<stage>/<version>/ to gs://$GCS_BUCKET/ (for STORAGE_MODE=gcs)
 #   make scorer-permutation  leakage check for the deployed scorer -> data/scorer/v1/permutation.json
+#   make scorer-reward-probe what the scorer may be used for      -> data/scorer/v1/reward_probe.json
 #   make app               api_service (:9000) + frontend (:3000), open http://localhost:3000
 #   make down              stop the app
 #   make run               pipeline-sample, then app scored by scorer/sample/
@@ -14,7 +15,7 @@ export GIT_COMMIT := $(shell git rev-parse --short HEAD)
 # Own "sample" version so it never overwrites v1; local only.
 SAMPLE_ENV := -e SAMPLE_N=500 -e DATA_VERSION=sample -e STORAGE_MODE=local
 
-.PHONY: pipeline pipeline-sample upload scorer-permutation app down run local-model test lint
+.PHONY: pipeline pipeline-sample upload scorer-permutation scorer-reward-probe app down run local-model test lint
 
 .env:
 	cp .env.example .env
@@ -51,6 +52,13 @@ upload: .env
 scorer-permutation: .env
 	docker compose build scorer
 	docker compose run --rm --entrypoint "uv run --frozen --no-dev python scorer/permutation_test.py" scorer
+
+# Measures what the deployed scorer may be used for: gameability by CTA wording (is it
+# safe as an optimisation target?), per-metric re-ranking (is it useful as a ranker?),
+# and within-creator label spread (which metrics can supply DPO pairs). Seconds, no training.
+scorer-reward-probe: .env
+	docker compose build scorer
+	docker compose run --rm --entrypoint "uv run --frozen --no-dev python scorer/reward_probe.py" scorer
 
 # Scores variants with data/scorer/<SCORER_VERSION, default DATA_VERSION>/model.joblib
 # if it exists (make pipeline).
