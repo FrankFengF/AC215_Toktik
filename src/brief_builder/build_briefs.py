@@ -1,0 +1,282 @@
+"""
+build_briefs.py - M2.7 brief_builder
+
+Purpose: turn real videos into the (Brief, Script) pairs they could have come
+         from, so preference_builder (M2.8) can pair them and the trainer (M3.2)
+         can learn from them. One LLM call per video returns both halves; every
+         number in the Script is computed here, not written by the model.
+Inputs:  processed/<version>/modeling.parquet (via shared/subset.py),
+         config/pipeline.yaml `brief_builder` / `observed_score` / `engagement`,
+         env BRIEF_BUILDER_MODE (mock | gemini), GEMINI_MODEL, SAMPLE_N
+Outputs: briefs/<version>/briefs.jsonl        one BriefRecord per line
+         briefs/<version>/failed.jsonl        one row per video that never passed
+         briefs/<version>/stats.json          validity, fidelity, tokens, cost
+         briefs/<version>/review_sample.jsonl 30 rows for the manual check
+         briefs/<version>/manifest.json
+Run:     BRIEF_BUILDER_MODE=mock uv run --project src/brief_builder \
+             python src/brief_builder/build_briefs.py
+         make briefs                      (Gemini; costs money, not in `make pipeline`)
+
+Resumable: a run reads the rows it already wrote and skips those video_ids, so an
+interrupted 2,600-call run continues instead of starting over.
+
+What this stage must not do
+    Rewrite. The voiceovers are the video's own transcript, cut up; the fidelity
+    numbers in stats.json are what makes that checkable rather than claimed. If
+    the wording is polished, the difference between a high- and a low-engagement
+    video is polished away with it and the DPO pairs carry nothing.
+"""
+
+import argparse
+import os
+import sys
+from concurrent.futures import ThreadPoolExecutor
+
+import numpy as np
+import pandas as pd
+from pydantic import ValidationError
+
+# so `shared` and `brief_builder` can be imported when running from the repo root
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+
+from brief_builder.generators import GeneratorError, builder_mode, make_generator
+from brief_builder.prompts import parse_payload
+from brief_builder.sampling import (
+    apply_duration_band,
+    filter_latin_script,
+    select_videos,
+)
+from brief_builder.scripts import build_script, fidelity
+from shared.config import data_version, load_config, sample_n
+from shared.io_utils import data_path, exists, read_jsonl, write_json, write_jsonl
+from shared.manifest import build_manifest, write_manifest
+from shared.observed_score import add_observed_scores
+from shared.schemas import Brief, BriefRecord
+from shared.subset import load_modeling_rows
+
+BRIEFS_FILE = "briefs.jsonl"
+FAILED_FILE = "failed.jsonl"
+STATS_FILE = "stats.json"
+REVIEW_FILE = "review_sample.jsonl"
+SPLITS = ("train", "val", "test")
+
+
+# ---- 1. choose the videos ---------------------------------------------------
+def choose_videos(df, cfg, rng):
+    """Score every row, keep the ones a Brief can describe, then sample each split.
+
+    The observed score is estimated over the WHOLE split (before the duration band
+    and before sampling): a creator's baseline should not move because we happened
+    to filter or sample differently.
+    """
+    metrics = list(cfg["engagement"]["targets"])
+    scored, score_info = add_observed_scores(df, metrics, cfg)
+
+    cfg_bb = cfg["brief_builder"]
+    banded, band_info = apply_duration_band(scored, cfg_bb["duration_bands"])
+    banded, script_info = filter_latin_script(
+        banded, float(cfg_bb.get("min_latin_word_fraction", 0.5)))
+
+    quotas = {"train": int(cfg_bb["n_train"]), "val": int(cfg_bb["n_val"]),
+              "test": int(cfg_bb["n_test"])}
+    cap = sample_n()
+    if cap:                                  # SAMPLE_N: a fast run, same code path
+        quotas = {k: min(v, cap) for k, v in quotas.items()}
+
+    picked, sample_info = [], {}
+    for split in SPLITS:
+        sub = banded[banded["split"] == split]
+        if sub.empty:
+            sample_info[split] = {"selected": 0, "available": 0}
+            continue
+        chosen, info = select_videos(sub, quotas[split], cfg_bb, rng)
+        picked.append(chosen)
+        sample_info[split] = info
+    out = pd.concat(picked) if picked else banded.iloc[:0]
+    return out, metrics, {"observed_score": score_info, "duration_band": band_info,
+                          "latin_script_filter": script_info,
+                          "quotas": quotas, "sampling": sample_info}
+
+
+# ---- 2. one video -----------------------------------------------------------
+def observation(row, metric):
+    """The metric's observed outcome, as BriefRecord expects it."""
+    return {"count": float(row[metric]), "rate": float(row[f"{metric}_rate"]),
+            "log_rate": float(row[f"{metric}_log_rate"]), "adj": float(row[f"{metric}_adj"]),
+            "z": float(row[f"{metric}_z"]), "pct": float(row[f"{metric}_pct"])}
+
+
+def build_record(row, payload, usage, metrics, cfg_bb, mode, model_name, attempts):
+    """payload -> a validated BriefRecord, or raise (ValueError / ValidationError)."""
+    length_s = int(row["length_s"])
+    allowed = {h.lower().lstrip("#") for h in str(row.get("hashtags") or "").split()}
+    proposed = payload["hashtags"]
+    # Drop invented hashtags rather than failing the row, and record that some were
+    # dropped -- the row is still usable, the model's obedience is still measured.
+    kept = [h for h in proposed if h.lower().lstrip("#") in allowed][:5]
+
+    script = build_script(payload["segments"], length_s, kept)
+    brief = Brief(**payload["brief"], length_s=length_s)   # optimize_for: default, see README
+
+    fid = fidelity(script, row.get("transcript"), list(allowed))
+    fid["hashtags_subset"] = len(kept) == len(proposed)
+    floor = float(cfg_bb.get("min_voiceover_recall", 0.8))
+    if fid["voiceover_recall"] < floor:
+        raise ValueError(f"voiceover_recall {fid['voiceover_recall']:.3f} < {floor} "
+                         f"(the transcript was rewritten, not restructured)")
+
+    return BriefRecord(
+        video_id=str(row["video_id"]), creator=str(row["creator"]), split=str(row["split"]),
+        duration_s=float(row["duration_s"]), brief=brief, script=script,
+        metrics={m: observation(row, m) for m in metrics},
+        creator_n_videos=int(row["creator_n_videos"]),
+        creator_adjusted=bool(row["creator_adjusted"]),
+        source={"transcript_words": int(row["transcript_words"]),
+                "had_sticker_text": bool(str(row.get("sticker_text") or "").strip()),
+                "hashtags": str(row.get("hashtags") or "").split(),
+                "web_url": str(row.get("web_url") or "")},
+        fidelity=fid,
+        gen={"mode": mode, "model": model_name, "attempts": attempts, **usage},
+    )
+
+
+def process_one(row, generator, metrics, cfg_bb):
+    """Generate, assemble and validate one video. Returns (record, failure)."""
+    n_scenes = int(cfg_bb["scenes_per_length"][int(row["length_s"])])
+    max_words = int(cfg_bb.get("transcript_max_words", 400))
+    # A deterministic generator cannot do better on a second try.
+    attempts_allowed = 1 if generator.mode == "mock" else int(cfg_bb.get("max_retries", 2)) + 1
+
+    last = ""
+    for attempt in range(1, attempts_allowed + 1):
+        try:
+            payload, usage = generator.generate(row, int(row["length_s"]), n_scenes,
+                                                **({} if generator.mode == "mock"
+                                                   else {"max_transcript_words": max_words}))
+            if not isinstance(payload, dict) or "segments" not in payload:
+                payload = parse_payload(payload)
+            record = build_record(row, payload, usage, metrics, cfg_bb,
+                                  generator.mode, generator.name, attempt)
+        except (GeneratorError, ValueError, TypeError, ValidationError) as e:
+            last = f"{type(e).__name__}: {e}"
+            continue
+        except Exception as e:  # noqa: BLE001  an API error must not kill the run
+            last = f"{type(e).__name__}: {e}"
+            continue
+        return record, None
+    return None, {"video_id": str(row["video_id"]), "split": str(row["split"]),
+                  "attempts": attempts_allowed, "error": last}
+
+
+# ---- 3. stats ---------------------------------------------------------------
+def _q(values, name):
+    a = np.asarray([v for v in values if v is not None], dtype=float)
+    if not len(a):
+        return {}
+    return {f"{name}_median": round(float(np.median(a)), 4),
+            f"{name}_p10": round(float(np.percentile(a, 10)), 4),
+            f"{name}_min": round(float(a.min()), 4)}
+
+
+def summarise(records, failures, cfg_bb, attempted):
+    tok_in = sum(r.gen.input_tokens for r in records)
+    tok_out = sum(r.gen.output_tokens for r in records)
+    price = cfg_bb.get("cost_per_1m_tokens") or {}
+    cost = (tok_in * float(price.get("input", 0)) + tok_out * float(price.get("output", 0))) / 1e6
+    hook_s = [r.script.hook.end_s - r.script.hook.start_s for r in records]
+    return {
+        "attempted": attempted, "written": len(records), "failed": len(failures),
+        # The plan's done criterion: schema validity >= 95%.
+        "validity_rate": round(len(records) / attempted, 4) if attempted else 0.0,
+        "by_split": {s: sum(r.split == s for r in records) for s in SPLITS},
+        "retried": sum(r.gen.attempts > 1 for r in records),
+        **_q([r.fidelity.voiceover_recall for r in records], "voiceover_recall"),
+        **_q([r.fidelity.voiceover_precision for r in records], "voiceover_precision"),
+        "hashtags_all_from_video": sum(r.fidelity.hashtags_subset for r in records),
+        "hook_seconds_median": round(float(np.median(hook_s)), 2) if hook_s else None,
+        "tokens": {"input": tok_in, "output": tok_out},
+        "estimated_cost_usd": round(cost, 4) if price else None,
+        "creator_adjusted_rows": sum(r.creator_adjusted for r in records),
+    }
+
+
+# ---- 4. main ----------------------------------------------------------------
+def main():
+    ap = argparse.ArgumentParser(description="M2.7 brief_builder")
+    ap.add_argument("--mode", default=None, help="mock | gemini (default: BRIEF_BUILDER_MODE)")
+    ap.add_argument("--limit", type=int, default=None, help="stop after N videos (debugging)")
+    ap.add_argument("--fresh", action="store_true", help="ignore existing output, start over")
+    args = ap.parse_args()
+
+    cfg = load_config()
+    version = data_version(cfg)
+    cfg_bb = cfg["brief_builder"]
+    mode = (args.mode or builder_mode()).lower()
+    out_dir = data_path("briefs", version)
+
+    df, subset_info = load_modeling_rows(cfg, version)
+    rng = np.random.default_rng(int(cfg["split"]["seed"]))
+    chosen, metrics, choice_info = choose_videos(df, cfg, rng)
+
+    # ---- resume: keep what previous runs already settled ----
+    done, records, failures = set(), [], []
+    if not args.fresh:
+        for path, bucket in ((f"{out_dir}/{BRIEFS_FILE}", records),
+                             (f"{out_dir}/{FAILED_FILE}", failures)):
+            if exists(path):
+                for raw in read_jsonl(path):
+                    bucket.append(BriefRecord.model_validate(raw)
+                                  if bucket is records else raw)
+                    done.add(str(raw["video_id"]))
+    todo = chosen[~chosen["video_id"].astype(str).isin(done)]
+    if args.limit:
+        todo = todo.head(args.limit)
+    print(f"[brief_builder] mode={mode} version={version} chosen={len(chosen)} "
+          f"already done={len(done)} to do={len(todo)}", flush=True)
+
+    generator = make_generator(cfg_bb, mode)
+    rows = [r for _, r in todo.iterrows()]
+    workers = max(1, int(cfg_bb.get("max_concurrency", 8))) if mode != "mock" else 1
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        results = list(pool.map(lambda r: process_one(r, generator, metrics, cfg_bb), rows))
+
+    for record, failure in results:
+        (records if record is not None else failures).append(record or failure)
+    records.sort(key=lambda r: r.video_id)
+
+    # ---- write ----
+    rows_out = [r.model_dump() for r in records]
+    write_jsonl(rows_out, f"{out_dir}/{BRIEFS_FILE}")
+    write_jsonl(failures, f"{out_dir}/{FAILED_FILE}")
+    review_n = min(int(cfg_bb.get("review_sample_n", 30)), len(rows_out))
+    picks = np.random.default_rng(int(cfg["split"]["seed"])).choice(
+        len(rows_out), size=review_n, replace=False) if review_n else []
+    write_jsonl([rows_out[i] for i in sorted(picks)], f"{out_dir}/{REVIEW_FILE}")
+
+    stats = summarise(records, failures, cfg_bb, len(records) + len(failures))
+    write_json(stats, f"{out_dir}/{STATS_FILE}")
+
+    params = {k: cfg_bb[k] for k in cfg_bb if k != "cost_per_1m_tokens"}
+    write_manifest(build_manifest(
+        stage="brief_builder", data_version=version, input_version=f"processed/{version}",
+        params={**params, "mode": mode, "model": generator.name},
+        row_counts={**stats["by_split"], "written": len(records), "failed": len(failures)},
+        output_files=[BRIEFS_FILE, FAILED_FILE, STATS_FILE, REVIEW_FILE],
+        extra={"modeling_subset": subset_info, **choice_info,
+               # SFT trains on split == "train" only. val/test rows exist so M2.8 can
+               # build pair-validation sets from creators SFT never saw; carving val
+               # pairs out of train instead would make the DPO val curve meaningless
+               # (docs/decisions.md 2026-10-23).
+               "sft_scope": {"train_on": "split == 'train'",
+                             "reserved_for_pair_validation": ["val", "test"]}},
+    ), out_dir)
+
+    print(f"[brief_builder] wrote {len(records)} briefs ({stats['validity_rate']:.1%} valid), "
+          f"{len(failures)} failed -> {out_dir}")
+    print(f"[brief_builder] voiceover recall median "
+          f"{stats.get('voiceover_recall_median')}, precision median "
+          f"{stats.get('voiceover_precision_median')}, tokens {stats['tokens']}")
+
+
+if __name__ == "__main__":
+    main()

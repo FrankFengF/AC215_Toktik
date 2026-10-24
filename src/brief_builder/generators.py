@@ -1,0 +1,149 @@
+"""
+generators.py -- where a video's (Brief, Script) payload comes from.
+
+Purpose : BRIEF_BUILDER_MODE picks the backend. Both return the same payload
+          shape (brief fields, segments, hashtags), so everything downstream --
+          assembly, fidelity, scoring, writing -- is identical:
+            mock    deterministic, no network, no credentials, no cost. The whole
+                    stage then runs in CI and in `make pipeline-sample`.
+            gemini  Vertex AI Gemini with structured output (plan M2.7.3).
+Inputs  : a row of the modeling subset; the requested length and scene count.
+Outputs : (payload, usage) where usage carries the token counts for the cost
+          estimate the plan asks for.
+Run     : Not a script.
+              from brief_builder.generators import make_generator
+
+`google-genai` is imported inside GeminiGenerator, not at module level, so mock
+runs and unit tests need neither the package nor credentials -- the same shape
+`baseline_generate.LocalLLM` uses for torch.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import os
+
+from brief_builder.prompts import (
+    RESPONSE_SCHEMA,
+    SYSTEM_PROMPT,
+    TONES,
+    parse_payload,
+    render_request,
+)
+
+DEFAULT_MODE = "mock"
+
+
+def builder_mode() -> str:
+    return os.getenv("BRIEF_BUILDER_MODE", DEFAULT_MODE).strip().lower() or DEFAULT_MODE
+
+
+class GeneratorError(RuntimeError):
+    """The backend was reached but gave nothing usable for this video."""
+
+
+# ---- mock -------------------------------------------------------------------
+def _first_words(text: str, n: int) -> str:
+    return " ".join(str(text or "").split()[:n]).strip()
+
+
+def _split_evenly(words: list[str], n: int) -> list[list[str]]:
+    """n non-empty consecutive chunks (the last absorbs the remainder)."""
+    n = max(1, min(n, len(words)))
+    size = len(words) // n
+    chunks = [words[i * size:(i + 1) * size] for i in range(n - 1)]
+    chunks.append(words[(n - 1) * size:])
+    return chunks
+
+
+class MockGenerator:
+    """Deterministic stand-in: cuts the transcript, never invents a word.
+
+    Not a quality baseline -- it exists so the container is runnable and testable
+    without a paid API. Its briefs are shallow by construction (the product line
+    is the caption's opening words), which is exactly what the Gemini call is for.
+    """
+
+    name = "mock"
+    mode = "mock"
+
+    def generate(self, row, length_s: int, n_scenes: int):
+        words = str(row.get("transcript") or "").split()
+        if len(words) < n_scenes + 2:
+            raise GeneratorError(f"transcript has {len(words)} words, need {n_scenes + 2}")
+
+        edge = max(1, min(12, len(words) // 10))          # short hook and CTA
+        body = _split_evenly(words[edge:len(words) - edge], n_scenes)
+        segments = [{"role": "hook", "shot": "Opening frame, creator to camera",
+                     "text": " ".join(words[:edge])}]
+        segments += [{"role": "scene", "shot": f"Shot {i + 1}", "text": " ".join(chunk)}
+                     for i, chunk in enumerate(body)]
+        segments.append({"role": "cta", "shot": "Closing frame",
+                         "text": " ".join(words[len(words) - edge:])})
+
+        hashtags = [h for h in str(row.get("hashtags") or "").split() if h][:5]
+        # Seeded by video_id so a re-run produces byte-identical output.
+        digest = hashlib.sha256(str(row["video_id"]).encode()).digest()
+        payload = {
+            "brief": {
+                "product": _first_words(row.get("description"), 6) or "the topic of this video",
+                "product_details": _first_words(row.get("description"), 25) or "-",
+                "target_audience": "viewers of this creator",
+                "tone": TONES[digest[0] % len(TONES)],
+            },
+            "segments": segments,
+            "hashtags": hashtags,
+        }
+        return payload, {"input_tokens": 0, "output_tokens": 0}
+
+
+# ---- gemini -----------------------------------------------------------------
+class GeminiGenerator:
+    """Vertex AI Gemini, one call per video, JSON constrained by RESPONSE_SCHEMA.
+
+    Auth is ADC, like every other stage (no key files): the VM's service account,
+    or `gcloud auth application-default login` on a laptop.
+    """
+
+    mode = "gemini"
+
+    def __init__(self, model: str | None = None, temperature: float = 0.2,
+                 project: str | None = None, location: str | None = None):
+        # imported here, not at module level: mock runs and unit tests need
+        # neither the package nor credentials
+        from google import genai
+
+        self.name = model or os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+        self.temperature = temperature
+        self._genai = genai
+        self._client = genai.Client(
+            vertexai=True,
+            project=project or os.getenv("GCP_PROJECT") or None,
+            location=location or os.getenv("GCP_REGION", "us-central1"),
+        )
+
+    def generate(self, row, length_s: int, n_scenes: int, max_transcript_words: int = 400):
+        resp = self._client.models.generate_content(
+            model=self.name,
+            contents=render_request(row, length_s, max_transcript_words, n_scenes),
+            config={
+                "system_instruction": SYSTEM_PROMPT,
+                "temperature": self.temperature,
+                "response_mime_type": "application/json",
+                "response_schema": RESPONSE_SCHEMA,
+            },
+        )
+        usage = getattr(resp, "usage_metadata", None)
+        return parse_payload(resp.text), {
+            "input_tokens": int(getattr(usage, "prompt_token_count", 0) or 0),
+            "output_tokens": int(getattr(usage, "candidates_token_count", 0) or 0),
+        }
+
+
+def make_generator(cfg_bb: dict, mode: str | None = None):
+    mode = (mode or builder_mode()).lower()
+    if mode == "mock":
+        return MockGenerator()
+    if mode == "gemini":
+        return GeminiGenerator(temperature=float(cfg_bb.get("temperature", 0.2)))
+    raise ValueError(f"BRIEF_BUILDER_MODE={mode!r} is not implemented; use mock or gemini")

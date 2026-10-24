@@ -97,7 +97,86 @@ class Script(BaseModel):
 
 
 # -----------------------------------------------------------------------------
-# 4. PreferencePair -- one DPO training row (TRL standard prompt/chosen/rejected)
+# 4. BriefRecord -- one row of briefs/<version>/briefs.jsonl (M2.7 brief_builder)
+# -----------------------------------------------------------------------------
+# A real video restructured into the (Brief, Script) pair it could have come from,
+# plus how well it actually did. preference_builder (M2.8) reads these rows and
+# pairs them; the trainer never sees the engagement numbers, only the pairs.
+class MetricObservation(BaseModel):
+    """One metric's OBSERVED outcome for one video (shared/observed_score.py).
+
+    `pct` is kept because PreferenceMeta's bounded fields need it; `z` is what a
+    margin between two videos should be computed from, since a percentile gap
+    carries no magnitude.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    count: float = Field(ge=0)
+    rate: float = Field(ge=0)
+    log_rate: float
+    adj: float                              # minus the shrunk creator baseline, log10 units
+    z: float                                # standardised within the split
+    pct: float = Field(ge=0, le=1)
+
+
+class BriefSource(BaseModel):
+    """What the Script was built from, so "restructure, do not rewrite" is checkable."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    transcript_words: int = Field(ge=0)
+    had_sticker_text: bool = False
+    hashtags: list[str] = []
+    web_url: str = ""
+
+
+class BriefFidelity(BaseModel):
+    """The mechanical checks that replace "no obvious hallucination" with a number."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    voiceover_recall: float = Field(ge=0, le=1)     # of the transcript's words, kept in the script
+    voiceover_precision: float = Field(ge=0, le=1)  # of the script's spoken words, from the transcript
+    hashtags_subset: bool                           # every hashtag came from the video
+    # Always "empty" for MS3: 69% of the subset has no sticker_text, so the segment
+    # is dropped rather than present for a third of rows (docs/decisions.md 2026-10-23).
+    on_screen_source: Literal["empty", "sticker", "voiceover"] = "empty"
+
+
+class BriefGeneration(BaseModel):
+    """Provenance of this row: which generator, how many tries, what it cost."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    mode: Literal["mock", "gemini"]
+    model: str = ""
+    attempts: int = Field(ge=1)
+    input_tokens: int = 0
+    output_tokens: int = 0
+
+
+class BriefRecord(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    video_id: str
+    creator: str
+    split: Literal["train", "val", "test"]
+    duration_s: float = Field(gt=0)
+    brief: Brief
+    script: Script
+    metrics: dict[str, MetricObservation]   # keyed by metric name (config engagement.targets)
+    creator_n_videos: int = Field(ge=1)
+    # False when the creator has too few videos for its baseline to mean anything:
+    # the score is then a rescaled raw deviation, not a creator-adjusted one.
+    creator_adjusted: bool
+    source: BriefSource
+    fidelity: BriefFidelity
+    gen: BriefGeneration
+
+
+# -----------------------------------------------------------------------------
+# 5. PreferencePair -- one DPO training row (TRL standard prompt/chosen/rejected)
 # -----------------------------------------------------------------------------
 class PreferenceMeta(BaseModel):
     metric: Metric
@@ -107,6 +186,15 @@ class PreferenceMeta(BaseModel):
     chosen_pct: float = Field(ge=0, le=1)
     rejected_pct: float = Field(ge=0, le=1)
     brief_sim: float = Field(ge=-1, le=1)
+    # Observed scores and their gap, in SD of the split (shared/observed_score.py).
+    # The percentiles above cannot express "how much better", which is what a pair
+    # filter and a margin-aware DPO variant need (docs/decisions.md 2026-10-23).
+    chosen_z: float
+    rejected_z: float
+    margin: float                            # chosen_z - rejected_z, always > 0
+    # within_creator pairs cancel the creator effect exactly (ICC 0.66-0.75) and are
+    # preferred; cross_creator pairs additionally need a margin and creator support.
+    pair_tier: Literal["within_creator", "cross_creator"]
 
 
 class PreferencePair(BaseModel):
@@ -117,7 +205,7 @@ class PreferencePair(BaseModel):
 
 
 # -----------------------------------------------------------------------------
-# 5. Manifest -- written next to every stage output (data version lineage)
+# 6. Manifest -- written next to every stage output (data version lineage)
 # -----------------------------------------------------------------------------
 class Manifest(BaseModel):
     stage: str                       # e.g. "preprocess"
@@ -132,7 +220,7 @@ class Manifest(BaseModel):
 
 
 # -----------------------------------------------------------------------------
-# 6. API -- what POST /v1/generate returns (api_service -> frontend)
+# 7. API -- what POST /v1/generate returns (api_service -> frontend)
 # -----------------------------------------------------------------------------
 class VariantScore(BaseModel):
     """Engagement scorer output for one variant (see src/scorer/score.py)."""

@@ -97,7 +97,13 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
 
 - [ ] **M3.0** Carried over from MS2 by TF guidance (decisions.md 2026-10-12) — **critical path,
       everything below depends on it**
-  - [ ] Container brief_builder (plan M2.7) — design fixed 2026-10-23 (decisions.md): duration band
+  - [x] Container brief_builder (plan M2.7) — 2026-10-23: `src/brief_builder/`
+        (`prompts` / `scripts` / `sampling` / `generators` / `build_briefs`), compose service,
+        `make briefs` (Gemini) and `make briefs-mock`; `shared/observed_score.py` and
+        `schemas.BriefRecord` added. Mock run on `processed/v1`: 8,919 → 6,614 in band → 6,598
+        after the language filter → **2,600 briefs, 100% schema-valid**, recall/precision 1.0 by
+        construction. 48 unit tests. **The Gemini run still has to be done** (needs ADC + budget);
+        its done criteria are in `src/brief_builder/README.md`. Design: duration band
         11–75 s mapped to 15/30/60 with times rescaled to `length_s`; `on_screen_text` always empty;
         `prefer_marketing` dropped as a sort key (128 / 7,270 train rows); sampling stratified on the
         observed score with ≤ 3 videos per creator; one Gemini call per video returning Brief + Script
