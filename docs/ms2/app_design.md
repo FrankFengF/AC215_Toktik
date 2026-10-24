@@ -46,8 +46,8 @@ the model is pulled, and loads it into memory; `/health` reports `model_ready` a
 what to do. Each request generates the 3 variants in parallel with random seeds (so Regenerate
 gives new scripts), with decoding constrained to the `Script` JSON schema and one retry per
 invalid variant. Ollama runs on the host because containers on a Mac cannot use the GPU; the
-container reaches it at `host.docker.internal:11434`. The prompt is in `api_service/prompt.py`
-until the shared template (`shared/prompt_template.py`) lands in MS3 -- then the API switches to it,
+container reaches it at `host.docker.internal:11434`. For MS2 the prompt was in `api_service/prompt.py`;
+since the shared template (`shared/prompt_template.py`) landed with M3.0 the API uses it,
 so the served model always sees the prompt it was trained on.
 
 ![local generator](screenshots/app_script_local.png)

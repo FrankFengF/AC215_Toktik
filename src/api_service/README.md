@@ -10,7 +10,8 @@ FastAPI service the frontend calls. Port 9000; interactive docs at `http://local
 - `model_client.py`: where scripts come from. `MODEL_MODE=mock` (default) returns sample output:
   templates filled from the brief (tone, length and optimize-for each change it); `local` asks an untrained LLM served by Ollama on the host, a placeholder for the zero-shot /
   fine-tuned model (`OLLAMA_URL`, `OLLAMA_MODEL`,
-  default `qwen2.5:1.5b`; prompt in `prompt.py` until the shared template lands in MS3; 3 variants
+  default `qwen2.5:1.5b`; prompt from `shared/prompt_template.py`, the one the baseline and
+  SFT / DPO use; 3 variants
   in parallel, JSON constrained to the `Script` schema, one retry per variant); `remote` returns
   501 until MS3. At startup `prepare()` checks Ollama and the model and loads it into memory;
   `/health` reports `model_ready` / `model_detail`. An unreachable Ollama or no valid output

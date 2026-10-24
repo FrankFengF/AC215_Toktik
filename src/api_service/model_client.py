@@ -21,8 +21,8 @@ import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
-from api_service.prompt import render_messages
 from shared.config import load_config
+from shared.prompt_template import build_messages
 from shared.schemas import Brief, Scene, Script, TimedText
 
 HOOK_S = 3  # the hook is always the first 3 seconds (plan 3.5 example)
@@ -175,7 +175,7 @@ def ollama_url():
 
 
 def ollama_model():
-    # default = 4-bit Qwen2.5-1.5B-Instruct, the base model in config baseline.base_model
+    # default = 4-bit Qwen2.5-1.5B-Instruct; not yet config baseline.base_model (Qwen3.5-0.8B)
     return os.getenv("OLLAMA_MODEL", "qwen2.5:1.5b").strip()
 
 
@@ -196,7 +196,7 @@ def _prepare_local() -> dict:
 
 def _local_scripts(brief: Brief, n: int) -> list[Script]:
     cfg = load_config()["baseline"]
-    messages = render_messages(brief)  # api_service/prompt.py (until the shared template lands)
+    messages = build_messages(brief)  # the template the baseline / SFT / DPO use
 
     def one_variant(i):
         """-> (Script or None, failure notes). Retries once with a new seed."""
