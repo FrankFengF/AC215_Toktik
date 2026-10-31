@@ -13,7 +13,8 @@ flattering one), and state what the run does **not** establish.
 | 2026-10-18 | Kaiyuan | M2.9 v2 | processed/v1 | `93e78d4` | DistilBERT, 3 ep, lr 2e-5, bs 16, len 384 | 0.478 / 0.569 / 0.526 | **vanilla, untuned, NOT deployable**; §2 |
 | 2026-10-18 | Kaiyuan | M2.9 v1 permutation | processed/v1 | `a652375` | deployed config, 1,000 label shuffles, seed 42 | null 0.499 / 0.500 / 0.500 | leakage check of the deployed model; §3 |
 | 2026-10-23 | Kaiyuan | M2.9 v1 reward probe | processed/v1 | `(this change)` | deployed model, test split, seed 42 | re-rank correct 0.56–0.61 (vs 0.500) | **what the scorer may be used for**; §4 |
-| 2026-10-31 | Kaiyuan | M3 CTA-excluded ranking | processed/v1 | `76cce1c` | deployed model, `score_script(exclude_cta=True)`, test split, seed 42 | CTA lever 0 (was +0.175); re-rank correct 0.56–0.61 kept | **proposed for `/v1/generate` ranking, not switched**; §5 |
+| 2026-10-31 | Kaiyuan | M3 CTA-excluded ranking | processed/v1 | `76cce1c`, re-run at `8869a5d` (hook + CTA rendered as transcript) | deployed model, `score_script(exclude_cta=True)`, test split, seed 42 | CTA lever 0 (was +0.144); re-rank correct 0.56–0.61 kept | **proposed for `/v1/generate` ranking, not switched**; rendering correction applied; §5 |
+| 2026-10-31 | Kaiyuan | M3 CTA / format ablation | processed/v1 | `(this change)` | deployed model, test split, seed 42; CTA strip vs matched random strip, v1 retrain on stripped text, n-gram attribution, format split | CTA strip −0.003 [−0.009, +0.002]; no-on-screen pairs 0.583, both-on-screen 0.509 ~ (55 pairs) | **CTAs are not v1's ranking skill**; §6 |
 
 Shared by both runs: modeling subset `require_transcript` + `min_transcript_words: 15`
 (34,525 → 8,919 rows), splits 7,270 / 810 / 839 train / val / test
@@ -336,8 +337,8 @@ Hyperparameters: none (no training). The CTA pool for `B_with_cta` is a choice, 
 "Shop the link in bio", "Tag someone who needs this", "Try it and tell me how it went").
 Hardware / cost: laptop CPU, about 5 s for the whole probe.
 
-Background, from a CTA ablation run on 2026-10-31 (same model, test split, within-creator pairwise
-accuracy, mean of the 3 metrics, creator-bootstrap CIs; the script is not in the repo): only **3.3%**
+Background, from the CTA ablation in §6 (same model, test split, within-creator pairwise
+accuracy, mean of the 3 metrics, creator-bootstrap CIs; `src/scorer/cta_ablation.py`): only **3.3%**
 of corpus videos contain a CTA; deleting CTA sentences from the test text changes accuracy by
 **−0.003 [−0.009, +0.002]**, the same as deleting a matched random sentence; CTA vocabulary is 0.2–0.6%
 of the within-creator decision mass, yet `share` / `comment` have |coef| rank 1 and 2 for comments.
@@ -354,7 +355,7 @@ voiceovers + CTA in spoken order and emits `[ON-SCREEN]` only from a non-empty `
 a brief_builder script this gives back the source video's transcript exactly (unit test
 `test_render_script_reconstructs_the_transcript_it_was_cut_from`).
 
-Why it matters (same ablation run, test split, deployed model): v1's within-creator accuracy comes almost
+Why it matters (§6, test split, deployed model): v1's within-creator accuracy comes almost
 entirely from videos **without** on-screen text — 0.583 [0.545, 0.625] on the 344 pairs where neither
 video has it, against **0.509 [0.439, 0.588]** on the 55 pairs where both do. The old rendering put every
 generated candidate in the second group. Format markers themselves carry little (2–3% of the
@@ -483,6 +484,105 @@ the probe fits nothing, as in §4).
 Reproduce:
 ```
 make scorer-reward-probe          # or: uv run --project src/scorer python src/scorer/reward_probe.py
+```
+
+---
+
+## 6. M3 — where v1's within-creator skill comes from: CTA and format ablation (research)
+
+reward_probe §4 A showed the score can be **raised** by CTA wording alone. This entry asks the converse:
+does the model's **measured** ranking skill — within-creator pairwise accuracy 0.576 on test — come from
+CTAs? And, since every generated script has the same format, how much comes from format? It decides
+what the app's ranker is really doing inside one brief, where creator and format are held fixed.
+`src/scorer/cta_ablation.py` (`make scorer-cta-ablation`); output `docs/ms2/scorer/cta_ablation.json`.
+
+Data: test split (839 rows, 462 within-creator pairs from 108 creators), the deployed
+`data/scorer/v1/model.joblib`, `no_caption` text, seed 42. Scoring follows
+`train_scorer.pairwise_accuracy(..., creator=...)` exactly — every distinct pair, tied outcomes dropped,
+tied predictions half credit — and reproduces the published 0.5758. Intervals: creator bootstrap, 2,000
+draws; a *delta* is paired, on the same pairs. Only step 3 fits anything, with `train_scorer`'s own
+`make_cv_folds` / `select_alpha` / `fit_tfidf`.
+
+CTA detector: a regex over ten ask types (share, tag, comment, follow, like, subscribe, save, link,
+"part 2", don't-scroll), deliberately narrow — "like" or "follow" alone are not asks. Applied to units
+(sentences, or 12-word windows where a transcript has no punctuation, as 15% have none). On a 20-unit
+sample about 17 matches are real asks. The patterns are saved in the output JSON.
+
+### Results
+
+**0. Prevalence.** 3.4% of train and **3.3% of test videos** contain a CTA; 9.5% of test pairs (44)
+have one on either side.
+
+**1–3. Does removing CTAs remove the skill?** (mean of 3 metrics)
+
+| | wc-pair [95%] | Δ vs untouched [95%] |
+|---|---|---|
+| deployed, all pairs | 0.576 [0.542, 0.613] | — |
+| deployed, pairs where **neither** video has a CTA (418) | **0.569** [0.531, 0.604] | — |
+| deployed, pairs where at least one has a CTA (44) | 0.644 [0.507, 0.722] | — |
+| deployed, **CTA units deleted** from test text | 0.573 | **−0.003** [−0.009, +0.002] |
+| deployed, as many **random** non-CTA units deleted (3 seeds) | 0.577 / 0.577 / 0.579 | +0.001 / +0.001 / +0.004 |
+| retrained on CTA-stripped train + test (α 10) | 0.556 | −0.020 [−0.048, +0.021] |
+| retrained on random-stripped train + test (α 10) | 0.554 | −0.022 [−0.047, +0.015] |
+
+**4. Attribution** — summed `|x_i − x_j| · |w|` over test pairs, i.e. what actually decides them:
+
+| | CTA vocabulary | format markers | top features |
+|---|---|---|---|
+| likes | 0.2% | 2.8% | me+, here−, this−, when+, go−, about+, my+ |
+| comments | 0.6% | 2.0% | just−, all+, was−, god+, how−, if you+, oh− |
+| shares | 0.3% | 3.0% | was−, just−, this−, there−, but−, duet−, are+ |
+
+Yet the CTA words have among the **largest coefficients** in the model: `share` and `comment` rank 1 and 2
+of 24,729 by |coef| for comments, `share` 21 for shares.
+
+**5. Format.** A generated script has `[HASHTAGS]` and `[TRANSCRIPT]` and no on-screen text.
+
+| pairs | n | wc-pair [95%] |
+|---|---|---|
+| format identical | 394 | 0.573 [0.535, 0.610] |
+| format differs | 68 | 0.593 [0.518, 0.667] |
+| **neither has on-screen text** | 344 | **0.583** [0.545, 0.625] |
+| **both have on-screen text** | 55 | **0.509 ~** [0.439, 0.588] |
+| all pairs, segment markers replaced by one constant tag | 462 | 0.588, Δ +0.012 [−0.003, +0.024] |
+
+### Reading
+
+1. **CTAs are not where v1's ranking skill comes from.** They are too rare (3.3%), deleting them costs
+   −0.003 with an interval inside ±0.01, matched random deletion costs the same, and they carry under 1%
+   of the decision mass. The skill survives on pairs with no CTA at all (0.569). The retrain rows move
+   by −0.02, but CTA and random stripping move identically and both flipped α from 1 to 10 on a flat CV
+   curve, which alone is worth about that much (v3, §7 on `research/M2.9-v2-encoder`: test accuracy
+   0.582 at α 1 vs 0.549 at α 10 for `raw`); it is not a CTA effect.
+2. **Gameability and ranking skill are different features.** The skill is spread over common function
+   and discourse words — register (`if you`, `me`, `just`, `was`), not topic and not CTAs. The CTA words
+   are rare in the corpus, so they barely move real pairs, but carry top-ranked coefficients, so an
+   inserted ask moves the score a lot. That is exactly §4 A, and why §5's exclusion can remove the CTA
+   lever without costing measured skill.
+3. **Format markers are not a source of skill** (2–3% of mass; neutralising them does not hurt). But the
+   skill is **concentrated in videos without on-screen text** (0.583), and on pairs where both have it
+   v1 is unresolved (0.509 ~, 55 pairs). That is why `render_script` must not make generated scripts look
+   like on-screen-text videos; §5 records the rendering correction this led to.
+
+### What this does not show
+
+- **The detector's recall is not measured**, only a precision spot check. A broader detector could find
+  more CTAs; it could not make them more than a small minority of the corpus.
+- **The 55-pair on-screen figure is unresolved**, not shown to be chance: its interval also covers 0.576.
+- **Attribution is descriptive.** It says which features the deployed model uses on these pairs, not
+  that register *causes* engagement.
+- Real generated variants do not exist yet, so none of this is measured in the app's regime.
+
+### Status
+
+Research on branch `research/M3-cta-excluded-ranking`, alongside §5. Nothing deployed changes because of
+this entry by itself; it is the evidence behind §5's proposed CTA exclusion and the rendering correction.
+
+Run: on `data/scorer/v1`, **outside Docker** (as §5).
+
+Reproduce:
+```
+make scorer-cta-ablation          # or: uv run --project src/scorer python src/scorer/cta_ablation.py
 ```
 
 ---

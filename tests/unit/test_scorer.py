@@ -193,6 +193,34 @@ def test_score_script_exclude_cta_ignores_the_cta_text():
     assert sc.score_script(a, exclude_cta=True) == sc.score_script(b, exclude_cta=True)
 
 
+def test_cta_detector_matches_asks_and_skips_lookalikes():
+    from scorer import cta_ablation as ca
+    for ask in ["Share this with a friend", "comment below", "follow for more tips",
+                "link in bio", "Like the video to watch the next run"]:
+        assert ca.CTA_RE.search(ask), ask
+    for plain in ["it looks like this", "follow the recipe", "we'd like to share with you",
+                  "you get nothing if you wait for it"]:
+        assert not ca.CTA_RE.search(plain), plain
+
+
+def test_cta_strip_and_random_control_remove_the_same_amount():
+    """The control must delete as many units as the CTA strip, and no CTA."""
+    from scorer import cta_ablation as ca
+    text = "[HASHTAGS] #a\n[TRANSCRIPT] First line. Second line. Share this with a friend. Last line."
+    cta = ca.strip(text, "cta")
+    rnd = ca.strip(text, "random", np.random.default_rng(0))
+    assert "Share this" not in cta and "Share this" in rnd
+    assert len(ca.units(cta)) == len(ca.units(rnd)) == len(ca.units(text)) - 1
+
+
+def test_cta_units_split_unpunctuated_transcripts():
+    """An unpunctuated transcript must not become one unit, or stripping a CTA
+    would delete the whole transcript."""
+    from scorer import cta_ablation as ca
+    text = "[TRANSCRIPT] " + " ".join(f"w{i}" for i in range(60))
+    assert len([u for u in ca.units(text) if u != "\n"]) == 6
+
+
 # ---- 4. weights -------------------------------------------------------------
 def test_weights_for_metric_sum_to_one_and_favour_the_choice():
     w = score_mod.weights_for_metric("shares", ["likes", "comments", "shares"])
