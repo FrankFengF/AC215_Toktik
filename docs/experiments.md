@@ -12,7 +12,7 @@ flattering one), and state what the run does **not** establish.
 | 2026-10-18 | Kaiyuan | M2.9 v1 | processed/v1 | `93e78d4` | TF-IDF 1–2gram, ridge α by GroupKFold | 0.535 / 0.593 / 0.600 | deployed; §1 |
 | 2026-10-18 | Kaiyuan | M2.9 v2 | processed/v1 | `93e78d4` | DistilBERT, 3 ep, lr 2e-5, bs 16, len 384 | 0.478 / 0.569 / 0.526 | vanilla; superseded by the sweep, §2 |
 | 2026-10-18 | Kaiyuan | M2.9 v2 sweep | processed/v1 | `e0f5f3a` | 7 configs × 2 target variants, 4 ep, A100: loss ∈ {mse, pairwise, both}, lr ∈ {5e-6, 2e-5, 5e-5}, ±freeze | best mean 0.516 vs v1 0.576 | **negative result; line concluded**; §3 |
-| 2026-10-31 | Kaiyuan | M2.9 v3 frozen | processed/v1 | `b3585d3` + notebook 03 | frozen DistilBERT / MiniLM / TF-IDF-SVD384 → ridge (v1 protocol) and 2-layer MLP × 6 losses × 5 seeds, T4 | best encoder 0.534 (ridge), 0.543 ± 0.014 (MLP) vs v1 0.576; null band ≤ 0.543 | **negative result at the representation level**; §6 |
+| 2026-10-31 | Kaiyuan | M2.9 v3 frozen | processed/v1 | `b3585d3` + notebook 03 | frozen DistilBERT / MiniLM / TF-IDF-SVD384 → ridge (v1 protocol) and 2-layer MLP × 6 losses × 5 seeds, T4 | best encoder 0.534 (ridge), 0.543 ± 0.014 (MLP) vs v1 0.576; null band ≤ 0.543 | **negative result at the representation level**; §7 |
 
 Shared by both runs: modeling subset `require_transcript` + `min_transcript_words: 15`
 (34,525 → 8,919 rows), splits 7,270 / 810 / 839 train / val / test
@@ -223,7 +223,7 @@ deployed component is unchanged for a stated reason.
 
 ---
 
-## 6. M2.9 v3 — frozen encoders, four objectives, five seeds (**negative result; research, not deployable**)
+## 7. M2.9 v3 — frozen encoders, four objectives, five seeds (**negative result; research, not deployable**)
 
 §3 closed the fine-tuned encoder but left open *where* the loss happens: the representation, the
 fine-tuning, or the objective. v3 freezes the encoder so the three can be separated, and because a
@@ -252,8 +252,19 @@ within-creator pairwise accuracy on this exact test set: mean 0.499, sd 0.023,
 | MiniLM (all-MiniLM-L6-v2, mean-pooled) | 0.528 ~ | 0.534 ~ | 0.33–0.35 |
 | DistilBERT (mean-pooled, untrained head) | 0.507 ~ | 0.514 ~ | 0.33 |
 
-`~` = inside the null band. TF-IDF's alpha landed at 0.3, the low edge of v1's grid; v1's CV curve
-is flat over 0.3–10, and test accuracy over alpha 0.1–3 is 0.565–0.586 — always outside the band.
+`~` = inside the null band. TF-IDF's alpha landed at 0.3, the low edge of v1's grid. v1's CV curve
+is flat over 0.3–10 (raw: within-creator Spearman 0.106 / 0.107 / 0.108 / 0.105 at α 0.3 / 1 / 3 / 10),
+so the choice is a near-tie. Test accuracy as a function of α — a sensitivity read only, test chose
+nothing (v1 protocol, vectoriser fit on train):
+
+| α | 0.1 | 0.3 | 1 | 3 | 10 | 30 |
+|---|---|---|---|---|---|---|
+| raw | 0.574 | 0.586 | 0.582 | 0.565 | 0.549 | 0.538 ~ |
+| creator_resid | 0.566 | 0.572 | 0.576 | 0.571 | 0.551 | 0.538 ~ |
+
+Over the near-tied range (0.1–3) TF-IDF stays at 0.565–0.586, outside the band; past α 10 it falls into
+it. So the 0.576 bar carries about ±0.015 of selection noise, and v1's within-creator signal lives in
+weights that heavy shrinkage removes.
 
 ### B–D. Frozen MiniLM → head, 5 seeds (early-stopped on validation loss)
 
@@ -278,8 +289,8 @@ but InfoNCE (0.014), so selection is not what moves these numbers.
    or the objective.
 2. **It is not specific to BERT.** TF-IDF compressed to 384 dense dimensions fails the same way.
    Dense features carry *more* between-creator signal than TF-IDF (marginal ρ 0.33–0.37 vs 0.27–0.30)
-   and no within-creator signal. Attribution on the deployed model (see the CTA ablation on
-   `research/M3-cta-excluded-ranking`) puts v1's within-creator decisions on common function and
+   and no within-creator signal. Attribution on the deployed model (§6 on
+   `research/M3-cta-excluded-ranking`, `src/scorer/cta_ablation.py`) puts v1's within-creator decisions on common function and
    discourse words — register, not topic — which is the variation semantic encoders are trained to
    ignore. This is an explanation consistent with the numbers, not a tested one.
 3. **The listwise and Spearman objectives did nothing.** All four ranking losses sit at chance and cut
