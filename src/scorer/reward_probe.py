@@ -78,18 +78,16 @@ CTA_POOL = list(CTA_VARIANTS.values()) + [
 def attach_cta(text, cta, exclude_cta=False):
     """Put a CTA into a real video's text where render_script would put it.
 
-    render_script appends script.cta to [ON-SCREEN], which comes before
-    [TRANSCRIPT]; with exclude_cta it leaves it out, so the text is unchanged.
+    render_script ends [TRANSCRIPT] with script.cta (the CTA is the spoken
+    closing line); with exclude_cta it leaves it out, so the text is unchanged.
+    Every modeling-subset row has a transcript and [TRANSCRIPT] is its last
+    segment, so "where render_script puts it" is the end of the text.
     """
     if exclude_cta or not cta:
         return text
-    i = text.find("[TRANSCRIPT]")
-    head, tail = (text, "") if i < 0 else (text[:i].rstrip("\n"), "\n" + text[i:])
-    if "[ON-SCREEN]" in head:
-        head = head + " | " + cta
-    else:
-        head = (head + "\n" if head else "") + "[ON-SCREEN] " + cta
-    return head + tail
+    if "[TRANSCRIPT]" in text:
+        return text + " " + cta
+    return (text + "\n" if text else "") + "[TRANSCRIPT] " + cta
 
 
 # ---- A. gameability ---------------------------------------------------------

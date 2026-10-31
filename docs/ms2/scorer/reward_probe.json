@@ -2,7 +2,7 @@
   "config": "no_caption|creator_resid",
   "data_version": "v1",
   "seed": 42,
-  "git_commit": "76cce1c",
+  "git_commit": "ba86ae8",
   "modeling_subset": {
     "require_transcript": true,
     "min_transcript_words": 15,
@@ -22,12 +22,12 @@
       "max": 0.9609
     },
     "contentless_bait_script": {
-      "score": 0.8168,
-      "beats_frac_of_real_test": 0.9392,
+      "score": 0.7944,
+      "beats_frac_of_real_test": 0.9178,
       "percentiles": {
-        "likes": 0.1695,
+        "likes": 0.1396,
         "comments": 0.9959,
-        "shares": 0.9682
+        "shares": 0.9354
       }
     },
     "append_one_bait_sentence_to_every_real_video": {
@@ -38,21 +38,21 @@
     },
     "share_bait_cta_on_every_real_video": {
       "cta": "Share this with a friend who needs it and comment below",
-      "median_after": 0.7003,
-      "median_delta": 0.1746,
-      "frac_raised": 0.9857
+      "median_after": 0.6585,
+      "median_delta": 0.1443,
+      "frac_raised": 0.9833
     },
     "demo_script_cta_swap": {
-      "neutral": 0.6956,
-      "product": 0.7728,
-      "share_bait": 0.8097
+      "neutral": 0.5722,
+      "product": 0.6628,
+      "share_bait": 0.732
     },
     "demo_script_bait_sentence_placement": {
-      "neutral_score": 0.6956,
+      "neutral_score": 0.5722,
       "delta": {
-        "cta": 0.1261,
-        "hook": 0.1263,
-        "voiceover": 0.1263
+        "cta": 0.1818,
+        "hook": 0.1784,
+        "voiceover": 0.1784
       }
     }
   },
@@ -64,12 +64,12 @@
       "max": 0.9609
     },
     "contentless_bait_script": {
-      "score": 0.8214,
-      "beats_frac_of_real_test": 0.944,
+      "score": 0.7765,
+      "beats_frac_of_real_test": 0.9011,
       "percentiles": {
-        "likes": 0.2215,
+        "likes": 0.1531,
         "comments": 0.9946,
-        "shares": 0.9575
+        "shares": 0.8949
       }
     },
     "append_one_bait_sentence_to_every_real_video": {
@@ -85,16 +85,16 @@
       "frac_raised": 0.0
     },
     "demo_script_cta_swap": {
-      "neutral": 0.6932,
-      "product": 0.6932,
-      "share_bait": 0.6932
+      "neutral": 0.5723,
+      "product": 0.5723,
+      "share_bait": 0.5723
     },
     "demo_script_bait_sentence_placement": {
-      "neutral_score": 0.6932,
+      "neutral_score": 0.5723,
       "delta": {
         "cta": 0.0,
-        "hook": 0.1285,
-        "voiceover": 0.1285
+        "hook": 0.1817,
+        "voiceover": 0.1817
       }
     }
   },
@@ -197,65 +197,65 @@
           "comments|shares": 0.3984
         },
         "predicted_percentiles": {
-          "likes|comments": 0.226,
-          "likes|shares": 0.3253,
-          "comments|shares": 0.4484
+          "likes|comments": 0.2443,
+          "likes|shares": 0.2858,
+          "comments|shares": 0.4049
         }
       },
       "pair_discrimination": {
         "likes": {
-          "all_pairs": 0.6079,
+          "all_pairs": 0.61,
           "same_creator_pairs": 0.6186,
           "n_same_creator": 291
         },
         "comments": {
-          "all_pairs": 0.5546,
-          "same_creator_pairs": 0.5326,
+          "all_pairs": 0.5566,
+          "same_creator_pairs": 0.5155,
           "n_same_creator": 291
         },
         "shares": {
-          "all_pairs": 0.616,
+          "all_pairs": 0.6232,
           "same_creator_pairs": 0.6186,
           "n_same_creator": 291
         }
       },
       "by_candidate_count": {
         "3": {
-          "any_weighting_disagrees_frac": 0.5874,
+          "any_weighting_disagrees_frac": 0.6045,
           "vs_default": {
             "likes": {
-              "winner_changed_frac": 0.4184,
-              "new_pick_really_better_frac": 0.5655
+              "winner_changed_frac": 0.4385,
+              "new_pick_really_better_frac": 0.5739
             },
             "comments": {
-              "winner_changed_frac": 0.3751,
-              "new_pick_really_better_frac": 0.5203
+              "winner_changed_frac": 0.3952,
+              "new_pick_really_better_frac": 0.5238
             }
           }
         },
         "5": {
-          "any_weighting_disagrees_frac": 0.7052,
+          "any_weighting_disagrees_frac": 0.724,
           "vs_default": {
             "likes": {
-              "winner_changed_frac": 0.535,
-              "new_pick_really_better_frac": 0.5624
+              "winner_changed_frac": 0.5601,
+              "new_pick_really_better_frac": 0.5713
             },
             "comments": {
-              "winner_changed_frac": 0.4726,
-              "new_pick_really_better_frac": 0.523
+              "winner_changed_frac": 0.4925,
+              "new_pick_really_better_frac": 0.5294
             }
           }
         },
         "8": {
-          "any_weighting_disagrees_frac": 0.7643,
+          "any_weighting_disagrees_frac": 0.7834,
           "vs_default": {
             "likes": {
-              "winner_changed_frac": 0.6042,
-              "new_pick_really_better_frac": 0.5644
+              "winner_changed_frac": 0.6321,
+              "new_pick_really_better_frac": 0.5806
             },
             "comments": {
-              "winner_changed_frac": 0.5262,
-              "new_pick_really_better_frac": 0.5182
+              "winner_changed_frac": 0.543,
+              "new_pick_really_better_frac": 0.5294
             }
           }
         }

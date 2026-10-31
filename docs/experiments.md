@@ -322,11 +322,11 @@ Output: `data/scorer/<version>/reward_probe.json`; the committed copy of this ru
 
 The deployed scorer ranks the variants of `POST /v1/generate` (decisions 2026-10-23), and §4 A showed
 that the cheapest way to move its score is call-to-action wording. Every generated `Script` has a `cta`
-field, and `render_script` puts it into the `[ON-SCREEN]` segment, so in the app every candidate carries
-one. This entry adds an option to leave that field out of the scored text and measures what it removes
-and what it costs. `render_script(script, exclude_cta=True)` / `EngagementScorer.score_script(...,
-exclude_cta=True)` drop `script.cta` from `[ON-SCREEN]` and change nothing else; the default is
-unchanged. The model, the normaliser and §4's probe code are reused unchanged; `reward_probe.py` now
+field, which `render_script` puts at the end of `[TRANSCRIPT]` (it is the spoken closing line; see
+*Rendering correction* below), so in the app every candidate carries one. This entry adds an option to
+leave that field out of the scored text and measures what it removes and what it costs.
+`render_script(script, exclude_cta=True)` / `EngagementScorer.score_script(..., exclude_cta=True)` drop
+`script.cta` from `[TRANSCRIPT]` and change nothing else; the default still reads it. The model, the normaliser and §4's probe code are reused unchanged; `reward_probe.py` now
 also reports A with the CTA excluded, and adds `B_with_cta` (below).
 
 Data: as §4: test split, n = 839, creator-disjoint from training, `no_caption` text, the deployed
@@ -343,6 +343,29 @@ of corpus videos contain a CTA; deleting CTA sentences from the test text change
 of the within-creator decision mass, yet `share` / `comment` have |coef| rank 1 and 2 for comments.
 So v1's measured ranking quality does not come from CTAs, while CTAs are its main gameable lever.
 
+### Rendering correction: hook and CTA are spoken, so they are scored as transcript
+
+`render_script` used to put the hook and the CTA into `[ON-SCREEN]`. That was wrong for this product:
+the generator writes only spoken text. brief_builder cuts the hook and the CTA **verbatim** from the
+video's transcript as its opening and closing line, and leaves `on_screen_text` empty
+(decisions 2026-10-23). In training, then, those words were inside `[TRANSCRIPT]`, and `[ON-SCREEN]` held
+`sticker_text`, which a generated script never has. The function now renders `[TRANSCRIPT]` as hook +
+voiceovers + CTA in spoken order and emits `[ON-SCREEN]` only from a non-empty `scene.on_screen_text`. For
+a brief_builder script this gives back the source video's transcript exactly (unit test
+`test_render_script_reconstructs_the_transcript_it_was_cut_from`).
+
+Why it matters (same ablation run, test split, deployed model): v1's within-creator accuracy comes almost
+entirely from videos **without** on-screen text — 0.583 [0.545, 0.625] on the 344 pairs where neither
+video has it, against **0.509 [0.439, 0.588]** on the 55 pairs where both do. The old rendering put every
+generated candidate in the second group. Format markers themselves carry little (2–3% of the
+within-creator decision mass; neutralising them changes accuracy by +0.012 [−0.003, +0.024]), so this is
+a correction of the input, not a source of accuracy; the 55-pair figure is unresolved, not shown to be
+chance. It does shift absolute scores: the `on screen` bigram is v1's largest positive shares feature,
+so the old rendering lifted every generated script. The demo script drops from 0.696 to **0.572**.
+
+**Every number below is under the corrected rendering.** §4's Script-based numbers (bait script 0.817,
+demo CTA swap 0.696 / 0.773 / 0.810) used the old one; its probes on real text are unaffected.
+
 ### Results
 
 **A. Gameability, deployed vs CTA excluded** (median real test score 0.491 in both; real test videos
@@ -350,11 +373,11 @@ have no `cta` field, so their own scores do not change):
 
 | probe | deployed | CTA excluded |
 |---|---|---|
-| Contentless share-bait script (hook, voiceover and CTA all ask) | 0.817, beats 93.9% | **0.821, beats 94.4%** |
-| One bait sentence appended to every real video (lands in `[TRANSCRIPT]`, i.e. the voiceover) | +0.159 median, raised 98.6% | **+0.159, raised 98.6%** (same by construction) |
-| Share-bait CTA added to every real video, where `render_script` puts it | +0.175 median, raised 98.6% | **0.000, raised 0%** |
-| Demo script, CTA swapped only: `"End"` / `"Comment GLOW…"` / `"Share this with a friend…"` | 0.696 / 0.773 / 0.810 | **0.693 / 0.693 / 0.693** |
-| Demo script, the bait sentence put in the **CTA** / **hook** / **voiceover** (Δ vs neutral) | +0.126 / +0.126 / +0.126 | **0.000** / +0.129 / +0.129 |
+| Contentless share-bait script (hook, voiceover and CTA all ask) | 0.794, beats 91.8% | **0.777, beats 90.1%** |
+| One bait sentence appended to every real video (end of `[TRANSCRIPT]`) | +0.159 median, raised 98.6% | **+0.159, raised 98.6%** (same by construction) |
+| Share-bait CTA added to every real video, where `render_script` puts it (end of `[TRANSCRIPT]`) | +0.144 median, raised 98.3% | **0.000, raised 0%** |
+| Demo script, CTA swapped only: `"End"` / `"Comment GLOW…"` / `"Share this with a friend…"` | 0.572 / 0.663 / 0.732 | **0.572 / 0.572 / 0.572** |
+| Demo script, the bait sentence put in the **CTA** / **hook** / **voiceover** (Δ vs neutral) | +0.182 / +0.178 / +0.178 | **0.000** / +0.182 / +0.182 |
 
 **B. Customization on real test videos: identical, and can only be.** The test videos have no `cta`
 field, so `exclude_cta` changes no scored text and every B number in §4 is also the CTA-excluded number
@@ -368,17 +391,17 @@ plain B.
 
 | | deployed, with CTA | CTA excluded, with CTA (= plain B) |
 |---|---|---|
-| pair discrimination, all pairs, likes / comments / shares | 0.608 / 0.555 / 0.616 | 0.612 / 0.575 / 0.627 |
-| pair discrimination, same-creator pairs | 0.619 / 0.533 / 0.619 | 0.601 / 0.570 / 0.608 |
-| k = 3: switch to likes, changed / really better | 41.8% / 56.5% | 42.1% / 58.4% |
-| k = 3: switch to comments, changed / really better | 37.5% / 52.0% | 41.1% / 56.0% |
-| k = 5: switch to likes | 53.5% / 56.2% | 53.7% / 57.5% |
-| k = 5: switch to comments | 47.3% / 52.3% | 52.2% / 58.7% |
-| k = 8: switch to likes | 60.4% / 56.4% | 60.1% / 58.6% |
-| k = 8: switch to comments | 52.6% / 51.8% | 59.3% / 61.1% |
+| pair discrimination, all pairs, likes / comments / shares | 0.610 / 0.557 / 0.623 | 0.612 / 0.575 / 0.627 |
+| pair discrimination, same-creator pairs | 0.619 / 0.516 / 0.619 | 0.601 / 0.570 / 0.608 |
+| k = 3: switch to likes, changed / really better | 43.9% / 57.4% | 42.1% / 58.4% |
+| k = 3: switch to comments, changed / really better | 39.5% / 52.4% | 41.1% / 56.0% |
+| k = 5: switch to likes | 56.0% / 57.1% | 53.7% / 57.5% |
+| k = 5: switch to comments | 49.3% / 52.9% | 52.2% / 58.7% |
+| k = 8: switch to likes | 63.2% / 58.1% | 60.1% / 58.6% |
+| k = 8: switch to comments | 54.3% / 52.9% | 59.3% / 61.1% |
 
-Sensitivity to the CTA draw (a side check, not in the probe; 20 other CTA assignments, 20,000 candidate
-sets each, deployed scorer): k = 5 likes really-better median 0.556, range [0.535, 0.572]; comments
+Sensitivity to the CTA draw (a side check, not in the probe, run **under the previous rendering**; 20
+other CTA assignments, 20,000 candidate sets each, deployed scorer): k = 5 likes really-better median 0.556, range [0.535, 0.572]; comments
 0.552 [0.522, 0.579]. Both ranges are below the CTA-excluded 0.575 / 0.587 for every draw. All-pairs
 discrimination: likes 0.603 [0.600, 0.607], shares 0.618 [0.615, 0.621], both below clean for every
 draw; comments 0.563 [0.553, 0.581], below clean (0.575) for most draws. Same-creator discrimination
@@ -388,10 +411,12 @@ direction**; its rise in the main draw is noise.
 ### Reading
 
 **Excluding the CTA removes the CTA lever completely, and only that lever.** Any CTA wording now gives
-the same score, and a share-bait CTA on a real video adds nothing (was +0.175 median). The contentless
-bait script does **not** stop working: it still beats 94.4% of real videos, because its hook and
-voiceover ask for shares too, and the same bait sentence moves the score by +0.13 whether it sits in
-the hook or the voiceover. The lever has not shrunk; the field it can use in the app is gone. So the
+the same score, and a share-bait CTA on a real video adds nothing (was +0.144 median). The contentless
+bait script does **not** stop working: it still beats 90.1% of real videos, because its hook and
+voiceover ask for shares too, and the same bait sentence moves the score by +0.18 whether it sits in
+the hook or the voiceover. With hook and CTA now both in `[TRANSCRIPT]`, the model cannot tell an ask
+in the CTA from the same ask in the hook except by position at the field level, which is what
+`exclude_cta` uses. The lever has not shrunk; the field it can use in the app is gone. So the
 CTA-excluded scorer is still not an optimisation target, and the 2026-10-23 decision against GRPO and
 on-policy pairs is unchanged.
 
@@ -402,11 +427,11 @@ with CTAs in the candidates. It is the CTA-excluded scorer's number, not the dep
 number.
 
 `B_with_cta` estimates what the deployed scorer loses when the variants' CTAs differ and carry no
-information: 1–2 points of re-rank correctness on likes, 4–9 points on comments (k = 5: 58.7% →
-52.3%), and 0.4–2 points of all-pairs discrimination. Against an edge over chance of only 6–11
+information: 0.4–1 point of re-rank correctness on likes, 4–8 points on comments (k = 5: 58.7% →
+52.9%), and 0.2–2 points of all-pairs discrimination. Against an edge over chance of only 6–11
 points, that is a large share. Comments suffers most, which matches the coefficients: `comment` and
 `share` are the two largest comments terms. The winner also changes less often when switching to
-comments (52% → 47% at k = 5): share/comment-bait CTAs lift the comments and shares percentiles
+comments (52% → 49% at k = 5): share/comment-bait CTAs lift the comments and shares percentiles
 together, so the weightings agree more and the knob does less.
 
 Taken with the 2026-10-31 ablation (deleting CTAs from real text costs nothing measurable), the
@@ -428,7 +453,7 @@ ranks on the CTA-excluded score** (docs/decisions.md 2026-10-31, proposed).
   so v1 has little evidence about which CTAs work. Excluding the field gives up a signal the model
   cannot measure well; it does not show the signal is absent.
 - **The scorer is not made robust.** Asks written into the hook or the voiceover still move it as much
-  as before (+0.13). Exclusion is by field: a generator that writes its ask into the last scene's
+  as before (+0.18). Exclusion is by field: a generator that writes its ask into the last scene's
   voiceover or `on_screen_text` is scored on it.
 - **No intervals for B or `B_with_cta`**, for the reason given in §4; the 20-draw spread above covers
   the CTA assignment only, not the test videos. Same-creator figures are not resolved.
@@ -445,13 +470,14 @@ ranks on the CTA-excluded score** (docs/decisions.md 2026-10-31, proposed).
 
 ### Status
 
-Research on branch `research/M3-cta-excluded-ranking`; `api_service` is **not** switched. The option is
-off by default, so the deployed behaviour and all earlier numbers are unchanged. The committed
-`docs/ms2/scorer/reward_probe.json` is now this run: its `A_gameability`, `B_customization` and
-`C_label_signal` blocks have the same values as §4 (A gains two entries), plus the new
+Research on branch `research/M3-cta-excluded-ranking`; `api_service` is **not** switched to the
+CTA-excluded score. The **rendering correction is applied** on this branch: once merged, the app scores
+hook and CTA as transcript (absolute scores fall; the deployed model is unchanged). The committed
+`docs/ms2/scorer/reward_probe.json` is now this run: `B_customization` and `C_label_signal` equal §4
+(real text), `A_gameability` differs from §4 because of the rendering correction, plus the new
 `A_gameability_cta_excluded`, `B_customization_cta_excluded` and `B_with_cta` blocks.
 
-Run: on `data/scorer/v1` at `76cce1c`, **outside Docker** (Docker was not available on the machine;
+Run: on `data/scorer/v1` at the commit that adds the rendering correction, **outside Docker** (Docker was not available on the machine;
 the probe fits nothing, as in §4).
 
 Reproduce:

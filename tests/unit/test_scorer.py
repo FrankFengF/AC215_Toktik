@@ -93,13 +93,48 @@ def test_render_script_tolerates_malformed_scenes():
         {"scenes": [None, "not a dict", {"voiceover": "kept"}]})
 
 
+def test_render_script_hook_and_cta_are_spoken():
+    """Hook and CTA are the transcript's opening and closing lines (brief_builder
+    cuts them verbatim), so they belong in [TRANSCRIPT], in spoken order."""
+    out = score_mod.render_script(score_mod.DEMO_SCRIPT)
+    seg = dict(line.split("] ", 1) for line in out.split("\n"))
+    d = score_mod.DEMO_SCRIPT
+    assert seg["[TRANSCRIPT"] == " ".join(
+        [d["hook"]["text"]] + [s["voiceover"] for s in d["scenes"]] + [d["cta"]["text"]])
+    assert d["hook"]["text"] not in seg["[ON-SCREEN"]
+    assert d["cta"]["text"] not in seg["[ON-SCREEN"]
+    assert seg["[ON-SCREEN"] == "day 1 vs day 7 | order matters"
+
+
+def test_render_script_without_overlays_has_no_on_screen_segment():
+    """What the generator actually produces: on_screen_text is always empty."""
+    script = {"hook": {"text": "POV"}, "cta": {"text": "Comment GLOW"},
+              "scenes": [{"voiceover": "spoken", "on_screen_text": ""}], "hashtags": ["#a"]}
+    assert score_mod.render_script(script) == "[HASHTAGS] #a\n[TRANSCRIPT] POV spoken Comment GLOW"
+
+
+def test_render_script_reconstructs_the_transcript_it_was_cut_from():
+    """brief_builder covers the whole transcript verbatim with hook / scenes /
+    cta, so rendering one of its scripts gives back the text the scorer was
+    trained on for that video -- train and serve see the same input."""
+    transcript = ("Stop scrolling if your skin feels dry. I tried this serum for a week. "
+                  "Here is what changed. Comment GLOW and I will send the link.")
+    words = transcript.split()
+    script = {"hook": {"text": " ".join(words[:5])},
+              "scenes": [{"voiceover": " ".join(words[5:12])},
+                         {"voiceover": " ".join(words[12:16])}],
+              "cta": {"text": " ".join(words[16:])}}
+    assert score_mod.render_script(script) == "[TRANSCRIPT] " + transcript
+
+
 def test_render_script_exclude_cta_drops_only_the_cta():
-    """Same text as the default with the ' | <cta>' tail of [ON-SCREEN] removed."""
+    """Same text as the default with the ' <cta>' tail of [TRANSCRIPT] removed."""
     cta = score_mod.DEMO_SCRIPT["cta"]["text"]
     full = score_mod.render_script(score_mod.DEMO_SCRIPT)
     out = score_mod.render_script(score_mod.DEMO_SCRIPT, exclude_cta=True)
     assert cta not in out
-    assert out == full.replace(" | " + cta, "")
+    assert full.endswith(" " + cta)
+    assert out == full[: -len(" " + cta)]
 
 
 def test_render_script_exclude_cta_keeps_asks_outside_the_cta():
@@ -107,7 +142,7 @@ def test_render_script_exclude_cta_keeps_asks_outside_the_cta():
     script = {"hook": {"text": "share this now"}, "cta": {"text": "Comment GLOW"},
               "scenes": [{"voiceover": "tag a friend"}]}
     assert score_mod.render_script(script, exclude_cta=True) == \
-        "[ON-SCREEN] share this now\n[TRANSCRIPT] tag a friend"
+        "[TRANSCRIPT] share this now tag a friend"
 
 
 def test_render_script_exclude_cta_of_cta_only_script_is_empty():

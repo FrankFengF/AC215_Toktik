@@ -46,17 +46,28 @@ def render_script(script, exclude_cta=False):
 
     Segment mapping, and why:
       [HASHTAGS]   script.hashtags       direct equivalent
-      [ON-SCREEN]  hook + on_screen_text + cta
-                   what a viewer reads on screen; sticker_text was the
-                   training-side source of this segment
-      [TRANSCRIPT] the voiceovers joined
-                   transcript is ASR of the spoken audio, voiceover IS the
-                   spoken audio -- one observed, one generated
+      [ON-SCREEN]  scene.on_screen_text  the overlay; sticker_text was the
+                   training-side source of this segment. brief_builder leaves
+                   it empty (docs/decisions.md 2026-10-23), so a generated
+                   script normally has no [ON-SCREEN] at all
+      [TRANSCRIPT] hook + voiceovers + cta, in that order
+                   transcript is ASR of the spoken audio. The hook and the CTA
+                   are SPOKEN lines: brief_builder cuts them verbatim from the
+                   transcript as its opening and closing line, so in training
+                   they were inside [TRANSCRIPT], and that is where they go here.
+                   For a script built from a real video this reproduces the
+                   video's transcript.
+
+    Putting hook and CTA under [ON-SCREEN] instead, as this function used to,
+    made every generated candidate look to the model like a video with sticker
+    text -- a minority format (31% of the subset) on which v1's within-creator
+    accuracy is unresolved (0.509 [0.44, 0.59] on 55 test pairs, against 0.583
+    on the 344 pairs with no on-screen text).
 
     There is deliberately no [CAPTION]: a generated script has none, and
     inventing one would paper over the train/serve gap instead of exposing it.
 
-    exclude_cta=True leaves script.cta out of [ON-SCREEN] and changes nothing
+    exclude_cta=True leaves script.cta out of [TRANSCRIPT] and changes nothing
     else. Every generated script has a CTA, it is where the score is cheapest to
     game (reward_probe.py section A), and only 3.3% of the corpus contains one,
     so the model's measured ranking quality does not rest on it
@@ -71,23 +82,18 @@ def render_script(script, exclude_cta=False):
     if tags:
         parts.append("[HASHTAGS] " + " ".join(str(t) for t in tags))
 
-    on_screen = []
-    hook = script.get("hook") or {}
-    if isinstance(hook, dict) and hook.get("text"):
-        on_screen.append(str(hook["text"]))
-    for s in script.get("scenes") or []:
-        if isinstance(s, dict) and s.get("on_screen_text"):
-            on_screen.append(str(s["on_screen_text"]))
-    cta = {} if exclude_cta else (script.get("cta") or {})
-    if isinstance(cta, dict) and cta.get("text"):
-        on_screen.append(str(cta["text"]))
+    scenes = [s for s in (script.get("scenes") or []) if isinstance(s, dict)]
+    on_screen = [str(s["on_screen_text"]) for s in scenes if s.get("on_screen_text")]
     if on_screen:
         parts.append("[ON-SCREEN] " + " | ".join(on_screen))
 
-    voice = [str(s["voiceover"]) for s in (script.get("scenes") or [])
-             if isinstance(s, dict) and s.get("voiceover")]
-    if voice:
-        parts.append("[TRANSCRIPT] " + " ".join(voice))
+    hook = script.get("hook") or {}
+    cta = {} if exclude_cta else (script.get("cta") or {})
+    spoken = ([str(hook["text"])] if isinstance(hook, dict) and hook.get("text") else []) \
+        + [str(s["voiceover"]) for s in scenes if s.get("voiceover")] \
+        + ([str(cta["text"])] if isinstance(cta, dict) and cta.get("text") else [])
+    if spoken:
+        parts.append("[TRANSCRIPT] " + " ".join(spoken))
 
     # preprocess joins segments with newlines; match it exactly
     return "\n".join(parts).strip()
