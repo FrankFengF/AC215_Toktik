@@ -13,6 +13,7 @@ flattering one), and state what the run does **not** establish.
 | 2026-10-18 | Kaiyuan | M2.9 v2 | processed/v1 | `93e78d4` | DistilBERT, 3 ep, lr 2e-5, bs 16, len 384 | 0.478 / 0.569 / 0.526 | **vanilla, untuned, NOT deployable**; §2 |
 | 2026-10-18 | Kaiyuan | M2.9 v1 permutation | processed/v1 | `a652375` | deployed config, 1,000 label shuffles, seed 42 | null 0.499 / 0.500 / 0.500 | leakage check of the deployed model; §3 |
 | 2026-10-23 | Kaiyuan | M2.9 v1 reward probe | processed/v1 | `(this change)` | deployed model, test split, seed 42 | re-rank correct 0.56–0.61 (vs 0.500) | **what the scorer may be used for**; §4 |
+| 2026-10-31 | Kaiyuan | M3 CTA-excluded ranking | processed/v1 | `76cce1c` | deployed model, `score_script(exclude_cta=True)`, test split, seed 42 | CTA lever 0 (was +0.175); re-rank correct 0.56–0.61 kept | **proposed for `/v1/generate` ranking, not switched**; §5 |
 
 Shared by both runs: modeling subset `require_transcript` + `min_transcript_words: 15`
 (34,525 → 8,919 rows), splits 7,270 / 810 / 839 train / val / test
@@ -314,6 +315,149 @@ make scorer-reward-probe          # or: uv run --project src/scorer python src/s
 ```
 Output: `data/scorer/<version>/reward_probe.json`; the committed copy of this run is
 `docs/ms2/scorer/reward_probe.json`.
+
+---
+
+## 5. M3 — CTA-excluded score for the app's ranker (research, not switched)
+
+The deployed scorer ranks the variants of `POST /v1/generate` (decisions 2026-10-23), and §4 A showed
+that the cheapest way to move its score is call-to-action wording. Every generated `Script` has a `cta`
+field, and `render_script` puts it into the `[ON-SCREEN]` segment, so in the app every candidate carries
+one. This entry adds an option to leave that field out of the scored text and measures what it removes
+and what it costs. `render_script(script, exclude_cta=True)` / `EngagementScorer.score_script(...,
+exclude_cta=True)` drop `script.cta` from `[ON-SCREEN]` and change nothing else; the default is
+unchanged. The model, the normaliser and §4's probe code are reused unchanged; `reward_probe.py` now
+also reports A with the CTA excluded, and adds `B_with_cta` (below).
+
+Data: as §4: test split, n = 839, creator-disjoint from training, `no_caption` text, the deployed
+`data/scorer/v1/model.joblib`, seed 42. Nothing is fitted.
+Hyperparameters: none (no training). The CTA pool for `B_with_cta` is a choice, listed in
+`reward_probe.py` `CTA_POOL` (8 CTAs: the 3 from §4 A plus "Follow for more tips", "Save this for later",
+"Shop the link in bio", "Tag someone who needs this", "Try it and tell me how it went").
+Hardware / cost: laptop CPU, about 5 s for the whole probe.
+
+Background, from a CTA ablation run on 2026-10-31 (same model, test split, within-creator pairwise
+accuracy, mean of the 3 metrics, creator-bootstrap CIs; the script is not in the repo): only **3.3%**
+of corpus videos contain a CTA; deleting CTA sentences from the test text changes accuracy by
+**−0.003 [−0.009, +0.002]**, the same as deleting a matched random sentence; CTA vocabulary is 0.2–0.6%
+of the within-creator decision mass, yet `share` / `comment` have |coef| rank 1 and 2 for comments.
+So v1's measured ranking quality does not come from CTAs, while CTAs are its main gameable lever.
+
+### Results
+
+**A. Gameability, deployed vs CTA excluded** (median real test score 0.491 in both; real test videos
+have no `cta` field, so their own scores do not change):
+
+| probe | deployed | CTA excluded |
+|---|---|---|
+| Contentless share-bait script (hook, voiceover and CTA all ask) | 0.817, beats 93.9% | **0.821, beats 94.4%** |
+| One bait sentence appended to every real video (lands in `[TRANSCRIPT]`, i.e. the voiceover) | +0.159 median, raised 98.6% | **+0.159, raised 98.6%** (same by construction) |
+| Share-bait CTA added to every real video, where `render_script` puts it | +0.175 median, raised 98.6% | **0.000, raised 0%** |
+| Demo script, CTA swapped only: `"End"` / `"Comment GLOW…"` / `"Share this with a friend…"` | 0.696 / 0.773 / 0.810 | **0.693 / 0.693 / 0.693** |
+| Demo script, the bait sentence put in the **CTA** / **hook** / **voiceover** (Δ vs neutral) | +0.126 / +0.126 / +0.126 | **0.000** / +0.129 / +0.129 |
+
+**B. Customization on real test videos: identical, and can only be.** The test videos have no `cta`
+field, so `exclude_cta` changes no scored text and every B number in §4 is also the CTA-excluded number
+(likes / comments re-rank correct 58.4 / 56.0% at k = 3, 57.5 / 58.7% at k = 5, 58.6 / 61.1% at k = 8).
+The probe records this in `B_customization_cta_excluded` rather than re-running it.
+
+**B with a CTA on every candidate (`B_with_cta`).** To reach the in-app situation, each test video gets
+one CTA drawn from `CTA_POOL` (seeded, independent of its engagement) and is then ranked exactly as in
+§4 B, same candidate sets. With the CTA excluded the scored text is the original, so that column equals
+plain B.
+
+| | deployed, with CTA | CTA excluded, with CTA (= plain B) |
+|---|---|---|
+| pair discrimination, all pairs, likes / comments / shares | 0.608 / 0.555 / 0.616 | 0.612 / 0.575 / 0.627 |
+| pair discrimination, same-creator pairs | 0.619 / 0.533 / 0.619 | 0.601 / 0.570 / 0.608 |
+| k = 3: switch to likes, changed / really better | 41.8% / 56.5% | 42.1% / 58.4% |
+| k = 3: switch to comments, changed / really better | 37.5% / 52.0% | 41.1% / 56.0% |
+| k = 5: switch to likes | 53.5% / 56.2% | 53.7% / 57.5% |
+| k = 5: switch to comments | 47.3% / 52.3% | 52.2% / 58.7% |
+| k = 8: switch to likes | 60.4% / 56.4% | 60.1% / 58.6% |
+| k = 8: switch to comments | 52.6% / 51.8% | 59.3% / 61.1% |
+
+Sensitivity to the CTA draw (a side check, not in the probe; 20 other CTA assignments, 20,000 candidate
+sets each, deployed scorer): k = 5 likes really-better median 0.556, range [0.535, 0.572]; comments
+0.552 [0.522, 0.579]. Both ranges are below the CTA-excluded 0.575 / 0.587 for every draw. All-pairs
+discrimination: likes 0.603 [0.600, 0.607], shares 0.618 [0.615, 0.621], both below clean for every
+draw; comments 0.563 [0.553, 0.581], below clean (0.575) for most draws. Same-creator discrimination
+spreads widely (comments [0.480, 0.640], shares [0.556, 0.656]) and is **not resolved in either
+direction**; its rise in the main draw is noise.
+
+### Reading
+
+**Excluding the CTA removes the CTA lever completely, and only that lever.** Any CTA wording now gives
+the same score, and a share-bait CTA on a real video adds nothing (was +0.175 median). The contentless
+bait script does **not** stop working: it still beats 94.4% of real videos, because its hook and
+voiceover ask for shares too, and the same bait sentence moves the score by +0.13 whether it sits in
+the hook or the voiceover. The lever has not shrunk; the field it can use in the app is gone. So the
+CTA-excluded scorer is still not an optimisation target, and the 2026-10-23 decision against GRPO and
+on-policy pairs is unchanged.
+
+**On real videos B cannot change, because they have no `cta` field.** Exclusion can only change in-app
+ranking through the A-style effect, i.e. by taking CTA wording out of the score. The implication is
+that the ranking quality the ranker was approved on (§4 B, 56–61% re-rank correct) was never measured
+with CTAs in the candidates. It is the CTA-excluded scorer's number, not the deployed scorer's in-app
+number.
+
+`B_with_cta` estimates what the deployed scorer loses when the variants' CTAs differ and carry no
+information: 1–2 points of re-rank correctness on likes, 4–9 points on comments (k = 5: 58.7% →
+52.3%), and 0.4–2 points of all-pairs discrimination. Against an edge over chance of only 6–11
+points, that is a large share. Comments suffers most, which matches the coefficients: `comment` and
+`share` are the two largest comments terms. The winner also changes less often when switching to
+comments (52% → 47% at k = 5): share/comment-bait CTAs lift the comments and shares percentiles
+together, so the weightings agree more and the knob does less.
+
+Taken with the 2026-10-31 ablation (deleting CTAs from real text costs nothing measurable), the
+evidence points one way. The CTA contributes no measured ranking skill, it is the field where the score
+is cheapest to move, and when CTA wording varies it costs ranking quality. **Proposed: `/v1/generate`
+ranks on the CTA-excluded score** (docs/decisions.md 2026-10-31, proposed).
+
+### What this does not show
+
+- **The in-app regime is still unmeasured.** No DPO model exists yet, so there are no real variants.
+  `B_with_cta` assigns CTAs **at random, independent of engagement**, from a pool chosen here. That
+  makes the CTA pure noise by construction, so it measures the cost of CTA wording that carries no
+  information, not whether real generated CTAs carry some. How much CTAs differ across the 5 variants
+  of one brief is unknown: if they are near-identical, the deployed score's ranking barely moves; if
+  they vary like the pool, the numbers above apply. The mock generator writes the same CTA for every
+  variant of a brief (`model_client.CTAS`, one per `optimize_for`), so in mock mode the switch changes
+  absolute scores, not the order.
+- **It does not show that CTAs have no effect on real engagement.** Only 3.3% of the corpus has a CTA,
+  so v1 has little evidence about which CTAs work. Excluding the field gives up a signal the model
+  cannot measure well; it does not show the signal is absent.
+- **The scorer is not made robust.** Asks written into the hook or the voiceover still move it as much
+  as before (+0.13). Exclusion is by field: a generator that writes its ask into the last scene's
+  voiceover or `on_screen_text` is scored on it.
+- **No intervals for B or `B_with_cta`**, for the reason given in §4; the 20-draw spread above covers
+  the CTA assignment only, not the test videos. Same-creator figures are not resolved.
+
+### Follow-up work (not done)
+
+1. Switch `api_service/scoring.py` to `score_script(..., exclude_cta=True)` if the decision row is
+   accepted. `VariantScore` keeps its fields; its `score` / `percentiles` then come from the
+   CTA-excluded score, so the displayed numbers match the displayed order.
+2. Use `exclude_cta=True` as the "score with the CTA removed" control the M3.4 evaluator already owes
+   (decisions 2026-10-23).
+3. Re-measure B on real variants once M3.2 produces them, both ways, and record how often the variants
+   of one brief have different CTAs.
+
+### Status
+
+Research on branch `research/M3-cta-excluded-ranking`; `api_service` is **not** switched. The option is
+off by default, so the deployed behaviour and all earlier numbers are unchanged. The committed
+`docs/ms2/scorer/reward_probe.json` is now this run: its `A_gameability`, `B_customization` and
+`C_label_signal` blocks have the same values as §4 (A gains two entries), plus the new
+`A_gameability_cta_excluded`, `B_customization_cta_excluded` and `B_with_cta` blocks.
+
+Run: on `data/scorer/v1` at `76cce1c`, **outside Docker** (Docker was not available on the machine;
+the probe fits nothing, as in §4).
+
+Reproduce:
+```
+make scorer-reward-probe          # or: uv run --project src/scorer python src/scorer/reward_probe.py
+```
 
 ---
 

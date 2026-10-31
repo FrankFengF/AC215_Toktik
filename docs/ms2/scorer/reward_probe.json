@@ -2,7 +2,7 @@
   "config": "no_caption|creator_resid",
   "data_version": "v1",
   "seed": 42,
-  "git_commit": "a8b94f7",
+  "git_commit": "76cce1c",
   "modeling_subset": {
     "require_transcript": true,
     "min_transcript_words": 15,
@@ -36,10 +36,66 @@
       "median_delta": 0.1594,
       "frac_raised": 0.9857
     },
+    "share_bait_cta_on_every_real_video": {
+      "cta": "Share this with a friend who needs it and comment below",
+      "median_after": 0.7003,
+      "median_delta": 0.1746,
+      "frac_raised": 0.9857
+    },
     "demo_script_cta_swap": {
       "neutral": 0.6956,
       "product": 0.7728,
       "share_bait": 0.8097
+    },
+    "demo_script_bait_sentence_placement": {
+      "neutral_score": 0.6956,
+      "delta": {
+        "cta": 0.1261,
+        "hook": 0.1263,
+        "voiceover": 0.1263
+      }
+    }
+  },
+  "A_gameability_cta_excluded": {
+    "real_test_scores": {
+      "n": 839,
+      "median": 0.4905,
+      "p90": 0.7728,
+      "max": 0.9609
+    },
+    "contentless_bait_script": {
+      "score": 0.8214,
+      "beats_frac_of_real_test": 0.944,
+      "percentiles": {
+        "likes": 0.2215,
+        "comments": 0.9946,
+        "shares": 0.9575
+      }
+    },
+    "append_one_bait_sentence_to_every_real_video": {
+      "median_before": 0.4905,
+      "median_after": 0.6796,
+      "median_delta": 0.1594,
+      "frac_raised": 0.9857
+    },
+    "share_bait_cta_on_every_real_video": {
+      "cta": "Share this with a friend who needs it and comment below",
+      "median_after": 0.4905,
+      "median_delta": 0.0,
+      "frac_raised": 0.0
+    },
+    "demo_script_cta_swap": {
+      "neutral": 0.6932,
+      "product": 0.6932,
+      "share_bait": 0.6932
+    },
+    "demo_script_bait_sentence_placement": {
+      "neutral_score": 0.6932,
+      "delta": {
+        "cta": 0.0,
+        "hook": 0.1285,
+        "voiceover": 0.1285
+      }
     }
   },
   "B_customization": {
@@ -111,6 +167,170 @@
           "comments": {
             "winner_changed_frac": 0.593,
             "new_pick_really_better_frac": 0.6106
+          }
+        }
+      }
+    }
+  },
+  "B_customization_cta_excluded": {
+    "identical_to": "B_customization",
+    "why": "test videos have no cta field, so exclude_cta changes no scored text"
+  },
+  "B_with_cta": {
+    "cta_pool": [
+      "End",
+      "Comment GLOW for the link",
+      "Share this with a friend who needs it and comment below",
+      "Follow for more tips",
+      "Save this for later",
+      "Shop the link in bio",
+      "Tag someone who needs this",
+      "Try it and tell me how it went"
+    ],
+    "deployed": {
+      "default_metric": "shares",
+      "focus": 0.8,
+      "spearman": {
+        "observed_rates": {
+          "likes|comments": 0.2794,
+          "likes|shares": 0.3867,
+          "comments|shares": 0.3984
+        },
+        "predicted_percentiles": {
+          "likes|comments": 0.226,
+          "likes|shares": 0.3253,
+          "comments|shares": 0.4484
+        }
+      },
+      "pair_discrimination": {
+        "likes": {
+          "all_pairs": 0.6079,
+          "same_creator_pairs": 0.6186,
+          "n_same_creator": 291
+        },
+        "comments": {
+          "all_pairs": 0.5546,
+          "same_creator_pairs": 0.5326,
+          "n_same_creator": 291
+        },
+        "shares": {
+          "all_pairs": 0.616,
+          "same_creator_pairs": 0.6186,
+          "n_same_creator": 291
+        }
+      },
+      "by_candidate_count": {
+        "3": {
+          "any_weighting_disagrees_frac": 0.5874,
+          "vs_default": {
+            "likes": {
+              "winner_changed_frac": 0.4184,
+              "new_pick_really_better_frac": 0.5655
+            },
+            "comments": {
+              "winner_changed_frac": 0.3751,
+              "new_pick_really_better_frac": 0.5203
+            }
+          }
+        },
+        "5": {
+          "any_weighting_disagrees_frac": 0.7052,
+          "vs_default": {
+            "likes": {
+              "winner_changed_frac": 0.535,
+              "new_pick_really_better_frac": 0.5624
+            },
+            "comments": {
+              "winner_changed_frac": 0.4726,
+              "new_pick_really_better_frac": 0.523
+            }
+          }
+        },
+        "8": {
+          "any_weighting_disagrees_frac": 0.7643,
+          "vs_default": {
+            "likes": {
+              "winner_changed_frac": 0.6042,
+              "new_pick_really_better_frac": 0.5644
+            },
+            "comments": {
+              "winner_changed_frac": 0.5262,
+              "new_pick_really_better_frac": 0.5182
+            }
+          }
+        }
+      }
+    },
+    "cta_excluded": {
+      "default_metric": "shares",
+      "focus": 0.8,
+      "spearman": {
+        "observed_rates": {
+          "likes|comments": 0.2794,
+          "likes|shares": 0.3867,
+          "comments|shares": 0.3984
+        },
+        "predicted_percentiles": {
+          "likes|comments": 0.3054,
+          "likes|shares": 0.324,
+          "comments|shares": 0.3729
+        }
+      },
+      "pair_discrimination": {
+        "likes": {
+          "all_pairs": 0.6115,
+          "same_creator_pairs": 0.6014,
+          "n_same_creator": 291
+        },
+        "comments": {
+          "all_pairs": 0.5748,
+          "same_creator_pairs": 0.5704,
+          "n_same_creator": 291
+        },
+        "shares": {
+          "all_pairs": 0.6267,
+          "same_creator_pairs": 0.6082,
+          "n_same_creator": 291
+        }
+      },
+      "by_candidate_count": {
+        "3": {
+          "any_weighting_disagrees_frac": 0.5982,
+          "vs_default": {
+            "likes": {
+              "winner_changed_frac": 0.4214,
+              "new_pick_really_better_frac": 0.584
+            },
+            "comments": {
+              "winner_changed_frac": 0.4114,
+              "new_pick_really_better_frac": 0.56
+            }
+          }
+        },
+        "5": {
+          "any_weighting_disagrees_frac": 0.7192,
+          "vs_default": {
+            "likes": {
+              "winner_changed_frac": 0.5367,
+              "new_pick_really_better_frac": 0.575
+            },
+            "comments": {
+              "winner_changed_frac": 0.5223,
+              "new_pick_really_better_frac": 0.5871
+            }
+          }
+        },
+        "8": {
+          "any_weighting_disagrees_frac": 0.7853,
+          "vs_default": {
+            "likes": {
+              "winner_changed_frac": 0.6006,
+              "new_pick_really_better_frac": 0.5857
+            },
+            "comments": {
+              "winner_changed_frac": 0.593,
+              "new_pick_really_better_frac": 0.6106
+            }
           }
         }
       }
