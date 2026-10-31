@@ -41,7 +41,7 @@ MODEL_FILE = "model.joblib"
 
 
 # ---- 1. Script -> the text the model was trained on -------------------------
-def render_script(script):
+def render_script(script, exclude_cta=False):
     """Script (pydantic model or dict) -> the segment string preprocess builds.
 
     Segment mapping, and why:
@@ -55,6 +55,13 @@ def render_script(script):
 
     There is deliberately no [CAPTION]: a generated script has none, and
     inventing one would paper over the train/serve gap instead of exposing it.
+
+    exclude_cta=True leaves script.cta out of [ON-SCREEN] and changes nothing
+    else. Every generated script has a CTA, it is where the score is cheapest to
+    game (reward_probe.py section A), and only 3.3% of the corpus contains one,
+    so the model's measured ranking quality does not rest on it
+    (docs/experiments.md section 5). Asks written into the hook or the
+    voiceover are still read.
     """
     if hasattr(script, "model_dump"):
         script = script.model_dump()
@@ -71,7 +78,7 @@ def render_script(script):
     for s in script.get("scenes") or []:
         if isinstance(s, dict) and s.get("on_screen_text"):
             on_screen.append(str(s["on_screen_text"]))
-    cta = script.get("cta") or {}
+    cta = {} if exclude_cta else (script.get("cta") or {})
     if isinstance(cta, dict) and cta.get("text"):
         on_screen.append(str(cta["text"]))
     if on_screen:
@@ -142,13 +149,14 @@ class EngagementScorer:
         stacked = np.column_stack([pct[m] * w.get(m, 0.0) for m in self.metric_names])
         return stacked.sum(axis=1) / total
 
-    def score_script(self, script, weights=None):
+    def score_script(self, script, weights=None, exclude_cta=False):
         """Score one Script; returns the scalar plus its breakdown.
 
         The breakdown comes back on purpose: a bare number is not something
         anyone can defend in a TF Q&A, and the UI wants the per-metric bars.
+        exclude_cta is passed to render_script; `text` shows what was scored.
         """
-        text = render_script(script)
+        text = render_script(script, exclude_cta=exclude_cta)
         if not text.strip():
             return {"score": 0.0, "percentiles": {}, "model_output": {},
                     "text": "", "warning": "script rendered to empty text"}
@@ -212,6 +220,8 @@ def main():
                     help="print the rendered text without loading a model")
     ap.add_argument("--optimize-for", default=None,
                     help="shares | comments | likes (overrides default weights)")
+    ap.add_argument("--exclude-cta", action="store_true",
+                    help="leave script.cta out of the scored text")
     args = ap.parse_args()
 
     if args.demo:
@@ -222,13 +232,13 @@ def main():
         script = json.load(sys.stdin)
 
     if args.render_only:
-        print(render_script(script))
+        print(render_script(script, exclude_cta=args.exclude_cta))
         return
 
     scorer = EngagementScorer.load(args.model)
     weights = (weights_for_metric(args.optimize_for, scorer.metric_names)
                if args.optimize_for else None)
-    print(json.dumps(scorer.score_script(script, weights), indent=2))
+    print(json.dumps(scorer.score_script(script, weights, args.exclude_cta), indent=2))
 
 
 if __name__ == "__main__":

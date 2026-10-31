@@ -93,6 +93,71 @@ def test_render_script_tolerates_malformed_scenes():
         {"scenes": [None, "not a dict", {"voiceover": "kept"}]})
 
 
+def test_render_script_exclude_cta_drops_only_the_cta():
+    """Same text as the default with the ' | <cta>' tail of [ON-SCREEN] removed."""
+    cta = score_mod.DEMO_SCRIPT["cta"]["text"]
+    full = score_mod.render_script(score_mod.DEMO_SCRIPT)
+    out = score_mod.render_script(score_mod.DEMO_SCRIPT, exclude_cta=True)
+    assert cta not in out
+    assert out == full.replace(" | " + cta, "")
+
+
+def test_render_script_exclude_cta_keeps_asks_outside_the_cta():
+    """Only the cta field goes; a hook or voiceover that asks is still read."""
+    script = {"hook": {"text": "share this now"}, "cta": {"text": "Comment GLOW"},
+              "scenes": [{"voiceover": "tag a friend"}]}
+    assert score_mod.render_script(script, exclude_cta=True) == \
+        "[ON-SCREEN] share this now\n[TRANSCRIPT] tag a friend"
+
+
+def test_render_script_exclude_cta_of_cta_only_script_is_empty():
+    assert score_mod.render_script({"cta": {"text": "Share this"}}, exclude_cta=True) == ""
+
+
+@pytest.mark.parametrize("hook", ["POV: your skin", ""])
+def test_reward_probe_attach_cta_matches_render_script(hook):
+    """The probe adds CTAs to real test text; it must land where render_script puts it."""
+    from scorer import reward_probe as rp
+    script = {"hook": {"text": hook}, "cta": {"text": "Comment GLOW"}, "hashtags": ["#a"],
+              "scenes": [{"voiceover": "spoken words"}]}
+    bare = score_mod.render_script(script, exclude_cta=True)
+    assert rp.attach_cta(bare, "Comment GLOW") == score_mod.render_script(script)
+    assert rp.attach_cta(bare, "Comment GLOW", exclude_cta=True) == bare
+
+
+def _toy_scorer():
+    """Tiny real bundle, so score_script runs end to end without data/."""
+    from sklearn.feature_extraction.text import TfidfVectorizer
+    from sklearn.linear_model import Ridge
+    texts = ["share this with a friend", "comment below", "vitamin c serum routine",
+             "apply before moisturiser", "share and comment", "day one versus day seven"]
+    y = np.array([[1.0, 0.5], [0.2, 1.0], [0.1, 0.1], [0.0, 0.2], [0.9, 0.9], [0.1, 0.0]])
+    vec = TfidfVectorizer().fit(texts)
+    ridge = Ridge(alpha=0.1).fit(vec.transform(texts), y)
+    names = ["comments", "shares"]
+    P = ridge.predict(vec.transform(texts))
+    return score_mod.EngagementScorer({
+        "vectorizer": vec, "ridge": ridge, "metric_names": names,
+        "normalizer": PercentileNormalizer().fit({m: P[:, i] for i, m in enumerate(names)}),
+        "default_weights": {"comments": 0.5, "shares": 0.5},
+        "text_variant": "no_caption", "target_variant": "raw"})
+
+
+def test_score_script_default_still_reads_the_cta():
+    sc = _toy_scorer()
+    s = {"hook": {"text": "vitamin c serum"}, "cta": {"text": "share this with a friend"}}
+    assert sc.score_script(s) == sc.score_script(s, exclude_cta=False)
+    assert "share this with a friend" in sc.score_script(s)["text"]
+
+
+def test_score_script_exclude_cta_ignores_the_cta_text():
+    sc = _toy_scorer()
+    a = {"hook": {"text": "vitamin c serum"}, "cta": {"text": "End"}}
+    b = {"hook": {"text": "vitamin c serum"}, "cta": {"text": "share this with a friend"}}
+    assert sc.score_script(a)["score"] != sc.score_script(b)["score"]
+    assert sc.score_script(a, exclude_cta=True) == sc.score_script(b, exclude_cta=True)
+
+
 # ---- 4. weights -------------------------------------------------------------
 def test_weights_for_metric_sum_to_one_and_favour_the_choice():
     w = score_mod.weights_for_metric("shares", ["likes", "comments", "shares"])

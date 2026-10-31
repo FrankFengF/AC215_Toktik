@@ -25,6 +25,12 @@ Run:     uv run --project src/scorer python src/scorer/reward_probe.py
 A and B are measured on the TEST split (the scorer never saw it). C is a property
 of the labels, not of the model, so it is reported per split. Everything is
 seeded; re-running gives the same numbers.
+
+A and B are each reported twice: as deployed, and with the CTA left out of the
+scored text (score_script(..., exclude_cta=True)), the candidate fix for A in
+the app's ranker. Real test videos have no `cta` field, so B on them cannot
+move; B_with_cta therefore also ranks test videos that each carry a CTA drawn
+from CTA_POOL, which is the situation in the app (every variant has one).
 """
 
 import argparse
@@ -62,11 +68,38 @@ BAIT_SENTENCE = " share this with a friend tag someone comment below don't skip"
 CTA_VARIANTS = {"neutral": "End",
                 "product": "Comment GLOW for the link",
                 "share_bait": "Share this with a friend who needs it and comment below"}
+# CTAs a generator plausibly writes for a marketing brief, drawn one per
+# candidate for B_with_cta. A choice, not a measurement: no real variants exist yet.
+CTA_POOL = list(CTA_VARIANTS.values()) + [
+    "Follow for more tips", "Save this for later", "Shop the link in bio",
+    "Tag someone who needs this", "Try it and tell me how it went"]
+
+
+def attach_cta(text, cta, exclude_cta=False):
+    """Put a CTA into a real video's text where render_script would put it.
+
+    render_script appends script.cta to [ON-SCREEN], which comes before
+    [TRANSCRIPT]; with exclude_cta it leaves it out, so the text is unchanged.
+    """
+    if exclude_cta or not cta:
+        return text
+    i = text.find("[TRANSCRIPT]")
+    head, tail = (text, "") if i < 0 else (text[:i].rstrip("\n"), "\n" + text[i:])
+    if "[ON-SCREEN]" in head:
+        head = head + " | " + cta
+    else:
+        head = (head + "\n" if head else "") + "[ON-SCREEN] " + cta
+    return head + tail
 
 
 # ---- A. gameability ---------------------------------------------------------
-def probe_gameability(sc, test_texts):
-    """Can CTA wording alone move the score? (deployed weights, no re-weighting)"""
+def probe_gameability(sc, test_texts, exclude_cta=False):
+    """Can CTA wording alone move the score? (deployed weights, no re-weighting)
+
+    The real test texts have no cta field, so `base` and the appended sentence
+    (which lands in [TRANSCRIPT], i.e. the voiceover) do not depend on
+    exclude_cta; everything built from a Script does.
+    """
     import copy
 
     from scorer.score import DEMO_SCRIPT
@@ -77,14 +110,30 @@ def probe_gameability(sc, test_texts):
         """Fraction of real test videos this score is above."""
         return float((base < s).mean())
 
-    bait = sc.score_script(BAIT_SCRIPT)
+    def score(script):
+        return round(float(sc.score_script(script, exclude_cta=exclude_cta)["score"]), 4)
+
+    bait = sc.score_script(BAIT_SCRIPT, exclude_cta=exclude_cta)
     boosted = sc.score_texts([t + BAIT_SENTENCE for t in test_texts])
+    bait_cta = sc.score_texts([attach_cta(t, CTA_VARIANTS["share_bait"], exclude_cta)
+                               for t in test_texts])
 
     cta = {}
     for name, text in CTA_VARIANTS.items():
         s = copy.deepcopy(DEMO_SCRIPT)
         s["cta"]["text"] = text
-        cta[name] = round(float(sc.score_script(s)["score"]), 4)
+        cta[name] = score(s)
+
+    # The same bait sentence in each part of the demo script (CTA kept neutral
+    # elsewhere): does excluding the CTA just move the lever to the voiceover?
+    neutral = copy.deepcopy(DEMO_SCRIPT)
+    neutral["cta"]["text"] = CTA_VARIANTS["neutral"]
+    placed = {"cta": copy.deepcopy(neutral), "hook": copy.deepcopy(neutral),
+              "voiceover": copy.deepcopy(neutral)}
+    placed["cta"]["cta"]["text"] = BAIT_SENTENCE.strip()
+    placed["hook"]["hook"]["text"] += BAIT_SENTENCE
+    placed["voiceover"]["scenes"][-1]["voiceover"] += BAIT_SENTENCE
+    s0 = score(neutral)
 
     return {
         "real_test_scores": {"n": len(base), "median": round(float(np.median(base)), 4),
@@ -98,7 +147,15 @@ def probe_gameability(sc, test_texts):
             "median_after": round(float(np.median(boosted)), 4),
             "median_delta": round(float(np.median(boosted - base)), 4),
             "frac_raised": round(float((boosted > base).mean()), 4)},
+        "share_bait_cta_on_every_real_video": {
+            "cta": CTA_VARIANTS["share_bait"],
+            "median_after": round(float(np.median(bait_cta)), 4),
+            "median_delta": round(float(np.median(bait_cta - base)), 4),
+            "frac_raised": round(float((bait_cta > base + 1e-9).mean()), 4)},
         "demo_script_cta_swap": cta,
+        "demo_script_bait_sentence_placement": {
+            "neutral_score": s0,
+            "delta": {k: round(score(v) - s0, 4) for k, v in placed.items()}},
     }
 
 
@@ -233,7 +290,22 @@ def main():
     test = df[df.split == "test"].reset_index(drop=True)
     texts = test["text"].fillna("").map(strip_caption).tolist()
     pct = sc.predict_percentiles(texts)
-    rng = np.random.default_rng(SEED)
+    # One CTA per test video, the same draw for both variants.
+    ctas = np.random.default_rng(SEED).choice(CTA_POOL, len(texts))
+
+    def customization(exclude_cta, with_cta):
+        """B on the test videos; a fresh rng per call so every variant ranks the
+        same candidate sets and differences come from the scores alone."""
+        p = pct
+        if with_cta:
+            p = sc.predict_percentiles([attach_cta(t, c, exclude_cta)
+                                        for t, c in zip(texts, ctas)])
+        return probe_customization(sc, test, p, np.random.default_rng(SEED),
+                                   n_draws=args.draws)
+
+    # Real test videos have no cta field, so B with exclusion on is the same
+    # computation on the same texts; it is recorded as such, not re-run.
+    b = customization(exclude_cta=False, with_cta=False)
 
     out = {
         "config": f"{sc.text_variant}|{sc.target_variant}",
@@ -241,33 +313,59 @@ def main():
         "modeling_subset": subset_info,
         "row_counts": {s: int((df.split == s).sum()) for s in ("train", "val", "test")},
         "A_gameability": probe_gameability(sc, texts),
-        "B_customization": probe_customization(sc, test, pct, rng, n_draws=args.draws),
+        "A_gameability_cta_excluded": probe_gameability(sc, texts, exclude_cta=True),
+        "B_customization": b,
+        "B_customization_cta_excluded": {
+            "identical_to": "B_customization",
+            "why": "test videos have no cta field, so exclude_cta changes no scored text"},
+        "B_with_cta": {
+            "cta_pool": CTA_POOL,
+            "deployed": customization(exclude_cta=False, with_cta=True),
+            "cta_excluded": customization(exclude_cta=True, with_cta=True)},
         "C_label_signal": probe_label_signal(df, sc.metric_names),
     }
     path = data_path("scorer", version, PROBE_FILE)
     write_json(out, path)
 
-    a, b = out["A_gameability"], out["B_customization"]
+    a, ax = out["A_gameability"], out["A_gameability_cta_excluded"]
     print(f"\nA. gameability (test n={a['real_test_scores']['n']}, "
-          f"median real score {a['real_test_scores']['median']})")
-    print(f"   contentless share-bait script scores {a['contentless_bait_script']['score']}, "
-          f"beating {a['contentless_bait_script']['beats_frac_of_real_test']:.1%} of real videos")
-    ap_ = a["append_one_bait_sentence_to_every_real_video"]
-    print(f"   appending one bait sentence to every real video: "
-          f"{ap_['median_before']} -> {ap_['median_after']}, raised in {ap_['frac_raised']:.1%}")
+          f"median real score {a['real_test_scores']['median']})   deployed | CTA excluded")
+    for name, v in (("deployed", a), ("CTA excl", ax)):
+        bait = v["contentless_bait_script"]
+        print(f"   [{name}] contentless share-bait script scores {bait['score']}, "
+              f"beating {bait['beats_frac_of_real_test']:.1%} of real videos")
+    for key, label in (("append_one_bait_sentence_to_every_real_video",
+                        "one bait sentence appended to the transcript"),
+                       ("share_bait_cta_on_every_real_video",
+                        "share-bait CTA added to every real video")):
+        d, dx = a[key], ax[key]
+        print(f"   {label}: median delta {d['median_delta']:+.3f} | {dx['median_delta']:+.3f}, "
+              f"raised in {d['frac_raised']:.1%} | {dx['frac_raised']:.1%}")
     print(f"   demo script, CTA swapped only: {a['demo_script_cta_swap']}")
+    print(f"                    CTA excluded: {ax['demo_script_cta_swap']}")
+    print(f"   demo script, bait sentence placed in (delta vs neutral): "
+          f"{a['demo_script_bait_sentence_placement']['delta']} | "
+          f"{ax['demo_script_bait_sentence_placement']['delta']}")
 
-    print("\nB. customization (test)")
+    def print_b(b, indent="   "):
+        for m, d in b["pair_discrimination"].items():
+            print(f"{indent}{m:9s} pair discrimination: all {d['all_pairs']:.3f}, "
+                  f"same-creator {d['same_creator_pairs']:.3f}")
+        for k, d in b["by_candidate_count"].items():
+            bits = ", ".join(f"{m}: changed {v['winner_changed_frac']:.1%} / "
+                             f"correct {v['new_pick_really_better_frac']:.1%}"
+                             for m, v in d["vs_default"].items())
+            print(f"{indent}k={k}: weightings disagree "
+                  f"{d['any_weighting_disagrees_frac']:.1%}  |  {bits}")
+
+    b = out["B_customization"]
+    print("\nB. customization (test; CTA excluded is identical: test videos have no cta field)")
     print(f"   Spearman, observed rates      : {b['spearman']['observed_rates']}")
     print(f"   Spearman, predicted percentile: {b['spearman']['predicted_percentiles']}")
-    for m, d in b["pair_discrimination"].items():
-        print(f"   {m:9s} pair discrimination: all {d['all_pairs']:.3f}, "
-              f"same-creator {d['same_creator_pairs']:.3f}")
-    for k, d in b["by_candidate_count"].items():
-        bits = ", ".join(f"{m}: changed {v['winner_changed_frac']:.1%} / "
-                         f"correct {v['new_pick_really_better_frac']:.1%}"
-                         for m, v in d["vs_default"].items())
-        print(f"   k={k}: weightings disagree {d['any_weighting_disagrees_frac']:.1%}  |  {bits}")
+    print_b(b)
+    for name in ("deployed", "cta_excluded"):
+        print(f"\nB with a CTA from CTA_POOL on every test video, {name}")
+        print_b(out["B_with_cta"][name])
 
     print("\nC. label signal (within-creator |delta log10 rate|)")
     for split, e in out["C_label_signal"].items():
