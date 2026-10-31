@@ -12,6 +12,7 @@ flattering one), and state what the run does **not** establish.
 | 2026-10-18 | Kaiyuan | M2.9 v1 | processed/v1 | `93e78d4` | TF-IDF 1–2gram, ridge α by GroupKFold | 0.535 / 0.593 / 0.600 | deployed; §1 |
 | 2026-10-18 | Kaiyuan | M2.9 v2 | processed/v1 | `93e78d4` | DistilBERT, 3 ep, lr 2e-5, bs 16, len 384 | 0.478 / 0.569 / 0.526 | vanilla; superseded by the sweep, §2 |
 | 2026-10-18 | Kaiyuan | M2.9 v2 sweep | processed/v1 | `e0f5f3a` | 7 configs × 2 target variants, 4 ep, A100: loss ∈ {mse, pairwise, both}, lr ∈ {5e-6, 2e-5, 5e-5}, ±freeze | best mean 0.516 vs v1 0.576 | **negative result; line concluded**; §3 |
+| 2026-10-31 | Kaiyuan | M2.9 v3 frozen | processed/v1 | `b3585d3` + notebook 03 | frozen DistilBERT / MiniLM / TF-IDF-SVD384 → ridge (v1 protocol) and 2-layer MLP × 6 losses × 5 seeds, T4 | best encoder 0.534 (ridge), 0.543 ± 0.014 (MLP) vs v1 0.576; null band ≤ 0.543 | **negative result at the representation level**; §6 |
 
 Shared by both runs: modeling subset `require_transcript` + `min_transcript_words: 15`
 (34,525 → 8,919 rows), splits 7,270 / 810 / 839 train / val / test
@@ -219,6 +220,88 @@ This is a reportable outcome rather than a gap. The ladder the TF asked for
 (mean -> TF-IDF + linear -> fine-tuned encoder) was built; the third rung was tested across 14
 configurations against a quantified noise floor; a hypothesis was stated and falsified; and the
 deployed component is unchanged for a stated reason.
+
+---
+
+## 6. M2.9 v3 — frozen encoders, four objectives, five seeds (**negative result; research, not deployable**)
+
+§3 closed the fine-tuned encoder but left open *where* the loss happens: the representation, the
+fine-tuning, or the objective. v3 freezes the encoder so the three can be separated, and because a
+frozen run takes seconds it uses **five seeds per configuration** instead of §3's single runs.
+Notebook: `notebooks/03_scorer_v3_frozen.ipynb`. Raw output: `docs/ms2/scorer/bert/v3_results.json`.
+Evaluation is `train_scorer.evaluate()` **imported unchanged**, as in §2–§3.
+
+Data: the shared modeling subset (8,919 rows; 7,270 / 810 / 839, creator-disjoint), text variant
+`no_caption`, scored against the raw `*_log_rate`. Hardware: Colab T4, ~15 min end to end.
+Hyperparameters: **defaults, not searched** (the brief was to compare ideas, not tune them).
+
+### The bar, measured: a permutation null
+
+Predictions shuffled **within each creator** (500 draws) give the null distribution of mean
+within-creator pairwise accuracy on this exact test set: mean 0.499, sd 0.023,
+**95% in [0.453, 0.543]**. v1 (0.576) clears it. **Every one of §3's 14 fine-tuned runs
+(0.482–0.516) is inside it.**
+
+### A. Frozen features → ridge (no training; alpha by v1's GroupKFold protocol)
+
+| features | raw | creator_resid | marginal ρ |
+|---|---|---|---|
+| TF-IDF (v1's own features) | **0.592** | **0.579** | 0.27–0.30 |
+| TF-IDF + MiniLM (concatenated) | 0.553 | 0.554 | 0.33–0.36 |
+| TF-IDF → SVD, 384 dense dims | 0.522 ~ | 0.518 ~ | 0.27–0.29 |
+| MiniLM (all-MiniLM-L6-v2, mean-pooled) | 0.528 ~ | 0.534 ~ | 0.33–0.35 |
+| DistilBERT (mean-pooled, untrained head) | 0.507 ~ | 0.514 ~ | 0.33 |
+
+`~` = inside the null band. TF-IDF's alpha landed at 0.3, the low edge of v1's grid; v1's CV curve
+is flat over 0.3–10, and test accuracy over alpha 0.1–3 is 0.565–0.586 — always outside the band.
+
+### B–D. Frozen MiniLM → head, 5 seeds (early-stopped on validation loss)
+
+| head / loss | wc-pair, mean ± sd | marginal ρ |
+|---|---|---|
+| MLP / MSE, `creator_resid` | 0.543 ± 0.014 | 0.347 |
+| MLP / MSE | 0.542 ± 0.013 | 0.365 |
+| MLP / soft Spearman over the batch (marginal estimand, control) | 0.535 ± 0.021 | 0.359 |
+| linear / MSE | 0.530 ± 0.005 | 0.349 |
+| MLP / RankNet (§3's loss, control) | 0.500 ± 0.009 | 0.116 |
+| MLP / contrastive, ListNet (C) | 0.496 ± 0.013 | 0.145 |
+| MLP / soft Spearman within creator (D) | 0.483 ± 0.015 | 0.094 |
+| MLP / contrastive, InfoNCE top-1 (C) | 0.480 ± 0.012 | 0.122 |
+
+The three model-selection rules (val wc-pair, val loss, last epoch) agree within 0.005 for every row
+but InfoNCE (0.014), so selection is not what moves these numbers.
+
+### Reading
+
+1. **The loss happens in the representation.** With no fine-tuning and a linear head under v1's own
+   protocol, both encoders are inside the null band. §3's negative result was never about fine-tuning
+   or the objective.
+2. **It is not specific to BERT.** TF-IDF compressed to 384 dense dimensions fails the same way.
+   Dense features carry *more* between-creator signal than TF-IDF (marginal ρ 0.33–0.37 vs 0.27–0.30)
+   and no within-creator signal. Attribution on the deployed model (see the CTA ablation on
+   `research/M3-cta-excluded-ranking`) puts v1's within-creator decisions on common function and
+   discourse words — register, not topic — which is the variation semantic encoders are trained to
+   ignore. This is an explanation consistent with the numbers, not a tested one.
+3. **The listwise and Spearman objectives did nothing.** All four ranking losses sit at chance and cut
+   marginal ρ to ~0.1, reproducing §3 on frozen features. Grouping cut the largest creator's share of
+   the objective from 40.9% (pairs) to 2.4% (groups) without effect, so §3's pair-weighting suspicion
+   is ruled out too. 58% of training groups have exactly two videos, where these losses are pairwise.
+4. **The MLP penalty worked and found nothing**: +0.012 over a linear head, inside seed noise, ending
+   on the null band's edge.
+5. **The concat row is confounded**: the standardised dense block shares one alpha with sparse TF-IDF
+   and dominates it. It does not show that MiniLM *hurts* TF-IDF.
+
+### What this does not show
+
+- One frozen encoder family per test; no domain-adapted or style-aware encoder was tried.
+- Defaults only. A tuned head or temperature could move a row by a seed sd, not by the 0.03 needed.
+- The null band is for this test set (42 creators with ≥ 3 videos, 462 pairs); it is the reason a
+  real 0.02 effect would still be invisible here.
+
+### Status
+
+**The encoder line is closed at the representation level.** v1 stays the scorer. Nothing here is
+merged into main.
 
 ---
 
