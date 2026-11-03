@@ -95,6 +95,13 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
 > beyond the existing audience, which is what a marketing brief asks for; per-metric
 > personalisation comes from the scorer at ranking time, not from the generator.
 
+- [x] **M3 final scorer model** — 2026-11-03: TF-IDF + frozen MiniLM ridge, `creator_resid`
+      (`scorer.deploy_model: tfidf_minilm`), selected on one composite label (0.2·likes + 0.3·comments
+      + 0.5·shares, train percentiles) by random-pair accuracy with within-creator accuracy above
+      chance (decisions.md 2026-11-03; research in notebooks 04/05 on `research/M2.9-v2-encoder`).
+      M2.9's v1 is still trained as the comparison row. `train_scorer.py` logs to W&B (project
+      `scriptcue-scorer`) when `WANDB_API_KEY` is set
+  - [ ] Retrain `data/scorer/v1` with the final model in Docker, then `dvc add` / `dvc push` / `make upload`
 - [ ] **M3.0** Carried over from MS2 by TF guidance (decisions.md 2026-10-12) — **critical path,
       everything below depends on it**
   - [ ] Container brief_builder (plan M2.7) — design fixed 2026-10-23 (decisions.md): duration band

@@ -1,9 +1,10 @@
 """
 permutation_test.py - M2.9 leakage check for the DEPLOYED scorer configuration
 
-Purpose: refit the deployed TF-IDF + ridge configuration (deploy_text_variant x
-         deploy_target_variant, the ridge alpha train_scorer.py chose) many times on
-         SHUFFLED training labels and evaluate each fit on the unshuffled test set.
+Purpose: refit the deployed configuration (deploy_text_variant x deploy_target_variant;
+         TF-IDF + MiniLM ridge when scorer.deploy_model is tfidf_minilm, else the TF-IDF
+         ridge, with the alpha train_scorer.py used) many times on SHUFFLED training
+         labels and evaluate each fit on the unshuffled test set.
          If the design matrix, target transform, creator split or evaluation code leak,
          the null distribution is not centred on chance.
 Inputs:  processed/<version>/modeling.parquet, scorer/<version>/metrics.json (for the
@@ -19,7 +20,8 @@ are turned into the configured target (creator_resid: minus the creator's train 
 exactly as in train_scorer.py, and every metric is computed against the raw log-rate.
 What is shuffled: the label columns of the training rows, jointly across the three
 metrics, while text and creator stay in place. The TF-IDF vocabulary does not depend on
-the labels, so it is fitted once.
+the labels, so it is fitted once; nor do the frozen MiniLM vectors, so they are
+embedded once.
 """
 
 import argparse
@@ -32,6 +34,7 @@ from sklearn.linear_model import Ridge
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
+from scorer.embed import DenseBlock, SentenceEmbedder, stack_features
 from scorer.train_scorer import (
     METRICS_FILE,
     SEED,
@@ -109,7 +112,8 @@ def main():
     n_perm = int(args.n if args.n is not None else sc.get("permutation_n", 1000))
     text_variant = sc["deploy_text_variant"]
     target_variant = sc["deploy_target_variant"]
-    key = f"tfidf|{text_variant}|{target_variant}"
+    minilm = sc.get("deploy_model", "tfidf") == "tfidf_minilm"
+    key = f"{'tfidf_minilm' if minilm else 'tfidf'}|{text_variant}|{target_variant}"
 
     # alpha must be the one the saved model uses, so read it from train_scorer's output
     metrics_path = data_path("scorer", version, METRICS_FILE)
@@ -127,6 +131,15 @@ def main():
     vec = make_vectorizer(sc)
     X_tr = vec.fit_transform(build_text(tr, text_variant))
     X_te = vec.transform(build_text(te, text_variant))
+    if minilm:
+        enc = sc["encoder"]
+        embedder = SentenceEmbedder(enc["name"], enc.get("revision"),
+                                    enc.get("max_length", 384), enc.get("batch_size", 64))
+        Z_tr = embedder.encode(build_text(tr, text_variant).tolist())
+        Z_te = embedder.encode(build_text(te, text_variant).tolist())
+        block = DenseBlock(enc["dense_scale"]).fit(Z_tr)
+        X_tr = stack_features(X_tr, block.transform(Z_tr))
+        X_te = stack_features(X_te, block.transform(Z_te))
     y_te = {m: te[f"{m}_log_rate"].to_numpy(dtype=float) for m in targets}
     label_cols = [f"{m}_log_rate" for m in targets]
 

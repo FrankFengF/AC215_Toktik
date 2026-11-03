@@ -3,8 +3,9 @@ score.py - M2.9 engagement scorer, inference side
 
 Purpose: turn a Script into a single engagement score in [0, 1]. Renders the
          script into the text shape the model was trained on, predicts the three
-         engagement rates, maps each onto its training percentile, and combines
-         them with a weight vector the caller may override.
+         engagement rates (TF-IDF + frozen MiniLM features for the final scorer model,
+         TF-IDF alone for a scorer-v1 bundle), maps each onto its training percentile, and
+         combines them with a weight vector the caller may override.
 Inputs:  scorer/<version>/model.joblib; a Script (shared.schemas.Script or dict)
 Outputs: a dict with the scalar score and its per-metric breakdown
 Run:     uv run --project src/scorer python src/scorer/score.py --demo
@@ -34,6 +35,7 @@ import numpy as np
 # so `shared` and `scorer` can be imported when running from the repo root
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
+from scorer.embed import DenseBlock, SentenceEmbedder, stack_features
 from shared.config import data_version, load_config
 from shared.io_utils import data_path, read_joblib, read_json
 
@@ -93,6 +95,13 @@ class EngagementScorer:
     def __init__(self, bundle):
         self.vec = bundle["vectorizer"]
         self.ridge = bundle["ridge"]
+        # The final scorer model (tfidf_minilm) adds a frozen MiniLM block next to TF-IDF;
+        # a scorer-v1 bundle has neither key and scores on TF-IDF alone.
+        self.model_type = bundle.get("model_type", "tfidf")
+        self.embedder = self.dense_block = None
+        if "encoder" in bundle:
+            self.embedder = SentenceEmbedder(**bundle["encoder"])
+            self.dense_block = DenseBlock.from_state(bundle["dense_block"])
         self.normalizer = bundle["normalizer"]
         self.metric_names = bundle["metric_names"]
         self.default_weights = bundle["default_weights"]
@@ -123,7 +132,10 @@ class EngagementScorer:
         comparable to an observed rate. Only the percentiles are safe to
         compare or display.
         """
-        P = self.ridge.predict(self.vec.transform(texts))
+        X = self.vec.transform(texts)
+        if self.embedder is not None:
+            X = stack_features(X, self.dense_block.transform(self.embedder.encode(list(texts))))
+        P = self.ridge.predict(X)
         return {m: P[:, i] for i, m in enumerate(self.metric_names)}
 
     def predict_percentiles(self, texts):

@@ -1,18 +1,31 @@
 """
-train_scorer.py - M2.9 engagement scorer v1 (TF-IDF + ridge)
+train_scorer.py - M3 final scorer model (TF-IDF + MiniLM ridge; v1 TF-IDF ridge kept as a rung)
 
 Purpose: learn text -> the three engagement log-rates (likes / comments / shares),
-         compare that against a ladder of weaker baselines, pick the best input /
-         target variant on validation, and save a model that turns a script into
-         one scalar score. Used downstream as the DPO pair threshold (M2.8), the
-         offline eval metric (M3.4), the GRPO reward (M3.5) and the per-variant
-         score in the UI (M2.13).
+         compare that against a ladder of weaker baselines, and save a model that
+         turns a script into one scalar score. Used downstream as the DPO pair
+         threshold (M2.8), the offline eval metric (M3.4), the GRPO reward (M3.5)
+         and the per-variant score in the UI (M2.13).
 Inputs:  processed/<version>/modeling.parquet (the modeling subset saved by
          preprocess), config/pipeline.yaml, .env
-Outputs: scorer/<version>/model.joblib, metrics.json, manifest.json
+Outputs: scorer/<version>/model.joblib, metrics.json, manifest.json; a W&B run
+         when WANDB_API_KEY or WANDB_MODE is set (scorer/tracking.py)
 Run:     uv run --project src/scorer python src/scorer/train_scorer.py --inspect
          uv run --project src/scorer python src/scorer/train_scorer.py
          SAMPLE_N=2000 uv run --project src/scorer python src/scorer/train_scorer.py
+
+The deployed model (config `scorer.deploy_model`, docs/decisions.md 2026-11-03)
+    tfidf_minilm  v1's TF-IDF features stacked with frozen, mean-pooled
+                  all-MiniLM-L6-v2 vectors (standardised on train, scaled by
+                  `encoder.dense_scale`), one multi-output ridge (alpha
+                  `minilm_ridge_alpha`) over the three `creator_resid` targets.
+                  Hyperparameters were selected in notebooks/05 and are pinned here,
+                  not re-searched.
+    tfidf         v1, the TF-IDF ridge rung of the same variants.
+    Either way the scalar is the 0.2 / 0.3 / 0.5 composite of the predicted
+    percentiles, and every rung is also reported on the composite label with the
+    two accuracies the selection used (scorer/composite.py): rand_pair over all
+    pairs (primary) and wc_pair within creator (must stay above chance).
 
 Two things this script is built to find out
   1. Is there any text signal at all? EDA found creator identity explains 46-57%
@@ -28,6 +41,7 @@ Two things this script is built to find out
 import argparse
 import os
 import sys
+import time
 
 import numpy as np
 import pandas as pd
@@ -42,10 +56,12 @@ from sklearn.preprocessing import StandardScaler
 # so `shared` and `scorer` can be imported when running from the repo root
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
+from scorer.embed import DenseBlock, SentenceEmbedder, stack_features
 from scorer.normalize import PercentileNormalizer
+from scorer.tracking import start_run
 from shared.config import data_version, load_config, sample_n
 from shared.io_utils import data_path, write_joblib, write_json
-from shared.manifest import build_manifest, write_manifest
+from shared.manifest import build_manifest, current_git_commit, write_manifest
 from shared.subset import MODELING_FILE, load_modeling_rows
 
 MODEL_FILE = "model.joblib"
@@ -491,14 +507,20 @@ def select_alpha(folds, Y, y_eval, creators, grid, min_videos):
 
 # ---- 7. main ----------------------------------------------------------------
 def main():
-    ap = argparse.ArgumentParser(description="Train the M2.9 engagement scorer")
+    ap = argparse.ArgumentParser(description="Train the engagement scorer (M3 final scorer model)")
     ap.add_argument("--inspect", action="store_true",
                     help="print the parquet schema and exit")
     ap.add_argument("--no-bootstrap", action="store_true",
                     help="skip confidence intervals (faster smoke runs)")
     ap.add_argument("--eb-diagnostic", action="store_true",
                     help="show how little the Empirical-Bayes prior moves the target, and exit")
+    ap.add_argument("--no-wandb", action="store_true",
+                    help="do not log this run to Weights & Biases")
     args = ap.parse_args()
+    if args.no_wandb:
+        os.environ["WANDB_MODE"] = "disabled"
+    # composite.py imports this module, so it is imported here, not at the top
+    from scorer import composite
 
     cfg = load_config()
     version = data_version(cfg)
@@ -548,7 +570,19 @@ def main():
     if "eb" not in variants and "eb" in sc["target_variants"]:
         print("[scorer] raw count columns incomplete -> skipping target variant 'eb'")
 
-    results, fitted = {}, {}
+    deploy_model = sc.get("deploy_model", "tfidf")
+    if deploy_model not in ("tfidf", "tfidf_minilm"):
+        raise ValueError(f"unknown scorer.deploy_model: {deploy_model!r}")
+    run = start_run(sc, name=f"scorer-{version}-{current_git_commit() or 'nogit'}",
+                    job_type="train-scorer", tags=[version, deploy_model],
+                    config={"scorer": sc, "data_version": version, "sample_n": sample_n(),
+                            "modeling_subset": subset_info, "git_commit": current_git_commit(),
+                            "row_counts": {"train": len(tr), "val": len(parts["val"]),
+                                           "test": len(parts["test"])}})
+
+    # results: per-metric evaluate() per split; preds: (n, 3) predictions per split,
+    # train included, so every rung can also be scored on the composite label
+    results, fitted, preds = {}, {}, {}
 
     def record(key, split_name, metric, pred):
         ev = evaluate(y_true[split_name][metric], pred, creators[split_name], eng, n_boot)
@@ -556,10 +590,11 @@ def main():
 
     # rung 0 -- predict the training mean. Spearman is 0 by construction; this
     # is the floor every other row has to clear.
-    for m in targets:
-        mu = float(tr[f"{m}_log_rate"].mean())
+    mean_row = np.array([float(tr[f"{m}_log_rate"].mean()) for m in targets])
+    for i, m in enumerate(targets):
         for s, p in parts.items():
-            record("mean", s, m, np.full(len(p), mu))
+            record("mean", s, m, np.full(len(p), mean_row[i]))
+    preds["mean"] = {s: np.tile(mean_row, (len(p), 1)) for s, p in [("train", tr), *parts.items()]}
     print("[scorer] rung 0 (mean) done")
 
     y_eval_train = np.column_stack([tr[f"{m}_log_rate"].to_numpy(dtype=float)
@@ -584,8 +619,10 @@ def main():
             # rung 1 -- metadata only: is the signal merely length and format?
             md = make_pipeline(StandardScaler(), Ridge(alpha=sc["ridge_alpha"]))
             md.fit(meta["train"], Y)
+            preds[f"metadata|{tv}|{tgt}"] = {"train": md.predict(meta["train"])}
             for s in parts:
                 P = md.predict(meta[s])
+                preds[f"metadata|{tv}|{tgt}"][s] = P
                 for i, m in enumerate(targets):
                     record(f"metadata|{tv}|{tgt}", s, m, P[:, i])
 
@@ -601,12 +638,54 @@ def main():
                 {"n_features": n_feat, "ridge_alpha": alpha,
                  # json keys must be strings
                  "cv_spearman_by_alpha": {str(a): round(v, 4) for a, v in cv.items()}})
+            preds[key] = {"train": ridge.predict(vec.transform(text["train"]))}
             for s in parts:
                 P = ridge.predict(vec.transform(text[s]))
+                preds[key][s] = P
                 for i, m in enumerate(targets):
                     record(key, s, m, P[:, i])
             fitted[(tv, tgt)] = (vec, ridge)
             print(f"[scorer] {key:34s} features={n_feat:,}  alpha={alpha:g}")
+
+    # rung 3 -- the deployed model: TF-IDF + frozen MiniLM, one ridge. Fitted only
+    # for the deployed (text, target) variants, with the hyperparameters selected
+    # in notebooks/05; the TF-IDF vocabulary is the one rung 2 fitted for them.
+    deployable = sc.get("deploy_text_variant")
+    pinned = sc.get("deploy_target_variant")
+    minilm_key, minilm = None, None
+    if deploy_model == "tfidf_minilm":
+        if not (deployable and pinned) or (deployable, pinned) not in fitted:
+            raise ValueError("deploy_model=tfidf_minilm needs deploy_text_variant and "
+                             "deploy_target_variant set to a trained TF-IDF variant")
+        minilm_key = f"tfidf_minilm|{deployable}|{pinned}"
+        enc_cfg = sc["encoder"]
+        embedder = SentenceEmbedder(enc_cfg["name"], enc_cfg.get("revision"),
+                                    enc_cfg.get("max_length", 384),
+                                    enc_cfg.get("batch_size", 64))
+        vec, _ = fitted[(deployable, pinned)]
+        split_frames = [("train", tr), *parts.items()]
+        t0 = time.time()
+        Z = {s: embedder.encode(build_text(p, deployable).tolist()) for s, p in split_frames}
+        print(f"[scorer] embedded {sum(len(z) for z in Z.values()):,} texts with "
+              f"{enc_cfg['name']} in {time.time() - t0:.0f}s")
+        block = DenseBlock(enc_cfg["dense_scale"]).fit(Z["train"])
+        X = {s: stack_features(vec.transform(build_text(p, deployable)), block.transform(Z[s]))
+             for s, p in split_frames}
+        transforms = {m: fit_target(pinned, m, tr, eng) for m in targets}
+        Y = np.column_stack([apply_target(transforms[m], tr) for m in targets])
+        alpha = float(sc["minilm_ridge_alpha"])
+        ridge = Ridge(alpha=alpha, solver="sparse_cg", random_state=SEED).fit(X["train"], Y)
+        preds[minilm_key] = {s: ridge.predict(X[s]) for s in X}
+        for s in parts:
+            for i, m in enumerate(targets):
+                record(minilm_key, s, m, preds[minilm_key][s][:, i])
+        results[minilm_key].update({"n_features": int(X["train"].shape[1]),
+                                    "ridge_alpha": alpha,
+                                    "dense_scale": block.scale,
+                                    "encoder": embedder.settings()})
+        minilm = {"vectorizer": vec, "ridge": ridge, "block": block, "embedder": embedder}
+        print(f"[scorer] {minilm_key:34s} features={X['train'].shape[1]:,}  alpha={alpha:g}"
+              f"  dense scale={block.scale:g}")
 
     # ---- selection, on VALIDATION only --------------------------------------
     # Test numbers are computed for every cell so the report can show the whole
@@ -635,7 +714,6 @@ def main():
     # with a caption and serving on text without one is a train/serve skew, and
     # the caption-vocabulary weights would simply never fire at inference. The
     # `full` rows stay in the table as a ceiling estimate.
-    deployable = sc.get("deploy_text_variant")
     eligible = [k for k in results if k.startswith("tfidf|")
                 and (deployable is None or k.split("|")[1] == deployable)]
     if not eligible:
@@ -648,49 +726,79 @@ def main():
     # all overlapping), so maximising val would pick on noise. We pin
     # creator_resid because creator confounding is the main threat to this
     # model (docs/decisions.md 2026-10-18). val_best is still reported.
-    pinned = sc.get("deploy_target_variant")
     if pinned:
-        best = f"tfidf|{deployable}|{pinned}"
-        if best not in eligible:
+        tfidf_best = f"tfidf|{deployable}|{pinned}"
+        if tfidf_best not in eligible:
             raise ValueError(f"deploy_target_variant={pinned!r} was not trained "
                              f"(eligible: {eligible})")
     else:
-        best = val_best
+        tfidf_best = val_best
+    # The saved model: the TF-IDF + MiniLM rung when configured (a recorded
+    # decision, docs/decisions.md 2026-11-03), else v1's TF-IDF rung. tfidf_best
+    # stays in the report as the v1 comparison row.
+    best = minilm_key or tfidf_best
     _, best_tv, best_tgt = best.split("|")
     ceiling = max((k for k in results if k.startswith("tfidf|")), key=val_score)
-    print(f"\n[scorer] selected {best} (val within-creator pair-acc={val_score(best):.4f}"
-          f"{', pinned by config' if pinned else ''})")
-    if val_best != best:
-        print(f"[scorer] val argmax would have been {val_best} "
+    print(f"\n[scorer] selected {best} "
+          f"({'deploy_model in config' if minilm_key else 'pinned by config' if pinned else 'val'})")
+    if val_best != tfidf_best:
+        print(f"[scorer] TF-IDF val argmax would have been {val_best} "
               f"(val within-creator pair-acc={val_score(val_best):.4f})")
-    if ceiling != best:
+    if ceiling != tfidf_best:
         print(f"[scorer] ceiling if captions were available: {ceiling} "
               f"(val within-creator pair-acc={val_score(ceiling):.4f}) -- not servable")
 
-    vec, ridge = fitted[(best_tv, best_tgt)]
-    P_train = ridge.predict(vec.transform(build_text(tr, best_tv)))
-    normalizer = PercentileNormalizer().fit(
-        {m: P_train[:, i] for i, m in enumerate(targets)})
+    # ---- the composite: the label every rung is reported on ------------------
+    weights = dict(sc["default_weights"])
+    label = composite.fit_label(tr, targets, weights)
+    y_comp = {s: label(p) for s, p in parts.items()}
+    normalizers = {}
+    for key, P in preds.items():
+        normalizers[key] = PercentileNormalizer().fit(
+            {m: P["train"][:, i] for i, m in enumerate(targets)})
+        # intervals only where they are read: the saved model and the v1 row
+        nb = n_boot if key in (best, tfidf_best) else 0
+        results.setdefault(key, {})["composite"] = {
+            s: composite.evaluate_composite(
+                y_comp[s], composite.compose(P[s], normalizers[key], targets, weights),
+                creators[s], eng, nb)
+            for s in parts}
+    normalizer = normalizers[best]
 
     # ---- persist -------------------------------------------------------------
     out_dir = data_path("scorer", version)
-    write_joblib({"version": "scorer-v1", "vectorizer": vec, "ridge": ridge,
-                  "normalizer": normalizer, "metric_names": targets,
-                  "text_variant": best_tv, "target_variant": best_tgt,
-                  "default_weights": dict(sc["default_weights"]),
-                  "config": sc},
-                 f"{out_dir}/{MODEL_FILE}")
+    if minilm_key:
+        bundle = {"version": "scorer-final", "model_type": "tfidf_minilm",
+                  "vectorizer": minilm["vectorizer"], "ridge": minilm["ridge"],
+                  "encoder": minilm["embedder"].settings(),
+                  "dense_block": minilm["block"].state()}
+    else:
+        vec, ridge = fitted[(best_tv, best_tgt)]
+        bundle = {"version": "scorer-v1", "model_type": "tfidf",
+                  "vectorizer": vec, "ridge": ridge}
+    bundle.update({"normalizer": normalizer, "metric_names": targets,
+                   "text_variant": best_tv, "target_variant": best_tgt,
+                   "default_weights": weights, "config": sc})
+    write_joblib(bundle, f"{out_dir}/{MODEL_FILE}")
     write_json({"selected": {"key": best, "text_variant": best_tv,
                              "target_variant": best_tgt,
-                             "criterion": ("pinned by config deploy_target_variant"
+                             "model_type": bundle["model_type"],
+                             "criterion": ("deploy_model in config (docs/decisions.md "
+                                           "2026-11-03)" if minilm_key else
+                                           "pinned by config deploy_target_variant"
                                            if pinned else
                                            "mean within-creator pairwise accuracy on "
                                            "val, restricted to servable text variants"),
+                             "tfidf_comparison_row": tfidf_best,
                              "val_best": val_best,
                              "deploy_text_variant": sc.get("deploy_text_variant"),
                              "ceiling_if_caption_available": ceiling},
                 "metric_names": targets,
-                "default_weights": dict(sc["default_weights"]),
+                "default_weights": weights,
+                "composite": {"label": "sum_m w_m * pct_train(m_log_rate) / sum_m w_m",
+                              "weights": weights,
+                              "primary": "rand_pair (all pairs in the split)",
+                              "constraint": "wc_pair (within creator) above 0.5"},
                 "results": results},
                f"{out_dir}/{METRICS_FILE}")
 
@@ -705,8 +813,49 @@ def main():
     )
     manifest_path = write_manifest(manifest, out_dir)
     print_table(results, targets, best)
+    table = composite_table(results, best)
+    print_composite(table, results[best]["composite"])
     print(f"\n[scorer] saved model to {out_dir}/{MODEL_FILE}")
     print(f"[scorer] manifest: {manifest_path}")
+
+    # ---- W&B: the same numbers, browsable ------------------------------------
+    run.log_table("composite_by_rung", table)
+    run.summary_update({"selected": best, "tfidf_comparison_row": tfidf_best,
+                        **{f"{s}/{k}": v for s, ev in results[best]["composite"].items()
+                           for k, v in ev.items()},
+                        **{f"v1_{s}/{k}": results[tfidf_best]["composite"][s][k]
+                           for s in parts for k in ("rand_pair", "wc_pair")}})
+    run.log_files(f"scorer-{version}", "model",
+                  [f"{out_dir}/{MODEL_FILE}", f"{out_dir}/{METRICS_FILE}", manifest_path],
+                  metadata={"selected": best, "git_commit": current_git_commit()})
+    run.finish()
+
+
+def composite_table(results, best):
+    """One row per rung: the two composite accuracies on val and test."""
+    rows = []
+    for key in sorted(results):
+        comp = results[key].get("composite")
+        if not comp:
+            continue
+        rows.append({"rung": key, "selected": key == best,
+                     **{f"{s}_{k}": comp[s][k] for s in comp for k in ("rand_pair", "wc_pair")}})
+    return pd.DataFrame(rows)
+
+
+def print_composite(table, best_comp):
+    """The table the scorer is reported on (docs/decisions.md 2026-11-03)."""
+    print("\n" + "=" * 96)
+    print("COMPOSITE 0.2*likes + 0.3*comments + 0.5*shares (train percentiles), pairwise accuracy")
+    print("rand = all pairs (primary), wc = same-creator pairs (must stay above 0.5); * selected")
+    print("=" * 96)
+    with pd.option_context("display.width", 120, "display.max_columns", 20):
+        print(table.assign(rung=np.where(table["selected"], "* ", "  ") + table["rung"])
+                   .drop(columns="selected").to_string(index=False))
+    for s, ev in best_comp.items():
+        print(f"selected, {s}: rand_pair {_fmt(ev['rand_pair'], '.4f')} "
+              f"{ev.get('rand_pair_ci95')}  wc_pair {_fmt(ev['wc_pair'], '.4f')} "
+              f"{ev.get('wc_pair_ci95')}")
 
 
 def _fmt(v, spec):
