@@ -21,15 +21,19 @@ runs and unit tests need neither the package nor credentials -- the same shape
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import threading
 import time
+import urllib.error
+import urllib.request
 
 from brief_builder.prompts import (
     RESPONSE_SCHEMA,
     SYSTEM_PROMPT,
     TONES,
     parse_payload,
+    render_messages,
     render_request,
 )
 
@@ -202,11 +206,67 @@ class GeminiGenerator:
             self._last_call = time.monotonic()
 
 
+# ---- local ------------------------------------------------------------------
+class LocalLLMGenerator:
+    """An open-weight model behind an OpenAI-compatible endpoint, same prompt and
+    schema as Gemini.
+
+    One backend for every place we can run it (docs/decisions.md 2026-11-03):
+    vLLM on the FASRC cluster, Ollama on a laptop or in Colab. Both serve
+    /v1/chat/completions and both constrain the answer to RESPONSE_SCHEMA.
+    Plain urllib, so the container needs no new package.
+    """
+
+    mode = "local"
+
+    def __init__(self, model: str | None = None, base_url: str | None = None,
+                 temperature: float = 0.2, timeout_s: float = 300):
+        self.name = model or os.getenv("LOCAL_LLM_MODEL", "Qwen/Qwen3-14B")
+        self.base_url = (base_url or os.getenv("LOCAL_LLM_URL", "http://localhost:8000/v1")
+                         ).rstrip("/")
+        self.temperature = temperature
+        self.timeout_s = timeout_s
+
+    def request_body(self, row, length_s, n_scenes, max_transcript_words, max_hook_words):
+        return {
+            "model": self.name,
+            "messages": render_messages(row, length_s, max_transcript_words, n_scenes,
+                                        max_hook_words),
+            "temperature": self.temperature,
+            "response_format": {"type": "json_schema",
+                                "json_schema": {"name": "brief", "schema": RESPONSE_SCHEMA}},
+            # Qwen3 thinks by default; the answer is a cut-up transcript, not a
+            # reasoning task. vLLM reads this, Ollama ignores it.
+            "chat_template_kwargs": {"enable_thinking": False},
+        }
+
+    def generate(self, row, length_s: int, n_scenes: int, max_transcript_words: int = 400,
+                 max_hook_words: int = 15):
+        body = self.request_body(row, length_s, n_scenes, max_transcript_words, max_hook_words)
+        req = urllib.request.Request(f"{self.base_url}/chat/completions",
+                                     data=json.dumps(body).encode(),
+                                     headers={"Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
+                data = json.loads(resp.read())
+        except urllib.error.HTTPError as e:
+            raise classify_api_error(e.code, e.read().decode(errors="replace")[:300]) from e
+        except (urllib.error.URLError, TimeoutError) as e:
+            raise TransientAPIError(f"{self.base_url}: {e}") from e
+        usage = data.get("usage") or {}
+        return parse_payload(data["choices"][0]["message"]["content"]), {
+            "input_tokens": int(usage.get("prompt_tokens", 0) or 0),
+            "output_tokens": int(usage.get("completion_tokens", 0) or 0),
+        }
+
+
 def make_generator(cfg_bb: dict, mode: str | None = None):
     mode = (mode or builder_mode()).lower()
     if mode == "mock":
         return MockGenerator()
+    if mode == "local":
+        return LocalLLMGenerator(temperature=float(cfg_bb.get("temperature", 0.2)))
     if mode == "gemini":
         return GeminiGenerator(temperature=float(cfg_bb.get("temperature", 0.2)),
                                min_interval_s=float(cfg_bb.get("min_interval_s", 0.0)))
-    raise ValueError(f"BRIEF_BUILDER_MODE={mode!r} is not implemented; use mock or gemini")
+    raise ValueError(f"BRIEF_BUILDER_MODE={mode!r} is not implemented; use mock, gemini or local")

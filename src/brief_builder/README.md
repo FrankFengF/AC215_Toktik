@@ -14,6 +14,7 @@ processed/<version>/modeling.parquet  ->  briefs/<version>/briefs.jsonl
 ```bash
 make briefs-mock      # deterministic, no API, no credentials, no cost
 make briefs           # Vertex AI Gemini -- COSTS MONEY, needs ADC (see below)
+# a local open model on a GPU (vLLM / Ollama): see cluster/README.md
 ```
 
 Without Docker, from the repo root:

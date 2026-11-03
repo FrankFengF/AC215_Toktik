@@ -149,7 +149,7 @@ class BriefGeneration(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    mode: Literal["mock", "gemini"]
+    mode: Literal["mock", "gemini", "local"]
     model: str = ""
     attempts: int = Field(ge=1)
     input_tokens: int = 0

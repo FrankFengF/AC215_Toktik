@@ -260,7 +260,11 @@ def main():
 
     generator = make_generator(cfg_bb, mode)
     rows = [r for _, r in todo.iterrows()]
-    workers = max(1, int(cfg_bb.get("max_concurrency", 1))) if mode != "mock" else 1
+    # Gemini stays at max_concurrency (1): the ramp rule. A local server batches
+    # requests, so it is fed local_concurrency at once.
+    workers = {"mock": 1, "local": int(cfg_bb.get("local_concurrency", 8))}.get(
+        mode, int(cfg_bb.get("max_concurrency", 1)))
+    workers = max(1, workers)
     stop, denied = threading.Event(), []
 
     def run_one(row):

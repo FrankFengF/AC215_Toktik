@@ -11,6 +11,7 @@ from brief_builder.build_briefs import build_record, choose_videos, process_one
 from brief_builder.generators import (
     AccessDenied,
     GeneratorError,
+    LocalLLMGenerator,
     MockGenerator,
     ModelNotFound,
     TransientAPIError,
@@ -545,3 +546,55 @@ def test_process_one_retries_a_transient_error_then_succeeds():
 
     record, failure = process_one(full_row(), Flaky(), ["shares"], {**CFG_BB, "backoff_s": 0})
     assert failure is None and record.gen.attempts == 2
+
+
+# ---- local backend: an OpenAI-compatible server (vLLM / Ollama) --------------
+@pytest.fixture
+def fake_server():
+    """A one-route /v1/chat/completions server; yields (base_url, seen_bodies, state)."""
+    import json
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    seen, state = [], {"status": 200, "content": None}
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            seen.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+            body = json.dumps({"choices": [{"message": {"content": state["content"]}}],
+                               "usage": {"prompt_tokens": 11, "completion_tokens": 7}}
+                              if state["status"] == 200 else {"error": "no such model"})
+            self.send_response(state["status"])
+            self.end_headers()
+            self.wfile.write(body.encode())
+
+        def log_message(self, *_):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_port}/v1", seen, state
+    server.shutdown()
+
+
+def test_local_generator_sends_the_schema_and_reads_the_answer(fake_server):
+    import json
+    url, seen, state = fake_server
+    payload, _ = MockGenerator().generate(full_row(), 30, 3)
+    state["content"] = json.dumps({**payload["brief"], "segments": payload["segments"],
+                                   "hashtags": payload["hashtags"]})
+    gen = LocalLLMGenerator(model="qwen-test", base_url=url)
+    record, failure = process_one(full_row(), gen, ["shares"], CFG_BB)
+    assert failure is None and record.gen.mode == "local" and record.gen.input_tokens == 11
+    sent = seen[0]
+    assert sent["model"] == "qwen-test"
+    assert sent["response_format"]["json_schema"]["schema"]["required"]
+    assert sent["chat_template_kwargs"] == {"enable_thinking": False}
+
+
+def test_local_generator_stops_the_run_on_an_unknown_model(fake_server):
+    url, seen, state = fake_server
+    state["status"] = 404
+    with pytest.raises(ModelNotFound):
+        process_one(full_row(), LocalLLMGenerator(base_url=url), ["shares"], CFG_BB)
+    assert len(seen) == 1

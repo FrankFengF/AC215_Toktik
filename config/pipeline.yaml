@@ -123,6 +123,10 @@ brief_builder:
   max_concurrency: 1
   min_interval_s: 1.0
   backoff_s: 5
+  # BRIEF_BUILDER_MODE=local: an open model behind an OpenAI-compatible endpoint
+  # (LOCAL_LLM_URL, LOCAL_LLM_MODEL). vLLM batches, so it is fed this many at once;
+  # use 1-2 for Ollama on a laptop.
+  local_concurrency: 16
   temperature: 0.2
   review_sample_n: 30             # rows written to review_sample.jsonl for manual QA
   # Per 1M tokens, only used to turn the recorded token counts into the cost
