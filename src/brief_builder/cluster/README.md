@@ -34,6 +34,7 @@ data/briefs/v1/briefs.jsonl           # the briefs already written are skipped
 
 ```bash
 export HF_HOME=/path/on/scratch/hf
+mkdir -p logs                     # Slurm opens logs/briefs_<job>.out before the job starts
 ARGS="--limit 20" sbatch src/brief_builder/cluster/run_briefs.sbatch   # check first
 cat data/briefs/v1/stats.json
 sbatch src/brief_builder/cluster/run_briefs.sbatch                     # the rest
