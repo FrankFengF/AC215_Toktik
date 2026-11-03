@@ -12,6 +12,7 @@ from brief_builder.generators import (
     AccessDenied,
     GeneratorError,
     MockGenerator,
+    ModelNotFound,
     TransientAPIError,
     classify_api_error,
     make_generator,
@@ -509,7 +510,7 @@ def test_build_script_passes_the_caps_through():
 # ---- API errors: a 403 stops the run, a 429 / 5xx is retried ----------------
 @pytest.mark.parametrize("code, exc", [(401, AccessDenied), (403, AccessDenied),
                                        (429, TransientAPIError), (503, TransientAPIError),
-                                       (400, GeneratorError)])
+                                       (404, ModelNotFound), (400, GeneratorError)])
 def test_classify_api_error(code, exc):
     assert type(classify_api_error(code, "x")) is exc
 

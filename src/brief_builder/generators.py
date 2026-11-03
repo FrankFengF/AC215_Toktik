@@ -48,19 +48,30 @@ class TransientAPIError(GeneratorError):
     """429 / 5xx: worth retrying this video after a pause."""
 
 
-class AccessDenied(RuntimeError):
-    """401 / 403: the project itself was refused. Stop the WHOLE run.
+class StopRun(RuntimeError):
+    """An error no other video will avoid: stop the WHOLE run.
 
     Not a GeneratorError on purpose, so the per-video retry loop does not catch
-    it: on 2026-10-23 retrying 403s video after video is what turned a refusal
-    into a restricted project (docs/decisions.md).
+    it.
     """
+
+
+class AccessDenied(StopRun):
+    """401 / 403: the project itself was refused. On 2026-10-23 retrying 403s
+    video after video is what turned a refusal into a restricted project
+    (docs/decisions.md)."""
+
+
+class ModelNotFound(StopRun):
+    """404: the model name is wrong or retired for this project (GEMINI_MODEL)."""
 
 
 def classify_api_error(code: int | None, message: str) -> Exception:
     """An HTTP status from the API -> the exception the run should react to."""
     if code in (401, 403):
         return AccessDenied(f"{code}: {message}")
+    if code == 404:
+        return ModelNotFound(f"{code}: {message}")
     if code == 429 or (code is not None and code >= 500):
         return TransientAPIError(f"{code}: {message}")
     return GeneratorError(f"{code}: {message}")
@@ -144,7 +155,8 @@ class GeminiGenerator:
         from google import genai
         from google.genai import errors
 
-        self.name = model or os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+        # 2.5 is retired for this project (404); 3.7-flash is the model the README measured.
+        self.name = model or os.getenv("GEMINI_MODEL", "gemini-3.7-flash")
         self.temperature = temperature
         self._genai = genai
         self._api_error = errors.APIError

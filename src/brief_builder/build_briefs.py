@@ -42,8 +42,8 @@ from pydantic import ValidationError
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
 from brief_builder.generators import (
-    AccessDenied,
     GeneratorError,
+    StopRun,
     TransientAPIError,
     builder_mode,
     make_generator,
@@ -170,8 +170,8 @@ def process_one(row, generator, metrics, cfg_bb):
                 payload = parse_payload(payload)
             record = build_record(row, payload, usage, metrics, cfg_bb,
                                   generator.mode, generator.name, attempt)
-        except AccessDenied:
-            raise                       # the project was refused: stop the run, not the video
+        except StopRun:
+            raise                       # no other video will do better: stop the run
         except TransientAPIError as e:
             last = f"{type(e).__name__}: {e}"
             time.sleep(float(cfg_bb.get("backoff_s", 5)) * 2 ** (attempt - 1))
@@ -268,7 +268,7 @@ def main():
             return None                 # never sent: stays in `todo` for the next run
         try:
             return row, process_one(row, generator, metrics, cfg_bb)
-        except AccessDenied as e:
+        except StopRun as e:
             stop.set()
             denied.append(str(e))
             return None
@@ -315,7 +315,7 @@ def main():
           f"{stats.get('voiceover_recall_median')}, precision median "
           f"{stats.get('voiceover_precision_median')}, tokens {stats['tokens']}")
     if denied:
-        print(f"[brief_builder] STOPPED: access denied ({denied[0]}). Everything finished "
+        print(f"[brief_builder] STOPPED: {denied[0]}. Everything finished "
               f"before it is saved. Do not re-run until the cause is understood "
               f"(docs/decisions.md 2026-10-23).", file=sys.stderr)
         sys.exit(2)
