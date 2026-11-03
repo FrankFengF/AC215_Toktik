@@ -7,14 +7,19 @@ rendering. How good the model is belongs in metrics.json, not in a unit test.
 Run: uv run pytest tests/unit/test_scorer.py -q
 """
 
+import pickle
+
 import joblib
 import numpy as np
 import pandas as pd
 import pytest
 
+from scorer import composite as comp
 from scorer import permutation_test as pt
 from scorer import score as score_mod
+from scorer import tracking
 from scorer import train_scorer as ts
+from scorer.embed import DenseBlock, SentenceEmbedder, stack_features
 from scorer.normalize import PercentileNormalizer
 
 
@@ -301,3 +306,174 @@ def test_summarise_permutation_p_never_reaches_zero():
     assert res["spearman"]["p_perm"] == 0.25       # (1 + 0) / (3 + 1)
     assert res["spearman"]["null_mean"] == 0.0
     assert res["spearman"]["z"] == 9.0             # (0.9 - 0) / 0.1
+
+
+# ---- composite metric (docs/decisions.md 2026-11-03) -------------------------
+METRICS3 = ["likes", "comments", "shares"]
+W3 = {"likes": 0.2, "comments": 0.3, "shares": 0.5}
+
+
+def _brute_rand_pair(y, p):
+    hits, n = 0.0, 0
+    for i in range(len(y)):
+        for j in range(i + 1, len(y)):
+            if y[i] == y[j]:
+                continue
+            n += 1
+            d = (p[i] - p[j]) * (y[i] - y[j])
+            hits += 1.0 if d > 0 else 0.5 if p[i] == p[j] else 0.0
+    return hits / n
+
+
+def test_rand_pair_matches_brute_force_with_ties():
+    rng = np.random.default_rng(23)
+    y = rng.integers(0, 5, 40).astype(float)       # tied labels are dropped
+    p = rng.integers(0, 4, 40).astype(float)       # tied predictions get half credit
+    assert comp.rand_pair_accuracy(y, p) == pytest.approx(_brute_rand_pair(y, p))
+
+
+def test_rand_pair_perfect_inverted_and_constant():
+    y = np.arange(30.0)
+    assert comp.rand_pair_accuracy(y, y) == 1.0
+    assert comp.rand_pair_accuracy(y, -y) == 0.0
+    assert comp.rand_pair_accuracy(y, np.zeros(30)) == 0.5
+
+
+def test_rand_pair_ci_brackets_estimate_and_resamples_creators():
+    rng = np.random.default_rng(29)
+    creator = pd.Series(np.repeat([f"c{i}" for i in range(40)], 5))
+    y = rng.normal(size=200)
+    p = y + rng.normal(0, 1.0, 200)
+    lo, hi = comp.rand_pair_ci(y, p, creator, 100)
+    assert lo < comp.rand_pair_accuracy(y, p) < hi
+    assert comp.rand_pair_ci(y, p, creator, 0) is None
+
+
+def _label_rows(n=60, seed=31):
+    rng = np.random.default_rng(seed)
+    return pd.DataFrame({f"{m}_log_rate": rng.normal(size=n) for m in METRICS3})
+
+
+def test_composite_label_is_the_weighted_percentile_sum():
+    tr = _label_rows()
+    label = comp.fit_label(tr, METRICS3, W3)(tr)
+    assert label.min() >= 0.0 and label.max() <= 1.0
+    # all weight on shares -> the label orders rows exactly like shares does
+    only_shares = comp.fit_label(tr, METRICS3, {"likes": 0, "comments": 0, "shares": 1})(tr)
+    assert ts.spearman(only_shares, tr["shares_log_rate"].to_numpy()) == pytest.approx(1.0)
+
+
+def test_compose_matches_engagement_scorer_weighting():
+    rng = np.random.default_rng(37)
+    P = rng.normal(size=(50, 3))
+    norm = PercentileNormalizer().fit({m: P[:, i] for i, m in enumerate(METRICS3)})
+    expect = sum(W3[m] * norm.transform_one(m, P[:, i]) for i, m in enumerate(METRICS3))
+    np.testing.assert_allclose(comp.compose(P, norm, METRICS3, W3), expect)
+
+
+def test_evaluate_composite_reports_both_accuracies_and_the_constraint():
+    rng = np.random.default_rng(41)
+    creator = pd.Series(np.repeat([f"c{i}" for i in range(30)], 4))
+    y = rng.normal(size=120)
+    out = comp.evaluate_composite(y, y + rng.normal(0, 0.3, 120), creator,
+                                  {"min_creator_videos": 3}, 50)
+    assert out["rand_pair"] > 0.7 and out["wc_pair"] > 0.7
+    assert out["wc_pair_above_chance"] is True
+    assert out["rand_pair_n"] == 120 * 119 // 2 and out["wc_pair_n"] == 30 * 6
+
+
+# ---- the MiniLM block ---------------------------------------------------------
+def test_dense_block_standardises_on_train_and_scales():
+    rng = np.random.default_rng(43)
+    Z = rng.normal(5.0, 3.0, size=(200, 4))
+    block = DenseBlock(0.01).fit(Z)
+    out = block.transform(Z)
+    np.testing.assert_allclose(out.mean(0), 0.0, atol=1e-12)
+    np.testing.assert_allclose(out.std(0), 0.01, rtol=1e-9)
+    again = DenseBlock.from_state(block.state())
+    np.testing.assert_allclose(again.transform(Z), out)
+
+
+def test_embedder_pickles_settings_not_weights():
+    e = SentenceEmbedder("some/encoder", revision="abc", max_length=64)
+    e._model, e._tok = object(), object()          # pretend it was loaded
+    loaded = pickle.loads(pickle.dumps(e))
+    assert loaded._model is None and loaded._tok is None
+    assert loaded.settings() == {"name": "some/encoder", "revision": "abc",
+                                 "max_length": 64, "batch_size": 64}
+
+
+def _fake_encode(self, texts):
+    """Deterministic 4-d 'embedding': no torch, no download."""
+    return np.array([[len(t), t.count(" "), t.count("#"), t.count("!")] for t in texts], float)
+
+
+def _final_bundle():
+    from sklearn.feature_extraction.text import TfidfVectorizer
+    from sklearn.linear_model import Ridge
+
+    texts = [score_mod.render_script(score_mod.DEMO_SCRIPT), "[TRANSCRIPT] buy now!",
+             "[HASHTAGS] #a #b\n[TRANSCRIPT] hello there friend", "[ON-SCREEN] wow"] * 5
+    vec = TfidfVectorizer().fit(texts)
+    Z = _fake_encode(None, texts)
+    block = DenseBlock(0.01).fit(Z)
+    X = stack_features(vec.transform(texts), block.transform(Z))
+    Y = np.random.default_rng(47).normal(size=(len(texts), 3))
+    ridge = Ridge(alpha=1.0).fit(X, Y)
+    P = ridge.predict(X)
+    return {"version": "scorer-final", "model_type": "tfidf_minilm", "vectorizer": vec,
+            "ridge": ridge, "encoder": {"name": "fake/encoder", "revision": None,
+                                        "max_length": 32, "batch_size": 8},
+            "dense_block": block.state(),
+            "normalizer": PercentileNormalizer().fit(
+                {m: P[:, i] for i, m in enumerate(METRICS3)}),
+            "metric_names": METRICS3, "text_variant": "no_caption",
+            "target_variant": "creator_resid", "default_weights": W3}
+
+
+def test_final_bundle_scores_a_script_through_tfidf_and_the_encoder(monkeypatch, tmp_path):
+    monkeypatch.setattr(SentenceEmbedder, "encode", _fake_encode)
+    path = tmp_path / "model.joblib"
+    joblib.dump(_final_bundle(), path)
+    scorer = score_mod.EngagementScorer(joblib.load(path))
+    assert scorer.model_type == "tfidf_minilm" and scorer.embedder is not None
+    out = scorer.score_script(score_mod.DEMO_SCRIPT)
+    assert 0.0 <= out["score"] <= 1.0
+    assert set(out["percentiles"]) == set(METRICS3)
+    # the dense block is really used: changing only the embedding changes the output
+    base = scorer.predict_raw(["[TRANSCRIPT] same words"])["shares"]
+    monkeypatch.setattr(SentenceEmbedder, "encode", lambda self, t: _fake_encode(self, t) * 50)
+    assert scorer.predict_raw(["[TRANSCRIPT] same words"])["shares"] != pytest.approx(base)
+
+
+def test_v1_bundle_still_scores_without_an_encoder():
+    b = _final_bundle()
+    from sklearn.linear_model import Ridge
+    X = b["vectorizer"].transform(["[TRANSCRIPT] a b", "[ON-SCREEN] c"] * 4)
+    b["ridge"] = Ridge().fit(X, np.random.default_rng(53).normal(size=(8, 3)))
+    for k in ("encoder", "dense_block", "model_type"):
+        b.pop(k)
+    scorer = score_mod.EngagementScorer(b)
+    assert scorer.embedder is None and scorer.model_type == "tfidf"
+    assert 0.0 <= scorer.score_script(score_mod.DEMO_SCRIPT)["score"] <= 1.0
+
+
+# ---- W&B tracking is optional ------------------------------------------------
+def test_tracking_is_off_without_a_key_and_never_raises(monkeypatch):
+    monkeypatch.delenv("WANDB_API_KEY", raising=False)
+    monkeypatch.delenv("WANDB_MODE", raising=False)
+    assert tracking.tracking_mode() == "disabled"
+    run = tracking.start_run({}, "x", "train-scorer", {})
+    run.log({"a": 1})
+    run.log_table("t", pd.DataFrame({"a": [1]}))
+    run.log_files("n", "model", ["/does/not/exist"])
+    run.summary_update({"a": 1})
+    run.finish()
+
+
+def test_tracking_mode_follows_key_and_explicit_mode(monkeypatch):
+    monkeypatch.delenv("WANDB_MODE", raising=False)
+    monkeypatch.setenv("WANDB_API_KEY", "k")
+    assert tracking.tracking_mode() == "online"
+    monkeypatch.setenv("WANDB_MODE", "offline")
+    assert tracking.tracking_mode() == "offline"

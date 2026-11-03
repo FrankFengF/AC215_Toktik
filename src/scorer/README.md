@@ -1,4 +1,4 @@
-# scorer — M2.9 engagement scorer (TF-IDF + ridge, v1)
+# scorer — M3 final scorer model (TF-IDF + MiniLM ridge; M2.9 v1 TF-IDF ridge kept as a rung)
 
 Given the text of a short-video script, the scorer returns one scalar in `[0, 1]`
 that is used to **rank** candidate scripts by expected engagement.
@@ -24,6 +24,42 @@ Two earlier runs are referred to for comparison only:
   `git show 8e13359:docs/ms2/scorer/metrics.json`. The first permutation test came from this
   run (raw target); it is superseded by `permutation_test.py` on the deployed config
   (section 6.4).
+
+---
+
+## 0. The deployed model: M3 final scorer model, TF-IDF + MiniLM ridge (2026-11-03)
+
+Sections 1–9 below document v1 and the ladder. That ladder is still trained on every
+run, and v1 is still the comparison row. **The saved model is no longer v1.** What changed,
+and why (docs/decisions.md 2026-11-03):
+
+| | |
+|---|---|
+| **Model** (`scorer.deploy_model: tfidf_minilm`) | v1's TF-IDF features (`no_caption` text), stacked with frozen, mean-pooled `sentence-transformers/all-MiniLM-L6-v2` vectors. The vectors are standardised with train statistics and scaled by `encoder.dense_scale` = 0.01. One multi-output ridge (`minilm_ridge_alpha` = 1.0) over the three `creator_resid` log-rates. |
+| **Score** | Unchanged: each predicted metric → its percentile among the training predictions → weighted 0.2 / 0.3 / 0.5 (`default_weights`). |
+| **Reported metric** | One composite label, `0.2·pct(likes) + 0.3·pct(comments) + 0.5·pct(shares)`, with train-split percentiles (`composite.py`). Two pairwise accuracies on it: **`rand_pair`** over every pair in the split (primary), and **`wc_pair`** over same-creator pairs, which must stay above chance. Both are in `metrics.json` under `results.<rung>.composite`, with creator-bootstrap 95% intervals for the deployed and v1 rows. |
+| **How it was chosen** | notebooks 04 / 05 on `research/M2.9-v2-encoder` (`docs/experiments.md` §8–§9 there). It is the highest-`rand_pair` model whose `wc_pair` interval excludes 0.5 on test. The hyperparameters are pinned in config, not re-searched per run. |
+| **Encoder weights** | Pinned by HF revision (`encoder.revision`). The scorer and api_service images pre-download that revision (`ARG MINILM_REVISION` in both Dockerfiles; keep them in sync with config), so containers embed without network access. torch is the CPU build on Linux. |
+| **Tracking** | `train_scorer.py` logs to W&B (project `scriptcue-scorer`, job type `train-scorer`) when `WANDB_API_KEY` or `WANDB_MODE` is set: config, the composite table per rung, the deployed and v1 metrics in the run summary, and `model.joblib` + `metrics.json` + `manifest.json` as a `model` artifact. Without a key the run is untracked; `--no-wandb` forces that. Tracking never stops training. |
+| **Back to v1** | Set `deploy_model: tfidf`. `score.py` loads either bundle: a v1 bundle has no `encoder` key. |
+
+Composite accuracies from a full local run (8,919 rows; identical to notebook 05):
+
+| rung | val rand | val wc | test rand | test wc |
+|---|---|---|---|---|
+| **TF-IDF + MiniLM, `creator_resid` (deployed)** | **0.626** [0.602, 0.650] | 0.520 [0.468, 0.571] | **0.612** [0.590, 0.636] | **0.602** [0.523, 0.650] |
+| TF-IDF (v1), `creator_resid` | 0.615 | 0.514 | 0.603 | 0.602 |
+| metadata, `creator_resid` | 0.561 | 0.486 | 0.549 | 0.456 |
+| mean | 0.500 | 0.500 | 0.500 | 0.500 |
+
+Null bands (notebook 05, 300 shuffles): `rand_pair` ≤ 0.522 on both splits, `wc_pair` ≤ 0.569
+(val) / 0.564 (test). **No rung clears the `wc_pair` null on val.** Test informed the selection
+(the constraint could only be checked there), and the +0.01 `rand_pair` over v1 is inside
+unpaired intervals.
+
+Cost: embedding the 8,919 rows took 140 s on an M1 Pro CPU, and the full run 4.6 min. Each
+scored script needs one MiniLM forward pass. The scorer and api_service images grow by the
+CPU torch wheel plus ~90 MB of weights.
 
 ---
 
@@ -99,7 +135,10 @@ src/scorer/
 ├── pyproject.toml     component dependencies (uv.lock pinned)
 ├── __init__.py        makes `scorer` a package (needed for the pickle path, see below)
 ├── normalize.py       PercentileNormalizer (own module so its pickle path is stable)
-├── train_scorer.py    train + model ladder + alpha CV + selection + save; --inspect / --eb-diagnostic
+├── embed.py           frozen MiniLM encoder (SentenceEmbedder), DenseBlock, stack_features
+├── composite.py       composite label + rand_pair / wc_pair with creator-bootstrap intervals
+├── tracking.py        optional W&B run (no-op without WANDB_API_KEY / WANDB_MODE)
+├── train_scorer.py    train + model ladder + alpha CV + deployed rung + save; --inspect / --eb-diagnostic / --no-wandb
 ├── permutation_test.py  shuffled-label refits of the deployed config -> scorer/<version>/permutation.json
 └── score.py           inference: Script -> scalar score (EngagementScorer, render_script)
 src/shared/subset.py   load_modeling_rows(): reads processed/<version>/modeling.parquet (the subset preprocess saved)

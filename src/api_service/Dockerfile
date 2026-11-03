@@ -10,10 +10,20 @@ WORKDIR /app
 COPY api_service/pyproject.toml api_service/uv.lock ./
 RUN uv sync --frozen --no-dev
 
+# Pre-download the pinned MiniLM encoder (scorer.encoder in config/pipeline.yaml) so
+# the container embeds without network access. Keep MINILM_REVISION in sync with it.
+ARG MINILM=sentence-transformers/all-MiniLM-L6-v2
+ARG MINILM_REVISION=1110a243fdf4706b3f48f1d95db1a4f5529b4d41
+ENV HF_HOME=/opt/hf
+RUN uv run --frozen --no-dev python -c "from huggingface_hub import snapshot_download; \
+snapshot_download('${MINILM}', revision='${MINILM_REVISION}', \
+allow_patterns=['config.json', 'model.safetensors', 'tokenizer*', 'vocab.txt', 'special_tokens_map.json'])"
+
 COPY shared/ ./shared/
 # The scorer's inference code, as the `scorer` package: model.joblib unpickles
-# `scorer.normalize.PercentileNormalizer`, so that import path must exist.
-COPY scorer/__init__.py scorer/normalize.py scorer/score.py ./scorer/
+# `scorer.normalize.PercentileNormalizer`, so that import path must exist;
+# embed.py runs the frozen MiniLM encoder of the final scorer model.
+COPY scorer/__init__.py scorer/normalize.py scorer/embed.py scorer/score.py ./scorer/
 COPY api_service/__init__.py api_service/main.py api_service/model_client.py api_service/prompt.py api_service/scoring.py ./api_service/
 
 ENV DATA_ROOT=/app/data \
