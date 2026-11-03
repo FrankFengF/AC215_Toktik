@@ -94,6 +94,10 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
 > secured. Headline: **DPO trains `shares` only** — shares is the metric that corresponds to reach
 > beyond the existing audience, which is what a marketing brief asks for; per-metric
 > personalisation comes from the scorer at ranking time, not from the generator.
+>
+> **Revised 2026-11-03:** DPO trains one adapter on the 0.2 / 0.3 / 0.5 composite of observed
+> engagement instead of shares only (decisions.md 2026-11-03). Per-metric personalisation still
+> comes from the ranker.
 
 - [x] **M3 final scorer model** — 2026-11-03: TF-IDF + frozen MiniLM ridge, `creator_resid`
       (`scorer.deploy_model: tfidf_minilm`), selected on one composite label (0.2·likes + 0.3·comments
@@ -113,7 +117,8 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
         `BRIEF_BUILDER_MODE=mock` so the stage runs in CI without credentials or cost; resumable by
         `video_id`. Done criteria: schema validity ≥ 95% **and** median voiceover recall ≥ 0.9
   - [ ] Container preference_builder (plan M2.8) — labels from **observed** engagement only
-        (decisions.md 2026-10-23); score per metric = shrunk creator residual → z; prefer
+        (decisions.md 2026-10-23); score per metric = shrunk creator residual → z, and pairs are
+        ordered on the 0.2 / 0.3 / 0.5 composite of those (decisions.md 2026-11-03); prefer
         within-creator pairs (26,968 available in train) and gate cross-creator pairs on a margin;
         **plan option B (on-policy pairs scored by the scorer) is cut**
   - [ ] Reserve the videos behind DPO val/test pairs from the SFT training set (decisions.md 2026-10-23)
@@ -121,10 +126,11 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
         `feat/M2.10-zero-shot-baseline`, to be merged for MS3. Merging also switches the base model to
         `Qwen/Qwen3.5-2B`; align `OLLAMA_MODEL` (still `qwen2.5:1.5b`) before M3.7/M3.8 so training and
         serving share a base
-- [ ] M3.1 W&B integration — **minus plan M3.1.4** (scorer training into W&B): it already has
-      metrics.json + manifest + DVC + permutation test
-- [ ] M3.2 trainer: SFT → DPO — **`shares` only**; `comments` a stretch; **no `likes` adapter**
-      (no within-creator signal: median |Δ| 0.082 log10, 0 pairs ≥ 10×). QLoRA only if a run actually
+- [ ] M3.1 W&B integration — plan M3.1.4 (scorer training into W&B) **reinstated and done**
+      2026-11-03: notebooks 04/05 and `train_scorer.py` log to project `scriptcue-scorer`
+      (decisions.md 2026-11-03)
+- [ ] M3.2 trainer: SFT → DPO — **one adapter on the 0.2 / 0.3 / 0.5 composite** of observed
+      engagement (decisions.md 2026-11-03; replaces shares-only). QLoRA only if a run actually
       runs out of memory, not by default
 - [ ] M3.3 Vertex AI serverless training — one reproducible run is the bar; **multi-GPU `accelerate`
       demo dropped** (the plan marks it optional)
