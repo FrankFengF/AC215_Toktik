@@ -46,6 +46,10 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
         both axes — that hypothesis is falsified. Write-up in `docs/experiments.md` §3.
         **v1 (TF-IDF + ridge) stays the scorer; no further encoder work is planned for MS2.**
   - [x] Deployed target variant pinned to `creator_resid` (decisions.md 2026-10-18)
+  - [x] v4 / v5 (2026-11-03): one composite metric, three-label training, `rand_pair` primary with a `wc_pair` floor;
+        all rungs retrained and scored on val + test (notebooks 04 / 05, W&B `scriptcue-scorer`,
+        `docs/experiments.md` §8–§9). **Selected: TF-IDF + MiniLM ridge, `creator_resid`.**
+  - [ ] Implement the selected scorer in `src/scorer/` (adds MiniLM to the scorer / api_service images); v1 stays deployed until then
   - [x] Shared modeling subset (transcript ≥ 15 words), rerun in Docker — 2026-10-18, 8,919 rows, results docs/ms2/scorer/
   - [x] Container: src/scorer/Dockerfile, compose service `scorer`, in `make pipeline` after preprocess — 2026-10-18; full v1 run in Docker ~2 min → data/scorer/v1/
 - [ ] **M2.10** Baseline 2: open LLM zero-shot (optional SFT)

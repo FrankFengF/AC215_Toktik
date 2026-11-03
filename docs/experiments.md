@@ -13,6 +13,8 @@ flattering one), and state what the run does **not** establish.
 | 2026-10-18 | Kaiyuan | M2.9 v2 | processed/v1 | `93e78d4` | DistilBERT, 3 ep, lr 2e-5, bs 16, len 384 | 0.478 / 0.569 / 0.526 | vanilla; superseded by the sweep, §2 |
 | 2026-10-18 | Kaiyuan | M2.9 v2 sweep | processed/v1 | `e0f5f3a` | 7 configs × 2 target variants, 4 ep, A100: loss ∈ {mse, pairwise, both}, lr ∈ {5e-6, 2e-5, 5e-5}, ±freeze | best mean 0.516 vs v1 0.576 | **negative result; line concluded**; §3 |
 | 2026-10-31 | Kaiyuan | M2.9 v3 frozen | processed/v1 | `b3585d3` + notebook 03 | frozen DistilBERT / MiniLM / TF-IDF-SVD384 → ridge (v1 protocol) and 2-layer MLP × 6 losses × 5 seeds, T4 | best encoder 0.534 (ridge), 0.543 ± 0.014 (MLP) vs v1 0.576; null band ≤ 0.543 | **negative result at the representation level**; §7 |
+| 2026-11-03 | Kaiyuan | M2.9 v4 composite | processed/v1 | `bcd6f95` + notebook 04 | one label: 0.2·pct(likes) + 0.3·pct(comments) + 0.5·pct(shares); 5 rungs × {raw, resid} × {direct, compose}; heads 5 seeds; W&B `scriptcue-scorer` | composite wc-pair: v1 0.602 (val 0.514), best 0.604; compose > direct 8/8 | **train three labels, report one**; §8 |
+| 2026-11-03 | Kaiyuan | M2.9 v5 two accuracies | processed/v1 | `bcd6f95` + notebook 05 | 6 rungs (metadata → fine-tuned DistilBERT) × {raw, resid}, retrained; early stop on inner train split; random-pair + within-creator, val + test | selected TF-IDF+MiniLM ridge (resid): rand-pair 0.626 / 0.612, wc-pair 0.520 / 0.602 (val / test) | **selection: rand-pair primary, wc above chance**; §9 |
 
 Shared by both runs: modeling subset `require_transcript` + `min_transcript_words: 15`
 (34,525 → 8,919 rows), splits 7,270 / 810 / 839 train / val / test
@@ -313,6 +315,183 @@ but InfoNCE (0.014), so selection is not what moves these numbers.
 
 **The encoder line is closed at the representation level.** v1 stays the scorer. Nothing here is
 merged into main.
+
+---
+
+## 8. M2.9 v4 — one composite metric; direct vs compose (research, not deployable)
+
+Until §7 every run reported three within-creator numbers and compared their mean. The scorer serves
+one scalar, so v4 makes that scalar the label:
+
+`composite = 0.2·pct(likes) + 0.3·pct(comments) + 0.5·pct(shares)`
+
+`pct` is each log-rate's percentile among the **train** labels, mapped by the same
+`PercentileNormalizer` the deployed scorer uses for its predictions (`scorer.default_weights` holds
+the same weights). Raw log-rates would be dominated by shares, whose sd is 3× that of likes. Every
+rung that was at or near the null band in §1–§7 was re-run two ways:
+
+- **direct**: one output, trained on the composite;
+- **compose**: three outputs, each mapped to its training-prediction percentile and weighted. This
+  is exactly `Scorer.score_texts()`.
+
+Notebook `notebooks/04_scorer_v4_composite.ipynb` (Colab T4, ~15 min). Raw output:
+`docs/ms2/scorer/composite/v4_results.json`. Every model is a W&B run (project `scriptcue-scorer`,
+group `v4-composite-*`). `evaluate()`, `fit_target()`, `make_vectorizer()` and `make_cv_folds()` are
+imported unchanged. Ridge alpha is chosen by v1's GroupKFold protocol, on within-creator Spearman of
+the out-of-fold composite. The "v1 as deployed" row reproduces `data/scorer/v1/model.joblib` exactly
+on the composite (0.6017, same interval).
+
+### Results (test, composite within-creator pairwise; null band ≤ 0.564, sd 0.035)
+
+| rung | best configuration | test | val |
+|---|---|---|---|
+| v1 as deployed (TF-IDF ridge, resid, compose, α 1) | — | **0.602** [0.518, 0.662] | 0.514 ~ |
+| TF-IDF + MiniLM ridge (dense-block scale chosen in CV) | raw, compose | 0.604 [0.525, 0.648] | 0.514 ~ |
+| TF-IDF ridge, CV alpha | resid, compose | 0.591 | 0.498 ~ |
+| MiniLM ridge | resid, compose | 0.576 | 0.533 ~ |
+| MiniLM MLP, 5 seeds | resid, compose | 0.566 ± 0.013 | 0.522 ~ |
+| MiniLM linear head, 5 seeds | raw, direct | 0.532 ± 0.018 ~ | 0.507 ~ |
+
+**Compose beat direct in all 8 paired configurations**, by +0.007 to +0.032. It did so under both
+the percentile and the z-scored label. Each difference is below one null sd, and the 8 comparisons
+share the same 462 test pairs, so the direction is the result, not the size.
+
+### Diagnostics on the deployed model (computed on `model.joblib`; not in the JSON)
+
+| | val | test |
+|---|---|---|
+| within-creator pairs / creators with ≥ 2 videos | 320 / 79 | 462 / 108 |
+| v1 composite wc-pair | 0.514 [0.463, 0.563], **inside** the null (≤ 0.577) | 0.602 [0.518, 0.662] |
+| share of pairs owned by the top 3 creators | 29% | **40%** |
+| accuracy without the top 3 creators | 0.515 | 0.554 (inside the null) |
+| creator-weighted accuracy (each creator once) | 0.474 | 0.475 |
+| creators with exactly 2 videos | 0.427 (48) | 0.394 (66) |
+
+### Reading
+
+1. **Train three labels, report one.** Compose ≥ direct everywhere, so the three-head scorer stays.
+   The composite replaces the mean of three as the reported number (decisions.md 2026-11-03).
+2. **The composite is no less creator-driven**: 60% of its variance is between creators, against
+   63–68% per metric. Percentile and z-scored versions agree on 95.7% of test pairs.
+3. **v1's test number rests on a few creators.** On val it does not clear the null band. On test,
+   three creators supply 40% of the pairs, and without them the number falls into the null band.
+   Counting every creator once, v1 is at 0.475 on both splits.
+4. Creators with exactly two videos are **below** 0.5 on both splits (pooled ≈ 0.41 over 114 pairs,
+   ≈ 1.9 sd under chance). The direction repeats, the size is not established. Not investigated
+   yet: a length or format preference is the first thing to check (§9 finds metadata alone at 0.46
+   within creator on test).
+
+### What this does not show
+
+- No paired bootstrap. The direct-vs-compose and concat-vs-v1 gaps are judged against unpaired
+  intervals.
+- Likes are poorly served by any single score: the composite orders within-creator pairs the same
+  way as likes only 68% of the time, and MiniLM heads are at chance on likes.
+
+### Status
+
+Superseded as a selection by §9. The direct-vs-compose finding and the composite label carry over.
+
+---
+
+## 9. M2.9 v5 — v1 → now retrained, two accuracies on val and test; **scorer selection**
+
+Every rung from v1 to v4 was retrained once more under one protocol. Each model trains on three
+labels (compose) and is scored on the composite with **two** pairwise accuracies, on val and on test:
+
+- **`rand_pair`**: every pair in the split, computed exactly: 327,645 pairs on val, 351,541 on test.
+  99.9% of these pairs cross creators.
+- **`wc_pair`**: both videos from the same creator; 320 pairs on val, 462 on test.
+
+Intervals are bootstraps over creators. Null bands come from shuffling predictions, inside each
+creator for `wc_pair` and across the split for `rand_pair` (300 draws). **Val is now as clean as
+test.** Ridge alpha (and the dense-block scale) is chosen on train GroupKFold. The MLP and fine-tuned
+DistilBERT early-stop on an inner split of 10% of train creators, not on val as in §2–§4.
+
+Notebook `notebooks/05_scorer_v5_two_accuracies.ipynb` (Colab GPU; fine-tuning ~50 min on a T4).
+Raw output: `docs/ms2/scorer/composite/v5_results.json`. W&B: project `scriptcue-scorer`, group
+`v5-two-acc-*`, one run per model × seed. `MultiHeadRegressor` and `TextTargets` are imported from
+`train_scorer_bert.py` unchanged; the §2/§3 MSE settings are lr 2e-5, batch 16, max length 384,
+3 epochs.
+
+### Results
+
+Null 97.5th percentile: `rand_pair` 0.522 (both splits); `wc_pair` 0.569 (val), 0.564 (test).
+`~` = inside the null band.
+
+| rung | model | target | val rand | test rand | val wc | test wc |
+|---|---|---|---|---|---|---|
+| 0 | metadata → ridge | raw | 0.560 | 0.549 | 0.477 ~ | 0.456 ~ |
+| 1 | TF-IDF ridge, v1 as deployed | resid | 0.615 | 0.603 | 0.514 ~ | **0.602** |
+| 1 | TF-IDF ridge, CV α 3 | raw / resid | 0.612 / 0.617 | 0.617 / 0.608 | 0.486 / 0.498 ~ | 0.587 / 0.591 |
+| 2 | fine-tuned DistilBERT, 3 seeds | raw | **0.633 ± 0.005** | **0.632 ± 0.005** | 0.511 ± 0.022 ~ | 0.527 ± 0.021 ~ |
+| 2 | fine-tuned DistilBERT, 3 seeds | resid | 0.631 ± 0.003 | 0.623 ± 0.004 | 0.515 ± 0.019 ~ | 0.554 ± 0.013 ~ |
+| 3 | frozen DistilBERT → ridge | raw / resid | 0.625 / 0.627 | 0.607 / 0.599 | 0.558 / 0.558 ~ | 0.535 / 0.517 ~ |
+| 3 | frozen MiniLM → ridge | raw / resid | 0.613 / 0.607 | 0.615 / 0.609 | 0.520 / 0.533 ~ | 0.554 ~ / 0.576 |
+| 3 | frozen MiniLM → MLP, 5 seeds | raw | 0.614 ± 0.004 | 0.618 ± 0.005 | 0.487 ± 0.027 ~ | 0.559 ± 0.007 ~ |
+| 3 | frozen MiniLM → MLP, 5 seeds | resid | 0.607 ± 0.004 | 0.611 ± 0.004 | 0.503 ± 0.014 ~ | 0.566 ± 0.008 |
+| 4 | TF-IDF + MiniLM → ridge | raw | 0.627 | 0.625 | 0.514 ~ | 0.604 |
+| 4 | **TF-IDF + MiniLM → ridge** | **resid** | **0.626** | **0.612** | 0.520 ~ | **0.602** |
+
+### Reading
+
+1. **`rand_pair` is a usable metric; `wc_pair` is not, at this sample size.** Every text model
+   clears the `rand_pair` null on both splits (0.60–0.63 against 0.522), val and test agree within
+   ~0.02, and seed sds are ~0.005. On `wc_pair`, **nothing clears the null on val**, and the rankings
+   on the two splits do not agree. Frozen DistilBERT is first on val (0.558) and among the last on
+   test (0.52–0.54). v1 is mid-table on val and top on test.
+2. **Fine-tuned DistilBERT replicates half of §2.** It leads `rand_pair` on both splits (+0.018 val,
+   +0.029 test over v1). Its `wc_pair` deficit appears on test only (−0.075), and on val it ties v1.
+   "Encoders lose within creator" is a test-split result.
+3. **`creator_resid` costs ~0.01 of `rand_pair` on test, in 6/6 models.** Its `wc_pair` gain is
+   0–0.017 on val, within noise. The trade-off is real but mild.
+4. **Format alone reaches 0.55 on random pairs and 0.46 within creator.** Text models add 0.05–0.08
+   of `rand_pair` above the format floor.
+5. MLP heads do not beat ridge on the same frozen features, on either accuracy.
+
+### Selection
+
+**Rule (decided 2026-11-03):** maximise `rand_pair`, subject to `wc_pair` above chance, with a
+creator-bootstrap interval that excludes 0.5 where possible. Models that pass, by `rand_pair`:
+
+| model | target | val / test rand | val / test wc | test wc 95% CI |
+|---|---|---|---|---|
+| TF-IDF + MiniLM ridge | raw | 0.627 / 0.625 | 0.514 / 0.604 | [0.525, 0.648] |
+| **TF-IDF + MiniLM ridge** | **resid** | **0.626 / 0.612** | **0.520 / 0.602** | **[0.523, 0.650]** |
+| MiniLM MLP, 5 seeds | resid | 0.607 / 0.611 | 0.503 / 0.566 | 4 of 5 seeds exclude 0.5 |
+| TF-IDF ridge, v1 as deployed | resid | 0.615 / 0.603 | 0.514 / 0.602 | [0.518, 0.662] |
+| MiniLM ridge | resid | 0.607 / 0.609 | 0.533 / 0.576 | [0.519, 0.613] |
+
+The highest `rand_pair` overall, fine-tuned DistilBERT, fails the constraint: its `wc_pair` interval
+covers 0.5 on both splits. The TF-IDF ridge rows with CV alpha and the raw MiniLM MLP also fail,
+because their val `wc_pair` is below 0.5.
+
+**Selected: TF-IDF + MiniLM → ridge, target `creator_resid`.**
+- **Configuration:** v1's TF-IDF vectoriser, concatenated with mean-pooled
+  `sentence-transformers/all-MiniLM-L6-v2` embeddings. The embeddings are standardised with train
+  statistics and scaled by 0.01.
+- **Model:** one multi-output ridge (α 1) over the three `creator_resid` log-rates. Prediction
+  percentiles are combined 0.2 / 0.3 / 0.5, as in v1.
+- **Why `creator_resid` and not `raw`:** it keeps the target variant already pinned for the scorer
+  (decisions.md 2026-10-18). The two are tied on val `rand_pair` (0.626 / 0.627); raw is 0.013
+  higher on test `rand_pair`.
+- **Against v1 as deployed:** `rand_pair` +0.011 (val) / +0.009 (test), `wc_pair` +0.006 / 0.000.
+
+### What this does not show
+
+- **The constraint was checked on test.** No model's `wc_pair` interval excludes 0.5 on val. Test
+  therefore informed this selection and is no longer an untouched estimate for the chosen model.
+- **The gap to v1 is small and unpaired.** It sits inside the creator-bootstrap intervals. Per-row
+  scores were not saved, so no paired bootstrap was run.
+- **Alpha and the dense-block scale were chosen on within-creator Spearman**, the pre-v5 criterion,
+  not on `rand_pair`.
+- One fine-tuning recipe (the §2/§3 MSE settings), three seeds, 3 epochs.
+
+### Status
+
+**Selected as the scorer** to replace v1. Search is stopped here; no further tuning. The production
+scorer (`src/scorer/`, `data/scorer/v1`) is unchanged until the TF-IDF + MiniLM model is implemented
+there. That adds MiniLM to the scorer and api_service images.
 
 ---
 
