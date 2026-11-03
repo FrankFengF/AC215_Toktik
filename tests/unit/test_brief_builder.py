@@ -8,7 +8,14 @@ import pytest
 from pydantic import ValidationError
 
 from brief_builder.build_briefs import build_record, choose_videos, process_one
-from brief_builder.generators import GeneratorError, MockGenerator, make_generator
+from brief_builder.generators import (
+    AccessDenied,
+    GeneratorError,
+    MockGenerator,
+    TransientAPIError,
+    classify_api_error,
+    make_generator,
+)
 from brief_builder.prompts import parse_payload, render_request
 from brief_builder.sampling import (
     apply_duration_band,
@@ -497,3 +504,43 @@ def test_build_script_passes_the_caps_through():
     assert script.hook.end_s <= 3.0
     assert script.cta.end_s - script.cta.start_s <= 4.0
     assert script.estimated_duration_s == 30
+
+
+# ---- API errors: a 403 stops the run, a 429 / 5xx is retried ----------------
+@pytest.mark.parametrize("code, exc", [(401, AccessDenied), (403, AccessDenied),
+                                       (429, TransientAPIError), (503, TransientAPIError),
+                                       (400, GeneratorError)])
+def test_classify_api_error(code, exc):
+    assert type(classify_api_error(code, "x")) is exc
+
+
+def test_process_one_lets_access_denied_stop_the_run():
+    calls = []
+
+    class Refused:
+        mode, name = "gemini", "refused"
+
+        def generate(self, row, length_s, n_scenes, **_):
+            calls.append(1)
+            raise AccessDenied("403: Request rejected")
+
+    with pytest.raises(AccessDenied):
+        process_one(full_row(), Refused(), ["shares"], CFG_BB)
+    assert len(calls) == 1          # no per-video retries on a 403
+
+
+def test_process_one_retries_a_transient_error_then_succeeds():
+    class Flaky:
+        mode, name = "gemini", "flaky"
+
+        def __init__(self):
+            self.n = 0
+
+        def generate(self, row, length_s, n_scenes, **_):
+            self.n += 1
+            if self.n == 1:
+                raise TransientAPIError("429: slow down")
+            return MockGenerator().generate(row, length_s, n_scenes)
+
+    record, failure = process_one(full_row(), Flaky(), ["shares"], {**CFG_BB, "backoff_s": 0})
+    assert failure is None and record.gen.attempts == 2

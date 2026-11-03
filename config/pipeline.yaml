@@ -117,7 +117,12 @@ brief_builder:
   max_hook_seconds: {15: 3, 30: 3, 60: 6}
   max_cta_seconds: {15: 3, 30: 4, 60: 6}
   max_retries: 2
-  max_concurrency: 8
+  # One call at a time, at most one per second, and 429 / 5xx back off (backoff_s,
+  # doubling). A 403 stops the whole run. Ramp with --limit: 20, then ~200, then the
+  # rest (docs/decisions.md 2026-10-23 and 2026-11-03).
+  max_concurrency: 1
+  min_interval_s: 1.0
+  backoff_s: 5
   temperature: 0.2
   review_sample_n: 30             # rows written to review_sample.jsonl for manual QA
   # Per 1M tokens, only used to turn the recorded token counts into the cost

@@ -22,6 +22,8 @@ from __future__ import annotations
 
 import hashlib
 import os
+import threading
+import time
 
 from brief_builder.prompts import (
     RESPONSE_SCHEMA,
@@ -40,6 +42,28 @@ def builder_mode() -> str:
 
 class GeneratorError(RuntimeError):
     """The backend was reached but gave nothing usable for this video."""
+
+
+class TransientAPIError(GeneratorError):
+    """429 / 5xx: worth retrying this video after a pause."""
+
+
+class AccessDenied(RuntimeError):
+    """401 / 403: the project itself was refused. Stop the WHOLE run.
+
+    Not a GeneratorError on purpose, so the per-video retry loop does not catch
+    it: on 2026-10-23 retrying 403s video after video is what turned a refusal
+    into a restricted project (docs/decisions.md).
+    """
+
+
+def classify_api_error(code: int | None, message: str) -> Exception:
+    """An HTTP status from the API -> the exception the run should react to."""
+    if code in (401, 403):
+        return AccessDenied(f"{code}: {message}")
+    if code == 429 or (code is not None and code >= 500):
+        return TransientAPIError(f"{code}: {message}")
+    return GeneratorError(f"{code}: {message}")
 
 
 # ---- mock -------------------------------------------------------------------
@@ -113,14 +137,22 @@ class GeminiGenerator:
     DEFAULT_LOCATION = "global"
 
     def __init__(self, model: str | None = None, temperature: float = 0.2,
-                 project: str | None = None, location: str | None = None):
+                 project: str | None = None, location: str | None = None,
+                 min_interval_s: float = 0.0):
         # imported here, not at module level: mock runs and unit tests need
         # neither the package nor credentials
         from google import genai
+        from google.genai import errors
 
         self.name = model or os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
         self.temperature = temperature
         self._genai = genai
+        self._api_error = errors.APIError
+        # Calls are spaced at least min_interval_s apart across ALL threads, so
+        # traffic ramps like a person's, not a burst (docs/decisions.md 2026-10-23).
+        self._min_interval_s = min_interval_s
+        self._lock = threading.Lock()
+        self._last_call = 0.0
         self._client = genai.Client(
             vertexai=True,
             project=project or os.getenv("GCP_PROJECT") or None,
@@ -129,22 +161,33 @@ class GeminiGenerator:
 
     def generate(self, row, length_s: int, n_scenes: int, max_transcript_words: int = 400,
                  max_hook_words: int = 15):
-        resp = self._client.models.generate_content(
-            model=self.name,
-            contents=render_request(row, length_s, max_transcript_words, n_scenes,
-                                    max_hook_words),
-            config={
-                "system_instruction": SYSTEM_PROMPT,
-                "temperature": self.temperature,
-                "response_mime_type": "application/json",
-                "response_schema": RESPONSE_SCHEMA,
-            },
-        )
+        self._wait_turn()
+        try:
+            resp = self._client.models.generate_content(
+                model=self.name,
+                contents=render_request(row, length_s, max_transcript_words, n_scenes,
+                                        max_hook_words),
+                config={
+                    "system_instruction": SYSTEM_PROMPT,
+                    "temperature": self.temperature,
+                    "response_mime_type": "application/json",
+                    "response_schema": RESPONSE_SCHEMA,
+                },
+            )
+        except self._api_error as e:
+            raise classify_api_error(getattr(e, "code", None), str(e)) from e
         usage = getattr(resp, "usage_metadata", None)
         return parse_payload(resp.text), {
             "input_tokens": int(getattr(usage, "prompt_token_count", 0) or 0),
             "output_tokens": int(getattr(usage, "candidates_token_count", 0) or 0),
         }
+
+    def _wait_turn(self):
+        with self._lock:
+            delay = self._last_call + self._min_interval_s - time.monotonic()
+            if delay > 0:
+                time.sleep(delay)
+            self._last_call = time.monotonic()
 
 
 def make_generator(cfg_bb: dict, mode: str | None = None):
@@ -152,5 +195,6 @@ def make_generator(cfg_bb: dict, mode: str | None = None):
     if mode == "mock":
         return MockGenerator()
     if mode == "gemini":
-        return GeminiGenerator(temperature=float(cfg_bb.get("temperature", 0.2)))
+        return GeminiGenerator(temperature=float(cfg_bb.get("temperature", 0.2)),
+                               min_interval_s=float(cfg_bb.get("min_interval_s", 0.0)))
     raise ValueError(f"BRIEF_BUILDER_MODE={mode!r} is not implemented; use mock or gemini")

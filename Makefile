@@ -68,7 +68,7 @@ scorer-reward-probe: .env
 # (`gcloud auth application-default login`) and GEMINI_MODEL in .env.
 briefs: .env
 	docker compose build brief_builder
-	BRIEF_BUILDER_MODE=gemini docker compose run --rm brief_builder
+	BRIEF_BUILDER_MODE=gemini docker compose run --rm brief_builder $(ARGS)
 
 # Same stage end to end with the deterministic generator: no API, no credentials,
 # no cost. This is what CI and a smoke test run.

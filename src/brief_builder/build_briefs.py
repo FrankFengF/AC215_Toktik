@@ -30,6 +30,8 @@ What this stage must not do
 import argparse
 import os
 import sys
+import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
@@ -39,7 +41,13 @@ from pydantic import ValidationError
 # so `shared` and `brief_builder` can be imported when running from the repo root
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
-from brief_builder.generators import GeneratorError, builder_mode, make_generator
+from brief_builder.generators import (
+    AccessDenied,
+    GeneratorError,
+    TransientAPIError,
+    builder_mode,
+    make_generator,
+)
 from brief_builder.prompts import parse_payload
 from brief_builder.sampling import (
     apply_duration_band,
@@ -162,6 +170,12 @@ def process_one(row, generator, metrics, cfg_bb):
                 payload = parse_payload(payload)
             record = build_record(row, payload, usage, metrics, cfg_bb,
                                   generator.mode, generator.name, attempt)
+        except AccessDenied:
+            raise                       # the project was refused: stop the run, not the video
+        except TransientAPIError as e:
+            last = f"{type(e).__name__}: {e}"
+            time.sleep(float(cfg_bb.get("backoff_s", 5)) * 2 ** (attempt - 1))
+            continue
         except (GeneratorError, ValueError, TypeError, ValidationError) as e:
             last = f"{type(e).__name__}: {e}"
             continue
@@ -228,15 +242,16 @@ def main():
     chosen, metrics, choice_info = choose_videos(df, cfg, rng)
 
     # ---- resume: keep what previous runs already settled ----
+    # Only written briefs count as done. Earlier failures are tried again: on
+    # 2026-10-23 ~2,400 of them were 403s for videos that were never looked at.
     done, records, failures = set(), [], []
     if not args.fresh:
-        for path, bucket in ((f"{out_dir}/{BRIEFS_FILE}", records),
-                             (f"{out_dir}/{FAILED_FILE}", failures)):
-            if exists(path):
-                for raw in read_jsonl(path):
-                    bucket.append(BriefRecord.model_validate(raw)
-                                  if bucket is records else raw)
-                    done.add(str(raw["video_id"]))
+        if exists(f"{out_dir}/{BRIEFS_FILE}"):
+            for raw in read_jsonl(f"{out_dir}/{BRIEFS_FILE}"):
+                records.append(BriefRecord.model_validate(raw))
+                done.add(str(raw["video_id"]))
+        if exists(f"{out_dir}/{FAILED_FILE}"):
+            failures = read_jsonl(f"{out_dir}/{FAILED_FILE}")
     todo = chosen[~chosen["video_id"].astype(str).isin(done)]
     if args.limit:
         todo = todo.head(args.limit)
@@ -245,11 +260,25 @@ def main():
 
     generator = make_generator(cfg_bb, mode)
     rows = [r for _, r in todo.iterrows()]
-    workers = max(1, int(cfg_bb.get("max_concurrency", 8))) if mode != "mock" else 1
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        results = list(pool.map(lambda r: process_one(r, generator, metrics, cfg_bb), rows))
+    workers = max(1, int(cfg_bb.get("max_concurrency", 1))) if mode != "mock" else 1
+    stop, denied = threading.Event(), []
 
-    for record, failure in results:
+    def run_one(row):
+        if stop.is_set():
+            return None                 # never sent: stays in `todo` for the next run
+        try:
+            return row, process_one(row, generator, metrics, cfg_bb)
+        except AccessDenied as e:
+            stop.set()
+            denied.append(str(e))
+            return None
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        results = [r for r in pool.map(run_one, rows) if r is not None]
+
+    attempted = {str(row["video_id"]) for row, _ in results}
+    failures = [f for f in failures if str(f["video_id"]) not in attempted]
+    for _, (record, failure) in results:
         (records if record is not None else failures).append(record or failure)
     records.sort(key=lambda r: r.video_id)
 
@@ -285,6 +314,11 @@ def main():
     print(f"[brief_builder] voiceover recall median "
           f"{stats.get('voiceover_recall_median')}, precision median "
           f"{stats.get('voiceover_precision_median')}, tokens {stats['tokens']}")
+    if denied:
+        print(f"[brief_builder] STOPPED: access denied ({denied[0]}). Everything finished "
+              f"before it is saved. Do not re-run until the cause is understood "
+              f"(docs/decisions.md 2026-10-23).", file=sys.stderr)
+        sys.exit(2)
 
 
 if __name__ == "__main__":

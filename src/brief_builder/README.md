@@ -29,8 +29,18 @@ BRIEF_BUILDER_MODE=mock uv run --project src/brief_builder \
 service account) and `GEMINI_MODEL` in `.env`. The stage is **not** part of `make pipeline`:
 one call per video, ~2,600 of them.
 
-**Resumable.** A run reads the rows it already wrote and skips those `video_id`s, so an
-interrupted run continues rather than paying twice. `--fresh` ignores them and starts over.
+**Resumable.** A run reads the briefs it already wrote and skips those `video_id`s, so an
+interrupted run continues rather than paying twice. Rows in `failed.jsonl` are tried again.
+`--fresh` ignores everything and starts over.
+
+**Ramp, do not burst.** The Gemini path makes one call at a time, at most one per second
+(`max_concurrency`, `min_interval_s`); 429 / 5xx back off and retry; a **401 / 403 stops the
+whole run**, saves what finished and exits with code 2. Never answer a 403 by re-running.
+Grow the batch with `--limit`, checking `stats.json` between steps:
+
+```bash
+make briefs ARGS="--limit 20"     # then --limit 200, then no limit
+```
 
 | flag / env | effect |
 |---|---|
