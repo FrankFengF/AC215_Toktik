@@ -18,7 +18,13 @@ from brief_builder.generators import (
     classify_api_error,
     make_generator,
 )
-from brief_builder.prompts import parse_payload, render_request
+from brief_builder.prompts import (
+    chunk_transcript,
+    parse_payload,
+    render_indexed_request,
+    render_request,
+    segments_from_starts,
+)
 from brief_builder.sampling import (
     apply_duration_band,
     cap_per_creator,
@@ -599,15 +605,24 @@ def fake_server():
 def test_local_generator_sends_the_schema_and_reads_the_answer(fake_server):
     import json
     url, seen, state = fake_server
-    payload, _ = MockGenerator().generate(full_row(), 30, 3)
-    state["content"] = json.dumps({**payload["brief"], "segments": payload["segments"],
-                                   "hashtags": payload["hashtags"]})
+    # 60 words -> 12 chunks; the model only says where each segment starts.
+    starts = [1, 3, 6, 9, 11]
+    state["content"] = json.dumps({
+        "product": "p", "product_details": "d", "target_audience": "a", "tone": "bold",
+        "segments": [{"role": r, "start": s, "shot": "x"}
+                     for r, s in zip(["hook", "scene", "scene", "scene", "cta"], starts)],
+        "hashtags": ["#one"]})
     gen = LocalLLMGenerator(model="qwen-test", base_url=url)
     record, failure = process_one(full_row(), gen, ["shares"], CFG_BB)
     assert failure is None and record.gen.mode == "local" and record.gen.input_tokens == 11
+    assert record.fidelity.voiceover_recall == 1.0
+    assert record.fidelity.voiceover_precision == 1.0
+    assert record.script.hook.text == "word0 word1 word2 word3 word4 word5 word6 word7 word8 word9"
     sent = seen[0]
     assert sent["model"] == "qwen-test"
-    assert sent["response_format"]["json_schema"]["schema"]["required"]
+    schema = sent["response_format"]["json_schema"]["schema"]
+    assert "start" in schema["properties"]["segments"]["items"]["properties"]
+    assert "[12] word55" in sent["messages"][1]["content"]
     assert sent["chat_template_kwargs"] == {"enable_thinking": False}
 
 
@@ -617,3 +632,45 @@ def test_local_generator_stops_the_run_on_an_unknown_model(fake_server):
     with pytest.raises(ModelNotFound):
         process_one(full_row(), LocalLLMGenerator(base_url=url), ["shares"], CFG_BB)
     assert len(seen) == 1
+
+
+# ---- the indexed prompt (local mode) ----------------------------------------
+CHUNKS = chunk_transcript(TRANSCRIPT, 400)          # 12 chunks of 5 words
+
+
+def test_chunks_cover_the_transcript_once_in_order():
+    assert len(CHUNKS) == 12 and " ".join(CHUNKS) == TRANSCRIPT
+
+
+def test_segments_from_starts_cut_the_transcript_without_repeating_a_word():
+    segs = segments_from_starts(CHUNKS, [{"start": s, "shot": "x"} for s in (1, 3, 7, 11)], 3)
+    assert [s["role"] for s in segs] == ["hook", "scene", "scene", "cta"]
+    assert " ".join(s["text"] for s in segs) == TRANSCRIPT
+
+
+def test_segments_from_starts_repairs_instead_of_failing():
+    # hook not at 1, a repeated start, one out of range, a non-number
+    raw = [{"start": 4}, {"start": 3}, {"start": 3}, {"start": "x"}, {"start": 8},
+           {"start": 99}, {"start": 11}]
+    segs = segments_from_starts(CHUNKS, raw, 3)
+    assert [s["role"] for s in segs] == ["hook", "scene", "scene", "cta"]
+    assert " ".join(s["text"] for s in segs) == TRANSCRIPT
+
+
+def test_segments_from_starts_caps_a_long_hook_and_cta():
+    segs = segments_from_starts(CHUNKS, [{"start": s} for s in (1, 8, 9)], 3)
+    assert len(segs[0]["text"].split()) == 15            # 3 chunks, the rest went to the scene
+    assert len(segs[-1]["text"].split()) == 15
+    assert " ".join(s["text"] for s in segs) == TRANSCRIPT
+
+
+def test_segments_from_starts_rejects_fewer_than_three():
+    with pytest.raises(ValueError):
+        segments_from_starts(CHUNKS, [{"start": 1}, {"start": 1}, {"start": 1}], 3)
+
+
+def test_indexed_request_numbers_the_chunks_and_asks_for_no_text():
+    row = {**full_row().to_dict()}
+    msg = render_indexed_request(row, 30, 400, 3)
+    assert "[1] word0 word1 word2 word3 word4" in msg and "[12]" in msg
+    assert "Do not copy any transcript text" in msg

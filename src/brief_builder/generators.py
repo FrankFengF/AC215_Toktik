@@ -29,11 +29,15 @@ import urllib.error
 import urllib.request
 
 from brief_builder.prompts import (
+    INDEXED_SCHEMA,
     RESPONSE_SCHEMA,
     SYSTEM_PROMPT,
     TONES,
+    chunk_transcript,
+    max_chunks_for,
+    parse_indexed_payload,
     parse_payload,
-    render_messages,
+    render_indexed_messages,
     render_request,
 )
 
@@ -208,12 +212,16 @@ class GeminiGenerator:
 
 # ---- local ------------------------------------------------------------------
 class LocalLLMGenerator:
-    """An open-weight model behind an OpenAI-compatible endpoint, same prompt and
-    schema as Gemini.
+    """An open-weight model behind an OpenAI-compatible endpoint.
+
+    Same brief fields as Gemini, but the INDEXED prompt: the model returns where
+    each segment starts and the code cuts the transcript (prompts.py, "the indexed
+    variant"). Asked for the text itself, Qwen3-14B copied the whole transcript into
+    every segment (docs/decisions.md 2026-11-04).
 
     One backend for every place we can run it (docs/decisions.md 2026-11-03):
     vLLM on the FASRC cluster, Ollama on a laptop or in Colab. Both serve
-    /v1/chat/completions and both constrain the answer to RESPONSE_SCHEMA.
+    /v1/chat/completions and both constrain the answer to INDEXED_SCHEMA.
     Plain urllib, so the container needs no new package.
     """
 
@@ -230,11 +238,11 @@ class LocalLLMGenerator:
     def request_body(self, row, length_s, n_scenes, max_transcript_words, max_hook_words):
         return {
             "model": self.name,
-            "messages": render_messages(row, length_s, max_transcript_words, n_scenes,
-                                        max_hook_words),
+            "messages": render_indexed_messages(row, length_s, max_transcript_words,
+                                                n_scenes, max_hook_words),
             "temperature": self.temperature,
             "response_format": {"type": "json_schema",
-                                "json_schema": {"name": "brief", "schema": RESPONSE_SCHEMA}},
+                                "json_schema": {"name": "brief", "schema": INDEXED_SCHEMA}},
             # Qwen3 thinks by default; the answer is a cut-up transcript, not a
             # reasoning task. vLLM reads this, Ollama ignores it.
             "chat_template_kwargs": {"enable_thinking": False},
@@ -254,7 +262,10 @@ class LocalLLMGenerator:
         except (urllib.error.URLError, TimeoutError) as e:
             raise TransientAPIError(f"{self.base_url}: {e}") from e
         usage = data.get("usage") or {}
-        return parse_payload(data["choices"][0]["message"]["content"]), {
+        chunks = chunk_transcript(row.get("transcript"), max_transcript_words)
+        payload = parse_indexed_payload(data["choices"][0]["message"]["content"], chunks,
+                                        max_chunks_for(max_hook_words))
+        return payload, {
             "input_tokens": int(usage.get("prompt_tokens", 0) or 0),
             "output_tokens": int(usage.get("completion_tokens", 0) or 0),
         }
