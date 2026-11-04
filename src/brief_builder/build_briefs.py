@@ -135,6 +135,13 @@ def build_record(row, payload, usage, metrics, cfg_bb, mode, model_name, attempt
     if fid["voiceover_recall"] < floor:
         raise ValueError(f"voiceover_recall {fid['voiceover_recall']:.3f} < {floor} "
                          f"(the transcript was rewritten, not restructured)")
+    # Recall alone passes a script that pastes the WHOLE transcript into every
+    # segment (seen from Qwen3-14B: recall 1.0, precision 1/6). Multiset precision
+    # catches it, and catches invented words too.
+    p_floor = float(cfg_bb.get("min_voiceover_precision", 0.9))
+    if fid["voiceover_precision"] < p_floor:
+        raise ValueError(f"voiceover_precision {fid['voiceover_precision']:.3f} < {p_floor} "
+                         f"(words repeated or invented, not restructured)")
 
     return BriefRecord(
         video_id=str(row["video_id"]), creator=str(row["creator"]), split=str(row["split"]),

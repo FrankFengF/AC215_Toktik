@@ -102,6 +102,10 @@ brief_builder:
   # "Restructure, do not rewrite" made checkable: the concatenated voiceover must
   # reuse the transcript's words, and hashtags must be a subset of the video's.
   min_voiceover_recall: 0.8
+  # ...and the script's words must come from the transcript, each used once.
+  # Recall alone let a local model copy the whole transcript into every segment
+  # (recall 1.0, precision 0.17). Gemini's 20-video check had precision min 1.0.
+  min_voiceover_precision: 0.9
   transcript_max_words: 400       # truncate the long tail in the extraction prompt
   # preprocess keeps a video when its caption OR its audio is English, so ~0.25% of
   # the subset has an English caption over non-English speech. Their transcript

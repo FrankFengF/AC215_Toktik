@@ -380,6 +380,25 @@ def test_a_rewritten_transcript_is_rejected_by_the_recall_gate():
     assert failure["attempts"] == CFG_BB["max_retries"] + 1   # it retried, then gave up
 
 
+def test_a_transcript_copied_into_every_segment_is_rejected_by_the_precision_gate():
+    # Seen from Qwen3-14B on the cluster: each segment held the whole transcript, so
+    # recall was 1.0 and only precision (~1/n_segments) showed it.
+    class Repeater:
+        mode, name = "local", "fake"
+
+        def generate(self, row, length_s, n_scenes, max_transcript_words=400,
+                     max_hook_words=15):
+            segs = [{"role": r, "shot": "", "text": row["transcript"]}
+                    for r in ["hook", *["scene"] * n_scenes, "cta"]]
+            return {"brief": {"product": "p", "product_details": "d",
+                              "target_audience": "a", "tone": "bold"},
+                    "segments": segs, "hashtags": []}, {"input_tokens": 1, "output_tokens": 1}
+
+    record, failure = process_one(full_row(), Repeater(), ["shares"], CFG_BB)
+    assert record is None
+    assert "voiceover_precision" in failure["error"]
+
+
 def test_build_record_drops_invented_hashtags_but_records_that_it_did():
     payload = {"brief": {"product": "p", "product_details": "d", "target_audience": "a",
                          "tone": "bold"},

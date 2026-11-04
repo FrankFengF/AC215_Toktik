@@ -90,7 +90,7 @@ that, so `scripts.fidelity` measures the output against the source:
 | number | meaning | gated? |
 |---|---|---|
 | `voiceover_recall` | share of the transcript's words that survived into the script | yes, `min_voiceover_recall` (0.8) |
-| `voiceover_precision` | share of the script's spoken words that came from the transcript — the direct hallucination measure | reported |
+| `voiceover_precision` | share of the script's spoken words that came from the transcript — the direct hallucination measure, and the one that catches a transcript pasted into every segment | yes, `min_voiceover_precision` (0.9) |
 | `hashtags_subset` | the model proposed no hashtag the video did not have | reported; invented ones are dropped, the row is kept |
 
 Multiset overlap, not set overlap, so repeating one word cannot stand in for the rest of the
