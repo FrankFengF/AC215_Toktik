@@ -24,6 +24,10 @@ MODEL="${LOCAL_LLM_MODEL:-Qwen/Qwen3-14B}"
 PORT="${PORT:-8000}"
 VLLM_ENV="${VLLM_ENV:-$HOME/envs/vllm}"
 export HF_HOME="${HF_HOME:?set HF_HOME to a folder with room for the model, e.g. on scratch}"
+# FlashInfer's sampler JIT-compiles on first use and needs ninja + nvcc, which
+# cluster GPU nodes usually lack ("No such file or directory: 'ninja'").
+# PyTorch's sampler needs nothing and gives the same distribution.
+export VLLM_USE_FLASHINFER_SAMPLER="${VLLM_USE_FLASHINFER_SAMPLER:-0}"
 
 cd "${SLURM_SUBMIT_DIR:-.}"
 mkdir -p logs
