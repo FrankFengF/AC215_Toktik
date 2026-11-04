@@ -674,3 +674,17 @@ def test_indexed_request_numbers_the_chunks_and_asks_for_no_text():
     msg = render_indexed_request(row, 30, 400, 3)
     assert "[1] word0 word1 word2 word3 word4" in msg and "[12]" in msg
     assert "Do not copy any transcript text" in msg
+
+
+# ---- checkpointing ------------------------------------------------------------
+def test_a_killed_run_leaves_a_file_the_next_run_can_resume_from(tmp_path):
+    from brief_builder.build_briefs import append_jsonl, latest_by_video, read_jsonl_tolerant
+
+    path = str(tmp_path / "briefs.jsonl")
+    append_jsonl({"video_id": "a", "n": 1}, path)
+    append_jsonl({"video_id": "b", "n": 1}, path)
+    append_jsonl({"video_id": "a", "n": 2}, path)
+    with open(path, "a", encoding="utf-8") as f:
+        f.write('{"video_id": "c", "n"')            # killed mid-write
+    rows = latest_by_video(read_jsonl_tolerant(path))
+    assert sorted((r["video_id"], r["n"]) for r in rows) == [("a", 2), ("b", 1)]

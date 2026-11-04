@@ -28,6 +28,7 @@ What this stage must not do
 """
 
 import argparse
+import json
 import os
 import sys
 import threading
@@ -230,7 +231,43 @@ def summarise(records, failures, cfg_bb, attempted):
     }
 
 
-# ---- 4. main ----------------------------------------------------------------
+# ---- 4. checkpointing --------------------------------------------------------
+# A long local run (hours, on a Slurm job with a time limit) must not lose what it
+# finished when it is killed. Each brief / failure is appended to its file the
+# moment it is settled; the end of the run rewrites both files sorted and
+# de-duplicated, exactly as before. GCS has no append, so there it is skipped and
+# only the final write happens.
+def append_jsonl(row: dict, path: str) -> None:
+    if path.startswith("gs://"):
+        return
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+
+def read_jsonl_tolerant(path: str) -> list[dict]:
+    """read_jsonl that skips an unparseable line: a job killed mid-append can leave
+    a truncated last line, and that must not make the next run unresumable."""
+    if path.startswith("gs://"):
+        return read_jsonl(path)
+    rows = []
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            if line.strip():
+                try:
+                    rows.append(json.loads(line))
+                except json.JSONDecodeError:
+                    print(f"[brief_builder] skipping a truncated line in {path}",
+                          file=sys.stderr)
+    return rows
+
+
+def latest_by_video(rows: list[dict]) -> list[dict]:
+    """One row per video_id, the last one written wins."""
+    return list({str(r["video_id"]): r for r in rows}.values())
+
+
+# ---- 5. main ----------------------------------------------------------------
 def main():
     ap = argparse.ArgumentParser(description="M2.7 brief_builder")
     ap.add_argument("--mode", default=None, help="mock | gemini (default: BRIEF_BUILDER_MODE)")
@@ -254,11 +291,13 @@ def main():
     done, records, failures = set(), [], []
     if not args.fresh:
         if exists(f"{out_dir}/{BRIEFS_FILE}"):
-            for raw in read_jsonl(f"{out_dir}/{BRIEFS_FILE}"):
+            for raw in latest_by_video(read_jsonl_tolerant(f"{out_dir}/{BRIEFS_FILE}")):
                 records.append(BriefRecord.model_validate(raw))
                 done.add(str(raw["video_id"]))
         if exists(f"{out_dir}/{FAILED_FILE}"):
-            failures = read_jsonl(f"{out_dir}/{FAILED_FILE}")
+            failures = [f for f in latest_by_video(
+                read_jsonl_tolerant(f"{out_dir}/{FAILED_FILE}"))
+                if str(f["video_id"]) not in done]
     todo = chosen[~chosen["video_id"].astype(str).isin(done)]
     if args.limit:
         todo = todo.head(args.limit)
@@ -273,16 +312,37 @@ def main():
         mode, int(cfg_bb.get("max_concurrency", 1)))
     workers = max(1, workers)
     stop, denied = threading.Event(), []
+    if args.fresh:                      # the appends below must not land on old output
+        for name in (BRIEFS_FILE, FAILED_FILE):
+            path = f"{out_dir}/{name}"
+            if not path.startswith("gs://") and os.path.exists(path):
+                os.remove(path)
+    lock = threading.Lock()
+    progress = {"ok": 0, "failed": 0}
+    every = max(1, int(cfg_bb.get("progress_every", 50)))
 
     def run_one(row):
         if stop.is_set():
             return None                 # never sent: stays in `todo` for the next run
         try:
-            return row, process_one(row, generator, metrics, cfg_bb)
+            result = process_one(row, generator, metrics, cfg_bb)
         except StopRun as e:
             stop.set()
             denied.append(str(e))
             return None
+        record, failure = result
+        with lock:                      # one writer at a time, whole lines only
+            if record is not None:
+                append_jsonl(record.model_dump(), f"{out_dir}/{BRIEFS_FILE}")
+                progress["ok"] += 1
+            else:
+                append_jsonl(failure, f"{out_dir}/{FAILED_FILE}")
+                progress["failed"] += 1
+            n = progress["ok"] + progress["failed"]
+            if n % every == 0 or n == len(rows):
+                print(f"[brief_builder] {n}/{len(rows)} settled "
+                      f"({progress['ok']} ok, {progress['failed']} failed)", flush=True)
+        return row, result
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
         results = [r for r in pool.map(run_one, rows) if r is not None]

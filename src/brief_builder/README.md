@@ -32,7 +32,9 @@ one call per video, ~2,600 of them.
 
 **Resumable.** A run reads the briefs it already wrote and skips those `video_id`s, so an
 interrupted run continues rather than paying twice. Rows in `failed.jsonl` are tried again.
-`--fresh` ignores everything and starts over.
+`--fresh` ignores everything and starts over. Each brief is appended to `briefs.jsonl` the
+moment it passes (local disk only; GCS has no append), so `wc -l` shows progress and a run
+killed by a time limit keeps what it finished; the end of the run rewrites the file sorted.
 
 **Ramp, do not burst.** The Gemini path makes one call at a time, at most one per second
 (`max_concurrency`, `min_interval_s`); 429 / 5xx back off and retry; a **401 / 403 stops the
