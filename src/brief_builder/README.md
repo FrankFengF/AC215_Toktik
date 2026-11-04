@@ -28,7 +28,7 @@ BRIEF_BUILDER_MODE=mock uv run --project src/brief_builder \
 
 `BRIEF_BUILDER_MODE=gemini` needs `gcloud auth application-default login` (or the VM's
 service account) and `GEMINI_MODEL` in `.env`. The stage is **not** part of `make pipeline`:
-one call per video, ~2,600 of them.
+one call per video, ~5,900 of them (2,600 before 2026-11-04).
 
 **Resumable.** A run reads the briefs it already wrote and skips those `video_id`s, so an
 interrupted run continues rather than paying twice. Rows in `failed.jsonl` are tried again.
@@ -77,7 +77,8 @@ therefore cannot fail the schema, and the schema pass rate ends up equal to the 
 the modeling subset runs longer than 60 s. Videos outside `duration_bands`
 (11–75 s) are skipped rather than squeezed into the nearest value, which would teach DPO that
 the requested length may be ignored. This keeps ~74% of the subset (8,919 → 6,614), well above
-the 2,600 rows the quotas need.
+the quotas, which since 2026-11-04 take every video left after the creator cap
+(4,718 / 580 / 592).
 
 **`on_screen_text` is always empty.** 69% of the subset has no `sticker_text` at all. Copying
 it where it exists would make the segment present for a third of rows and absent for the rest;

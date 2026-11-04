@@ -81,9 +81,13 @@ modeling_subset:
 # its OWN duration filter on top (recorded in its manifest). See docs/decisions.md
 # 2026-10-23 for every value here.
 brief_builder:
-  n_train: 2000                   # MS2: 2,000-5,000
-  n_val: 300
-  n_test: 300
+  # Every video left after the duration band, the language filter and the creator
+  # cap (manifest extra.sampling: marketing + after_creator_cap per split). Kept
+  # BELOW `available` on purpose: a quota >= available skips the creator cap.
+  # Was 2,000 / 300 / 300 while Gemini was paid per call (docs/decisions.md 2026-11-04).
+  n_train: 4718
+  n_val: 580
+  n_test: 592
   # Brief.length_s only allows 15/30/60, but 40% of the subset is longer than 60 s.
   # Videos outside the bands are SKIPPED; inside, the scene times are rescaled so
   # estimated_duration_s == length_s exactly. Keeps ~70% of the subset (~5,000 train).
