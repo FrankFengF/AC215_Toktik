@@ -168,6 +168,30 @@ The mock generator only cuts the transcript, so its 1.0 fidelity is true **by co
 a check of the pipeline, not a quality result. The Gemini column is the real measurement, on
 `gemini-3.7-flash`, 2026-10-23.
 
+### The full `briefs/v1` (2026-11-04)
+
+5,890 briefs: 225 from `gemini-3.7-flash` (train only, written before the project was
+restricted) and 5,665 from `Qwen/Qwen3-14B` on one A100 via vLLM, through the indexed prompt
+(docs/decisions.md 2026-11-04). Tracked by `data/briefs/v1.dvc`.
+
+| | all | Qwen (5,665) | Gemini (225) |
+|---|---|---|---|
+| written / attempted | 5,890 / 5,890, 0 failed, 3 retried | | |
+| split | train 4,718 / val 580 / test 592 | val and test entirely | train only |
+| `voiceover_recall` | median 1.000, min 0.929 | | |
+| `voiceover_precision` | median 1.000, **min 1.000** | by construction | measured |
+| hook | 3.0 s median, 6.0 s p90 (the 60 s cap) | 15 words median | 9 words median |
+| hashtags all from the video | 1,179 / 5,890 | 1,031 / 5,665 | 148 / 225 |
+| tone | | playful 70%, emotional 18% | playful 69% |
+
+Two known differences between the sources. Qwen's hooks usually take the whole 3-chunk
+allowance (15 words), where Gemini's stopped at the first sentence, and its segment edges
+fall on 5-word boundaries, so a sentence is sometimes split ("Nothing beats a jet to |
+holiday"). Qwen also proposes invented hashtags far more often. Those are dropped and
+flagged, so no row carries one, but `fidelity.hashtags_subset` cannot be read as
+obedience across sources. Wall time for the 5,665 was ~80 min on the GPU, about 70 videos a
+minute at `local_concurrency: 16`.
+
 Cost: 20 videos cost 16,729 input / 7,577 output tokens, so the full 2,600 is roughly
 **$3**. `stats.json` records the exact token counts; the dollar figure is only as good as
 `brief_builder.cost_per_1m_tokens`, which still holds 2.5-flash list prices.
