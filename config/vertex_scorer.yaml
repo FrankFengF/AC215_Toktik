@@ -1,0 +1,19 @@
+# M3.3 scorer training as a Vertex AI custom job. No secrets here: the job reads the
+# W&B key from Secret Manager (WANDB_API_KEY_SECRET). Steps: README "Cloud training".
+# After changing the code, build and push a new image, then update imageUri and GIT_COMMIT.
+workerPoolSpecs:
+  - machineSpec:
+      machineType: n1-standard-4
+    replicaCount: 1
+    containerSpec:
+      imageUri: us-central1-docker.pkg.dev/scriptcue-ac215/scriptcue/scorer:69e9ca4
+      env:
+        - {name: STORAGE_MODE, value: gcs}
+        - {name: GCS_BUCKET, value: scriptcue-ac215}
+        - {name: GCP_PROJECT, value: scriptcue-ac215}
+        - {name: DATA_VERSION, value: v1}
+        # Writes scorer/v1-vertex/ next to scorer/v1/. api_service reads the same variable.
+        - {name: SCORER_VERSION, value: v1-vertex}
+        - {name: WANDB_API_KEY_SECRET, value: wandb-api-key}
+        - {name: GIT_COMMIT, value: 69e9ca4c145d2d3dee09cbee30d3ebf4ad708254}
+serviceAccount: scriptcue-pipeline@scriptcue-ac215.iam.gserviceaccount.com

@@ -144,8 +144,11 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
 - [ ] M3.2 trainer: SFT → DPO — **one adapter on the 0.2 / 0.3 / 0.5 composite** of observed
       engagement (decisions.md 2026-11-03; replaces shares-only). QLoRA only if a run actually
       runs out of memory, not by default
-- [ ] M3.3 Vertex AI serverless training — one reproducible run is the bar; **multi-GPU `accelerate`
-      demo dropped** (the plan marks it optional)
+- [x] M3.3 Vertex AI serverless training — one reproducible run is the bar; **multi-GPU `accelerate`
+      demo dropped** (the plan marks it optional). 2026-11-04: job `scorer-full-69e9ca4` trained the
+      final scorer on CPU in about 22 min → `gs://scriptcue-ac215/scorer/v1-vertex/`, W&B run
+      `9y828ihj`; metrics match the local run (README "Cloud training", decisions.md 2026-11-04)
+  - [ ] Screenshots of the W&B run and the Vertex job for the M3.11 evidence
 - [ ] M3.4 evaluator — **80 briefs, not 200** (200 × 3 systems × 184 s ≈ 30 h on the dev VM). Primary:
       format metrics + Gemini **pairwise** win rate with randomised order. The 1–5 scales are dropped.
       Scorer mean score is secondary and must be reported next to a CTA-removed control

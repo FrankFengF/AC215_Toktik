@@ -189,6 +189,53 @@ then set `MODEL_MODE=local` and `make app`). The fine-tuned model (`remote`) com
 Design, screenshots and the changes from the MS1 mock: [docs/ms2/app_design.md](docs/ms2/app_design.md).
 
 
+## Cloud training (M3.3)
+
+The final scorer also trains as a Vertex AI custom job, tracked in W&B. The job reads
+`gs://scriptcue-ac215/processed/v1/`, writes `gs://scriptcue-ac215/scorer/v1-vertex/`, and
+leaves `scorer/v1/` untouched. CPU only: about 24 minutes from submit to finish on
+`n1-standard-4`, 22 of them training.
+
+Recorded run: job `scorer-full-69e9ca4` at commit `69e9ca4`, W&B run `9y828ihj` (project
+`scriptcue-scorer`).
+
+| Composite accuracy | val | test |
+|---|---|---|
+| `rand_pair`, Vertex | 0.6261 [0.6015, 0.6499] | 0.6119 [0.5901, 0.6357] |
+| `rand_pair`, local run ([scorer README](src/scorer/README.md)) | 0.626 | 0.612 |
+| `wc_pair`, Vertex | 0.5203 [0.4682, 0.5705] | 0.6017 [0.5225, 0.6497] |
+| `wc_pair`, local run | 0.520 | 0.602 |
+
+To reproduce it, once (the key is typed, so it stays out of the repo and the shell history):
+
+```bash
+gcloud secrets create wandb-api-key --replication-policy=automatic --project=scriptcue-ac215
+read -s WB_KEY && printf '%s' "$WB_KEY" | \
+  gcloud secrets versions add wandb-api-key --data-file=- --project=scriptcue-ac215; unset WB_KEY
+```
+
+Then build on an amd64 machine such as `scriptcue-dev`, from the repo root, and submit:
+
+```bash
+export TAG=$(git rev-parse --short HEAD)
+export IMAGE=us-central1-docker.pkg.dev/scriptcue-ac215/scriptcue/scorer:$TAG
+docker build -f src/scorer/Dockerfile -t scorer-base:$TAG src
+docker build -f src/with-config.Dockerfile --build-arg BASE_IMAGE=scorer-base:$TAG -t $IMAGE config
+gcloud auth configure-docker us-central1-docker.pkg.dev --quiet
+docker push $IMAGE
+# Set imageUri and GIT_COMMIT in config/vertex_scorer.yaml to this image and commit, then:
+gcloud ai custom-jobs create --project=scriptcue-ac215 --region=us-central1 \
+  --display-name=scorer-full-$TAG --config=config/vertex_scorer.yaml
+```
+
+- **Status and logs:** Vertex AI > Training > Custom jobs in the console, region `us-central1`.
+- **Check the result:** `gcloud storage ls -l gs://scriptcue-ac215/scorer/v1-vertex/`, then compare
+  `metrics.json` with the table above.
+- **Tracking:** a run with no W&B link in its logs went untracked, because tracking never stops
+  training. Check for the link, not only for a successful job.
+- **Using this model:** set `SCORER_VERSION=v1-vertex` on `api_service`.
+
+
 ## References
 
 **Data**
