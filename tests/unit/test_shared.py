@@ -66,7 +66,8 @@ def test_preference_pair_roundtrip():
         "prompt": "p", "chosen": "c", "rejected": "r",
         "meta": {"metric": "shares", "cluster_id": 42, "chosen_vid": "123",
                  "rejected_vid": "456", "chosen_pct": 0.91, "rejected_pct": 0.12,
-                 "brief_sim": 0.74},
+                 "brief_sim": 0.74, "chosen_z": 1.31, "rejected_z": -0.88,
+                 "margin": 2.19, "pair_tier": "within_creator"},
     })
     assert PreferencePair.model_validate_json(pair.model_dump_json()) == pair
 

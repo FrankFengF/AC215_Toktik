@@ -42,6 +42,7 @@ from scorer.train_scorer import SEED, strip_caption
 from shared.config import data_version, load_config
 from shared.io_utils import data_path, write_json
 from shared.manifest import current_git_commit
+from shared.observed_score import variance_components
 from shared.subset import load_modeling_rows
 
 PROBE_FILE = "reward_probe.json"
@@ -166,21 +167,20 @@ def probe_customization(sc, df, pct, rng, candidate_counts=(3, 5, 8), n_draws=40
 
 
 # ---- C. label signal --------------------------------------------------------
-def variance_components(sub, col):
-    """One-way random effects (creator): between / within variance and ICC."""
-    g = sub.groupby("creator")[col]
-    n_k, mean_k = g.size().to_numpy(), g.mean().to_numpy()
-    K, N = len(n_k), len(sub)
-    if K < 2 or N == K:
+def rounded_variance_components(sub, col):
+    """shared.observed_score.variance_components, rounded for the JSON report.
+
+    The estimator lives in `shared/` because brief_builder builds the DPO labels
+    with it: one definition, so the ICC quoted here and the shrinkage applied to
+    the labels cannot drift apart.
+    """
+    vc = variance_components(sub, col)
+    if vc is None:
         return None
-    grand = sub[col].mean()
-    ms_b = float((n_k * (mean_k - grand) ** 2).sum()) / (K - 1)
-    ms_w = float(((sub[col] - sub["creator"].map(g.mean())) ** 2).sum()) / (N - K)
-    n0 = (N - (n_k ** 2).sum() / N) / (K - 1)
-    var_c = max((ms_b - ms_w) / n0, 0.0)
-    return {"var_creator": round(var_c, 5), "var_within": round(ms_w, 5),
-            "icc": round(var_c / (var_c + ms_w), 4) if var_c + ms_w > 0 else 0.0,
-            "shrinkage_lambda": round(ms_w / var_c, 3) if var_c > 0 else None}
+    lam = vc["shrinkage_lambda"]
+    return {"var_creator": round(vc["var_creator"], 5), "var_within": round(vc["var_within"], 5),
+            "icc": round(vc["icc"], 4),
+            "shrinkage_lambda": round(lam, 3) if lam != float("inf") else None}
 
 
 def probe_label_signal(df, metrics, max_per_creator=12):
@@ -205,7 +205,7 @@ def probe_label_signal(df, metrics, max_per_creator=12):
                 deltas.extend(abs(a - b) for a, b in combinations(v, 2))
             d = np.array(deltas) if deltas else np.array([0.0])
             entry["metrics"][m] = {
-                **(variance_components(sub, col) or {}),
+                **(rounded_variance_components(sub, col) or {}),
                 "within_creator_abs_delta": {
                     "n_pairs_sampled": len(d),
                     "median": round(float(np.median(d)), 4),

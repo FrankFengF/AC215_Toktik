@@ -139,6 +139,12 @@ docker compose run --rm preprocess            # -> data/processed/v1/{videos,mod
 docker compose run --rm scorer                # -> data/scorer/v1/model.joblib (~2 min)
 ```
 
+`brief_builder` (M2.7) turns those videos into the `(Brief, Script)` pairs the DPO stage trains
+on. It is **not** part of `make pipeline` — the real run makes one Gemini call per video — so it
+has its own targets: `make briefs` (Vertex AI Gemini, costs money, needs ADC) and
+`make briefs-mock` (deterministic, no credentials). Design, output format and the fidelity
+measures that keep it from rewriting the source: [src/brief_builder/README.md](src/brief_builder/README.md).
+
 Without Docker (from the repo root):
 `uv run --project src/data_ingestion python src/data_ingestion/ingest.py`, then
 `uv run --project src/preprocess python src/preprocess/preprocess.py`, then

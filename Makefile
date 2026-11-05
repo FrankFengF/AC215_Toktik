@@ -3,6 +3,8 @@
 #   make upload           copy data/<stage>/<version>/ to gs://$GCS_BUCKET/ (for STORAGE_MODE=gcs)
 #   make scorer-permutation  leakage check for the deployed scorer -> data/scorer/v1/permutation.json
 #   make scorer-reward-probe what the scorer may be used for      -> data/scorer/v1/reward_probe.json
+#   make briefs            M2.7 brief_builder with Gemini (COSTS MONEY) -> data/briefs/v1/
+#   make briefs-mock       same stage, no API and no credentials
 #   make app               api_service (:9000) + frontend (:3000), open http://localhost:3000
 #   make down              stop the app
 #   make run               pipeline-sample, then app scored by scorer/sample/
@@ -15,7 +17,7 @@ export GIT_COMMIT := $(shell git rev-parse --short HEAD)
 # Own "sample" version so it never overwrites v1; local only.
 SAMPLE_ENV := -e SAMPLE_N=500 -e DATA_VERSION=sample -e STORAGE_MODE=local
 
-.PHONY: pipeline pipeline-sample upload scorer-permutation scorer-reward-probe app down run local-model test lint
+.PHONY: pipeline pipeline-sample upload scorer-permutation scorer-reward-probe briefs briefs-mock app down run local-model test lint
 
 .env:
 	cp .env.example .env
@@ -59,6 +61,20 @@ scorer-permutation: .env
 scorer-reward-probe: .env
 	docker compose build scorer
 	docker compose run --rm --entrypoint "uv run --frozen --no-dev python scorer/reward_probe.py" scorer
+
+# M2.7 brief_builder. Deliberately NOT part of `make pipeline`: one Gemini call per
+# video, ~2,600 of them, so it costs money and takes tens of minutes. The run is
+# resumable -- re-running skips the video_ids already written. Needs ADC
+# (`gcloud auth application-default login`) and GEMINI_MODEL in .env.
+briefs: .env
+	docker compose build brief_builder
+	BRIEF_BUILDER_MODE=gemini docker compose run --rm brief_builder $(ARGS)
+
+# Same stage end to end with the deterministic generator: no API, no credentials,
+# no cost. This is what CI and a smoke test run.
+briefs-mock: .env
+	docker compose build brief_builder
+	BRIEF_BUILDER_MODE=mock docker compose run --rm brief_builder
 
 # Scores variants with data/scorer/<SCORER_VERSION, default DATA_VERSION>/model.joblib
 # if it exists (make pipeline).
