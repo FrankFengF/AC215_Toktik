@@ -211,6 +211,32 @@ scorer:
   # 2026-10-18). Leave empty to fall back to val argmax.
   deploy_target_variant: creator_resid
 
+  # The SAVED model (docs/decisions.md 2026-11-03):
+  #   tfidf_minilm  TF-IDF of the deployed variants stacked with frozen MiniLM
+  #                 sentence vectors, one ridge -- selected in notebooks/05 by
+  #                 random-pair accuracy on the composite, subject to within-creator
+  #                 accuracy above chance
+  #   tfidf         v1 (the TF-IDF ridge rung)
+  # The hyperparameters below were chosen there by grouped CV and are pinned, not
+  # re-searched on each run.
+  deploy_model: tfidf_minilm
+  minilm_ridge_alpha: 1.0
+  encoder:
+    name: sentence-transformers/all-MiniLM-L6-v2
+    # Pinned weights. Docker images pre-download this revision (scorer and
+    # api_service Dockerfiles, ARG MINILM_REVISION); keep the two in sync.
+    revision: 1110a243fdf4706b3f48f1d95db1a4f5529b4d41
+    max_length: 384
+    batch_size: 64
+    # standardised 384-d block x 0.01: row norm ~0.2 next to TF-IDF's 1
+    dense_scale: 0.01
+
+  # Optional W&B tracking of train_scorer.py: on when WANDB_API_KEY (or WANDB_MODE)
+  # is set in .env, off otherwise. entity null = the key's default entity.
+  wandb:
+    project: scriptcue-scorer
+    entity: null
+
   bootstrap_n: 1000               # resamples for the Spearman interval
   # Shuffled-label refits in permutation_test.py (deployed config only; ~4 min).
   permutation_n: 1000

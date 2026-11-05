@@ -15,7 +15,22 @@ dependencies = [
     "fsspec>=2024.6",
     "gcsfs>=2024.6",
     "pyyaml>=6.0",
+    # frozen MiniLM encoder for the deployed tfidf_minilm model (scorer/embed.py)
+    "torch>=2.4",
+    "transformers>=4.44",
+    # optional run tracking (scorer/tracking.py); inactive without WANDB_API_KEY
+    "wandb>=0.18",
 ]
 
 [tool.uv]
 package = false
+
+# CPU-only torch on Linux (the containers and the VM have no GPU): the default
+# PyPI wheel bundles CUDA and adds ~2 GB to the image. macOS uses PyPI as usual.
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
