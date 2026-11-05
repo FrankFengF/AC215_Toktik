@@ -2,6 +2,7 @@
 # docker compose run --rm data_ingestion
 # docker compose run --rm preprocess
 # docker compose run --rm scorer          (reads processed/, so run preprocess first)
+# docker compose run --rm brief_builder   (mock by default; `make briefs` for Gemini)
 # docker compose --profile app up --build (api_service :9000 + frontend :3000)
 
 x-stage: &stage
@@ -34,6 +35,19 @@ services:
       context: ./src
       dockerfile: scorer/Dockerfile
     image: scriptcue/scorer:latest
+
+  # Not part of `make pipeline`: BRIEF_BUILDER_MODE=gemini calls a paid API.
+  # The default inside the image is `mock`, which needs no credentials.
+  brief_builder:
+    <<: *stage
+    build:
+      context: ./src
+      dockerfile: brief_builder/Dockerfile
+    image: scriptcue/brief_builder:latest
+    environment:
+      GIT_COMMIT: ${GIT_COMMIT:-unknown}
+      DATA_ROOT: /app/data
+      BRIEF_BUILDER_MODE: ${BRIEF_BUILDER_MODE:-mock}
 
   # ---- App (M2.13): only started with `--profile app`, i.e. `make app` ----
   api_service:

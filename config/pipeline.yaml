@@ -81,9 +81,13 @@ modeling_subset:
 # its OWN duration filter on top (recorded in its manifest). See docs/decisions.md
 # 2026-10-23 for every value here.
 brief_builder:
-  n_train: 2000                   # MS2: 2,000-5,000
-  n_val: 300
-  n_test: 300
+  # Every video left after the duration band, the language filter and the creator
+  # cap (manifest extra.sampling: marketing + after_creator_cap per split). Kept
+  # BELOW `available` on purpose: a quota >= available skips the creator cap.
+  # Was 2,000 / 300 / 300 while Gemini was paid per call (docs/decisions.md 2026-11-04).
+  n_train: 4718
+  n_val: 580
+  n_test: 592
   # Brief.length_s only allows 15/30/60, but 40% of the subset is longer than 60 s.
   # Videos outside the bands are SKIPPED; inside, the scene times are rescaled so
   # estimated_duration_s == length_s exactly. Keeps ~70% of the subset (~5,000 train).
@@ -93,17 +97,51 @@ brief_builder:
   # sampling is stratified on the observed score instead.
   keep_all_marketing: true
   max_videos_per_creator: 3       # a few prolific accounts must not dominate
+  stratify_on: shares             # the metric DPO trains on; pairs need its tails
+  tail_quota: 0.8                 # share of each quota drawn from the top/bottom strata
+  scenes_per_length: {15: 2, 30: 3, 60: 4}   # body scenes between hook and CTA
   # Scene.on_screen_text is always left empty: 69% of the subset has no sticker_text,
   # and inventing it breaks "restructure, do not rewrite".
   on_screen_text: empty           # empty | sticker  (only `empty` is used for MS3)
   # "Restructure, do not rewrite" made checkable: the concatenated voiceover must
   # reuse the transcript's words, and hashtags must be a subset of the video's.
   min_voiceover_recall: 0.8
+  # ...and the script's words must come from the transcript, each used once.
+  # Recall alone let a local model copy the whole transcript into every segment
+  # (recall 1.0, precision 0.17). Gemini's 20-video check had precision min 1.0.
+  min_voiceover_precision: 0.9
   transcript_max_words: 400       # truncate the long tail in the extraction prompt
+  # preprocess keeps a video when its caption OR its audio is English, so ~0.25% of
+  # the subset has an English caption over non-English speech. Their transcript
+  # cannot become an English voiceover, so they are skipped here.
+  min_latin_word_fraction: 0.5
+  # The hook and the CTA are capped in WORDS, not seconds: assign_times spreads the
+  # length by word count, so a hook holding a third of the transcript becomes a
+  # 15-second hook (seen on the first Gemini run). Plan 3.5's hook is 0-3 s.
+  max_hook_words: 15
+  # ...and capped in seconds in code, because a constant speech rate is wrong for
+  # the hook specifically: on a 60 s video with a slow transcript an obedient
+  # 15-word hook still worked out at ~9 s. Plan 3.5: hook 0-3 s, CTA the last few.
+  max_hook_seconds: {15: 3, 30: 3, 60: 6}
+  max_cta_seconds: {15: 3, 30: 4, 60: 6}
   max_retries: 2
-  max_concurrency: 8
+  # One call at a time, at most one per second, and 429 / 5xx back off (backoff_s,
+  # doubling). A 403 stops the whole run. Ramp with --limit: 20, then ~200, then the
+  # rest (docs/decisions.md 2026-10-23 and 2026-11-03).
+  max_concurrency: 1
+  min_interval_s: 1.0
+  backoff_s: 5
+  # BRIEF_BUILDER_MODE=local: an open model behind an OpenAI-compatible endpoint
+  # (LOCAL_LLM_URL, LOCAL_LLM_MODEL). vLLM batches, so it is fed this many at once;
+  # use 1-2 for Ollama on a laptop.
+  local_concurrency: 16
   temperature: 0.2
   review_sample_n: 30             # rows written to review_sample.jsonl for manual QA
+  # Per 1M tokens, only used to turn the recorded token counts into the cost
+  # estimate the plan asks for. These are gemini-2.5-flash list prices and the
+  # deployed model is now a 3.x one, so `estimated_cost_usd` is an ORDER OF
+  # MAGNITUDE, not a bill. The token counts next to it are exact.
+  cost_per_1m_tokens: {input: 0.30, output: 2.50}
 
 # ---- Observed preference score (brief_builder writes it, preference_builder reads it) ----
 # Labels come from OBSERVED engagement, never from the scorer's prediction
