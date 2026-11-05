@@ -46,6 +46,15 @@ def test_strip_caption_never_raises(value):
     assert isinstance(ts.strip_caption(value), str)
 
 
+@pytest.mark.parametrize("env,expected", [(None, "v1"), ("", "v1"), ("  ", "v1"),
+                                          ("v1-vertex", "v1-vertex")])
+def test_output_version_defaults_to_the_data_version(monkeypatch, env, expected):
+    monkeypatch.delenv("SCORER_VERSION", raising=False)
+    if env is not None:
+        monkeypatch.setenv("SCORER_VERSION", env)
+    assert ts.output_version("v1") == expected
+
+
 # ---- 2. percentile normaliser ----------------------------------------------
 def test_normalizer_maps_into_unit_interval_and_is_monotonic():
     n = PercentileNormalizer().fit({"shares": np.linspace(-5, 0, 1000)})

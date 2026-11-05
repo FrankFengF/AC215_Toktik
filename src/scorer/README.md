@@ -81,7 +81,9 @@ uses a "predicted engagement rate" as a number. Most of the design follows from 
 
 **Input:** `processed/<version>/modeling.parquet` — the modeling subset that M2.6 preprocess
 saves next to `videos.parquet` (section 3).
-**Output:** `scorer/<version>/{model.joblib, metrics.json, manifest.json}`.
+**Output:** `scorer/<version>/{model.joblib, metrics.json, manifest.json}`. Set
+`SCORER_VERSION` to write to `scorer/<SCORER_VERSION>/` instead, while still reading
+`processed/<version>/`. Cloud runs use this so they do not overwrite the deployed model.
 Paths go through `shared.io_utils.data_path`, so `STORAGE_MODE=local|gcs` in `.env` decides
 whether this is `./data` or `gs://$GCS_BUCKET`. Config: the `scorer:` section of
 `config/pipeline.yaml`, plus `engagement:` (targets, prior, creator threshold) and
