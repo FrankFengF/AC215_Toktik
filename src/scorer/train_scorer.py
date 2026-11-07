@@ -8,8 +8,9 @@ Purpose: learn text -> the three engagement log-rates (likes / comments / shares
          and the per-variant score in the UI (M2.13).
 Inputs:  processed/<version>/modeling.parquet (the modeling subset saved by
          preprocess), config/pipeline.yaml, .env
-Outputs: scorer/<version>/model.joblib, metrics.json, manifest.json; a W&B run
-         when WANDB_API_KEY or WANDB_MODE is set (scorer/tracking.py)
+Outputs: scorer/<SCORER_VERSION, default version>/model.joblib, metrics.json,
+         manifest.json; a W&B run when WANDB_API_KEY or WANDB_MODE is set
+         (scorer/tracking.py)
 Run:     uv run --project src/scorer python src/scorer/train_scorer.py --inspect
          uv run --project src/scorer python src/scorer/train_scorer.py
          SAMPLE_N=2000 uv run --project src/scorer python src/scorer/train_scorer.py
@@ -72,6 +73,12 @@ SEED = 42
 # so a rename upstream fails on row 1 with a readable message instead of a
 # KeyError forty minutes into a run.
 REQUIRED_COLUMNS = ["text", "split", "creator", "views", "duration_s"]
+
+
+def output_version(version):
+    # A cloud run can write next to scorer/<version>/ instead of over the model
+    # api_service reads. Same env var api_service uses to choose a model.
+    return os.getenv("SCORER_VERSION", "").strip() or version
 
 
 # ---- 1. load and validate ---------------------------------------------------
@@ -766,7 +773,7 @@ def main():
     normalizer = normalizers[best]
 
     # ---- persist -------------------------------------------------------------
-    out_dir = data_path("scorer", version)
+    out_dir = data_path("scorer", output_version(version))
     if minilm_key:
         bundle = {"version": "scorer-final", "model_type": "tfidf_minilm",
                   "vectorizer": minilm["vectorizer"], "ridge": minilm["ridge"],

@@ -7,6 +7,8 @@ rendering. How good the model is belongs in metrics.json, not in a unit test.
 Run: uv run pytest tests/unit/test_scorer.py -q
 """
 
+import base64
+import os
 import pickle
 
 import joblib
@@ -44,6 +46,15 @@ def test_strip_caption_of_caption_only_is_empty():
 @pytest.mark.parametrize("value", ["", "no markers", "[HASHTAGS] #a", None, 3.5])
 def test_strip_caption_never_raises(value):
     assert isinstance(ts.strip_caption(value), str)
+
+
+@pytest.mark.parametrize("env,expected", [(None, "v1"), ("", "v1"), ("  ", "v1"),
+                                          ("v1-vertex", "v1-vertex")])
+def test_output_version_defaults_to_the_data_version(monkeypatch, env, expected):
+    monkeypatch.delenv("SCORER_VERSION", raising=False)
+    if env is not None:
+        monkeypatch.setenv("SCORER_VERSION", env)
+    assert ts.output_version("v1") == expected
 
 
 # ---- 2. percentile normaliser ----------------------------------------------
@@ -477,3 +488,68 @@ def test_tracking_mode_follows_key_and_explicit_mode(monkeypatch):
     assert tracking.tracking_mode() == "online"
     monkeypatch.setenv("WANDB_MODE", "offline")
     assert tracking.tracking_mode() == "offline"
+
+
+def _fake_secret_manager(monkeypatch, key=None, error=None):
+    """Stand in for google.auth so no test touches the network. Returns the requested URLs."""
+    urls = []
+
+    class Response:
+        def raise_for_status(self):
+            if error:
+                raise error
+
+        def json(self):
+            return {"payload": {"data": base64.b64encode(key.encode()).decode()}}
+
+    class Session:
+        def __init__(self, creds):
+            pass
+
+        def get(self, url, timeout):
+            urls.append(url)
+            return Response()
+
+    monkeypatch.setattr("google.auth.default", lambda scopes: ("creds", "tenant-project"))
+    monkeypatch.setattr("google.auth.transport.requests.AuthorizedSession", Session)
+    return urls
+
+
+def test_secret_is_not_read_without_a_secret_name(monkeypatch):
+    urls = _fake_secret_manager(monkeypatch, key="from-secret")
+    monkeypatch.delenv("WANDB_API_KEY_SECRET", raising=False)
+    monkeypatch.delenv("WANDB_API_KEY", raising=False)
+    tracking.load_key_from_secret()
+    assert urls == []
+    assert "WANDB_API_KEY" not in os.environ
+
+
+def test_existing_key_wins_over_the_secret(monkeypatch):
+    urls = _fake_secret_manager(monkeypatch, key="from-secret")
+    monkeypatch.setenv("WANDB_API_KEY_SECRET", "wandb-api-key")
+    monkeypatch.setenv("WANDB_API_KEY", "from-env")
+    tracking.load_key_from_secret()
+    assert urls == []
+    assert os.environ["WANDB_API_KEY"] == "from-env"
+
+
+def test_key_is_read_from_the_secret_in_our_project(monkeypatch):
+    urls = _fake_secret_manager(monkeypatch, key="from-secret\n")
+    monkeypatch.setenv("WANDB_API_KEY_SECRET", "wandb-api-key")
+    monkeypatch.setenv("GCP_PROJECT", "our-project")
+    monkeypatch.setenv("WANDB_API_KEY", "")  # registers the name so monkeypatch removes it after
+    tracking.load_key_from_secret()
+    assert os.environ["WANDB_API_KEY"] == "from-secret"
+    assert "/projects/our-project/secrets/wandb-api-key/" in urls[0]
+
+
+def test_unreadable_secret_leaves_training_untracked(monkeypatch, capsys):
+    _fake_secret_manager(monkeypatch, error=RuntimeError("403 secret-value-in-message"))
+    monkeypatch.setenv("WANDB_API_KEY_SECRET", "wandb-api-key")
+    monkeypatch.delenv("WANDB_API_KEY", raising=False)
+    monkeypatch.delenv("WANDB_MODE", raising=False)
+    tracking.load_key_from_secret()
+    assert tracking.tracking_mode() == "disabled"
+    out = capsys.readouterr().out
+    assert "continuing untracked" in out
+    assert "secret-value-in-message" not in out
