@@ -81,6 +81,25 @@ def test_rates():
     assert np.isfinite(out["comments_log_rate"].iloc[0])
 
 
+@pytest.mark.parametrize("value", ["{not json", "", "   ", None, 3.5])
+def test_json_falls_back_to_the_default_on_bad_input(value):
+    assert pp._json(value, {"fallback": True}) == {"fallback": True}
+
+
+def test_row_with_broken_engagement_json_is_filtered_out(cfg):
+    rows = [raw_row("ok"), {**raw_row("broken"), "engagement_metrics": "{not json"}]
+    df, _ = run(rows, cfg)
+    assert list(df["video_id"]) == ["ok"]
+
+
+def test_marketing_flag_matches_caption_and_hashtags_case_insensitively():
+    df = pd.DataFrame({"description": ["LINK IN BIO for more", "just a dance", ""],
+                       "hashtags": ["", "", "#TikTokShop"]})
+    out = pp.add_marketing_flag(df, ["Link In Bio", "tiktokshop"])
+    assert out["is_marketing"].tolist() == [True, False, True]
+    assert "is_marketing" not in df  # the input is left alone
+
+
 def test_split_by_creator():
     df = pd.DataFrame({"creator": [f"c{i % 50}" for i in range(500)]})
     split = pp.split_by_creator(df, train=0.8, val=0.1, seed=42)

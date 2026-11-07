@@ -164,7 +164,8 @@ One command (M2.11, see `Makefile`):
 make pipeline          # full run -> data/raw/v1/, data/processed/v1/
 make pipeline-sample   # 500-row smoke test -> data/raw/sample/, data/processed/sample/
 make upload            # copy data/<stage>/{v1,sample}/ to gs://$GCS_BUCKET/ (for STORAGE_MODE=gcs)
-make test              # unit tests
+make test              # unit and integration tests
+make coverage          # the same, with line coverage per file
 make lint              # ruff
 ```
 

@@ -10,6 +10,7 @@
 #   make run               pipeline-sample, then app scored by scorer/sample/
 #   make local-model       pull the Ollama model for MODEL_MODE=local (runs on the host)
 #   make test / make lint
+#   make coverage          tests plus line coverage of preprocess, scorer and api_service
 
 # Recorded in every manifest.json.
 export GIT_COMMIT := $(shell git rev-parse --short HEAD)
@@ -99,6 +100,9 @@ local-model: .env
 
 test:
 	uv run pytest -q
+
+coverage:
+	uv run pytest -q --cov=preprocess --cov=scorer --cov=api_service --cov-report=term-missing
 
 lint:
 	uv run ruff check .

@@ -164,6 +164,10 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
       sets (experiments.md §4B). Keep showing the three percentiles and the weights
 - [ ] M3.9 Monitoring
 - [ ] M3.10 API tests
+  - [x] TA request: coverage of the critical paths — 2026-11-04: `make coverage`; preprocess 65% → 99%,
+        `train_scorer.py` 34% → 95%, `score.py` 74% → 94%, `tracking.py` 57% → 100%
+        (`tests/integration/test_pipeline_stages.py`, `tests/unit/test_scorer_helpers.py`). Not covered:
+        real MiniLM encoding in `embed.py` (66%; torch is not in the root environment)
 - [ ] M3.11 Docs, screenshots, `milestone3` branch, slides — the reward probe (experiments.md §4) is a
       slide: we measured our own reward model and dropped a planned method because of it
 
