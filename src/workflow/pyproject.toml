@@ -1,0 +1,14 @@
+# deps for compiling and submitting the M3.6 Vertex AI pipeline (src/workflow/pipeline.py).
+# Runs on a laptop or the VM, not inside a stage image.
+
+[project]
+name = "scriptcue-workflow"
+version = "0.1.0"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+    "kfp>=2.7,<3",
+    "google-cloud-aiplatform>=1.70",
+]
+
+[tool.uv]
+package = false

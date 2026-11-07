@@ -237,6 +237,57 @@ gcloud ai custom-jobs create --project=scriptcue-ac215 --region=us-central1 \
 - **Using this model:** set `SCORER_VERSION=v1-vertex` on `api_service`.
 
 
+## Vertex AI pipeline (M3.6)
+
+One Vertex AI Pipelines (KFP v2) run chains three steps:
+
+```
+preprocess  ->  train scorer (W&B)  ->  evaluate gate
+```
+
+- **preprocess** and **train scorer** run their existing images, reading and writing
+  `gs://scriptcue-ac215/`. Each run writes its own `processed/<run_tag>/` and
+  `scorer/<run_tag>/` (`PROCESSED_VERSION` / `SCORER_VERSION`), so `processed/v1/` and
+  `scorer/v1/` are never overwritten.
+- **evaluate gate** reads `scorer/<run_tag>/metrics.json`, shows val/test `rand_pair` and
+  `wc_pair` in the run's Metrics panel, and fails the run when test `rand_pair` < 0.55 or test
+  `wc_pair` < 0.5.
+- It starts from `raw/<version>/` already in the bucket (pinned and tracked by DVC), not
+  from Hugging Face.
+- It is one way to train, not the only one: `make pipeline` and the custom job above still
+  work on their own.
+
+Build both images on an amd64 machine such as `scriptcue-dev`, at the commit you will
+run from:
+
+```bash
+export TAG=$(git rev-parse --short HEAD)
+export AR=us-central1-docker.pkg.dev/scriptcue-ac215/scriptcue
+gcloud auth configure-docker us-central1-docker.pkg.dev --quiet
+for s in preprocess scorer; do
+  docker build -f src/$s/Dockerfile -t $s-base:$TAG src
+  docker build -f src/with-config.Dockerfile --build-arg BASE_IMAGE=$s-base:$TAG -t $AR/$s:$TAG config
+  docker push $AR/$s:$TAG
+done
+```
+
+Then submit from the same commit (any machine with `gcloud auth application-default login`):
+
+```bash
+make vertex-pipeline-sample   # 500 rows from raw/sample/, no floor: a few minutes
+make vertex-pipeline          # raw/v1/, about 25 minutes, logged to W&B
+```
+
+- **Status, graph and logs:** Vertex AI > Pipelines > Runs in the console, region
+  `us-central1`. Each step's logs open from its node.
+- **Images:** the pipeline uses `preprocess:<short HEAD>` and `scorer:<short HEAD>`; pass
+  `ARGS="--image-tag <tag>"` to use other ones.
+- **Compile only:** `uv run --project src/workflow python src/workflow/pipeline.py compile`
+  writes `scorer_pipeline.yaml`, which can also be uploaded in the console.
+- **Tests:** `tests/unit/test_workflow.py` checks the compiled spec, the env var mapping and
+  the gate without touching GCP.
+
+
 ## References
 
 **Data**

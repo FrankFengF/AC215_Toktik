@@ -51,3 +51,4 @@ Thumbs.db
 
 # ---- Plan PDF (Chinese) is shared in the team chat, not tracked ----
 docs/plan/ScriptCue_AC215_Project_Plan.pdf
+scorer_pipeline.yaml
