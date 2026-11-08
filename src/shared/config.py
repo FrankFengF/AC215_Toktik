@@ -1,7 +1,8 @@
 """
 config.py - load config/pipeline.yaml
 
-Purpose: one place to read the yaml config and the DATA_VERSION / SAMPLE_N env vars.
+Purpose: one place to read the yaml config and the DATA_VERSION / PROCESSED_VERSION /
+         SAMPLE_N env vars.
 Inputs:  CONFIG_PATH env var (default config/pipeline.yaml)
 Outputs: dict
 Run:     not a script, use `from shared.config import load_config`
@@ -27,3 +28,9 @@ def sample_n():
     # SAMPLE_N empty -> None (use all rows)
     raw = os.getenv("SAMPLE_N", "").strip()
     return int(raw) if raw else None
+
+
+def processed_version(version):
+    # processed/<version>/ by default. A pipeline run sets PROCESSED_VERSION so preprocess
+    # writes, and the scorer reads, its own directory instead of the shared processed/v1/.
+    return os.getenv("PROCESSED_VERSION", "").strip() or version

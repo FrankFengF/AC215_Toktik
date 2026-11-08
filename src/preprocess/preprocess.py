@@ -8,6 +8,7 @@ Inputs:  raw/<version>/metadata.parquet, config/pipeline.yaml, .env
 Outputs: processed/<version>/videos.parquet   every kept video
          processed/<version>/modeling.parquet  the modeling subset (shared/subset.py)
          processed/<version>/manifest.json
+         (<version> is PROCESSED_VERSION when set, e.g. by the Vertex pipeline)
 Run:     uv run --project src/preprocess python src/preprocess/preprocess.py
 """
 
@@ -21,7 +22,7 @@ import pandas as pd
 # so `shared` can be imported when running from the repo root
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 
-from shared.config import data_version, load_config, sample_n
+from shared.config import data_version, load_config, processed_version, sample_n
 from shared.io_utils import data_path, read_parquet, write_parquet
 from shared.manifest import build_manifest, write_manifest
 from shared.subset import MODELING_FILE, select_modeling_rows
@@ -186,7 +187,7 @@ def main():
     print(f"[preprocess] modeling subset: {len(df):,} -> {len(modeling):,} rows "
           f"{modeling_splits}")
 
-    out_dir = data_path("processed", version)
+    out_dir = data_path("processed", processed_version(version))
     write_parquet(df, f"{out_dir}/{OUTPUT_FILE}")
     write_parquet(modeling, f"{out_dir}/{MODELING_FILE}")
     manifest = build_manifest(

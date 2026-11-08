@@ -9,6 +9,23 @@ estimated duration. We build preference pairs from historical TikTok engagement
 ([Shofo/shofo-tiktok-general-small](https://huggingface.co/datasets/Shofo/shofo-tiktok-general-small))
 and fine-tune an open-source LLM (Qwen2.5-1.5B-Instruct) with SFT → DPO.
 
+## Milestone 3 deliverables
+
+Changes since Milestone 2, by MS3 requirement. Rows marked *in progress* are not done yet.
+
+| MS3 requirement | What changed since MS2 | Where |
+|---|---|---|
+| 1. Experiment tracking (W&B) and serverless training on Vertex AI | Final scorer (TF-IDF + frozen MiniLM ridge) trained as a Vertex AI custom job; config, metrics, the 14-config comparison table and the model are logged to W&B | [Cloud training](#cloud-training-m33), [config/vertex_scorer.yaml](config/vertex_scorer.yaml), [src/scorer/tracking.py](src/scorer/tracking.py); screenshots [docs/ms3/screenshots/](docs/ms3/screenshots/) |
+| 2. Serverless deployment (Cloud Run) | *in progress* | |
+| 3. ML workflow on Vertex AI Pipelines | New pipeline: preprocess → train scorer → evaluate gate, from the raw data in GCS | [Vertex AI pipeline](#vertex-ai-pipeline-m36), [src/workflow/](src/workflow/) |
+| 4. Production monitoring | *in progress* | |
+| 5. Working API: documentation and tests | Tests: integration test of preprocess → train → score, unit tests for scorer inputs and W&B tracking; coverage of preprocess 99%, scorer training 95%, scoring 94% (`make coverage`). API docs: *in progress* | [tests/integration/test_pipeline_stages.py](tests/integration/test_pipeline_stages.py), [tests/unit/test_scorer_helpers.py](tests/unit/test_scorer_helpers.py), [Makefile](Makefile) |
+
+Other MS3 changes: the final scorer model and its composite metric ([src/scorer/README.md](src/scorer/README.md)),
+brief_builder with a local Qwen backend and 5,890 briefs in `briefs/v1`
+([src/brief_builder/README.md](src/brief_builder/README.md)), and the decisions behind the
+re-scoped plan ([docs/decisions.md](docs/decisions.md)).
+
 ## Milestone 2 deliverables
 
 | Deliverable | Where |
@@ -33,6 +50,7 @@ and fine-tune an open-source LLM (Qwen2.5-1.5B-Instruct) with SFT → DPO.
 config/pipeline.yaml   thresholds, model names, hyperparameters
 src/shared/            schemas (Brief/Script/PreferencePair/Manifest), io_utils, manifest
 src/<component>/       one container per pipeline stage / service (Dockerfile + pyproject.toml + uv.lock)
+src/workflow/          Vertex AI pipeline definition (M3.6); compiles and submits, not a container
 tests/                 unit / integration / system
 docs/                  setup, status, decisions, experiments, per-milestone evidence; plan PDFs in docs/plan/
 ```
@@ -200,6 +218,10 @@ leaves `scorer/v1/` untouched. CPU only: about 24 minutes from submit to finish 
 Recorded run: job `scorer-full-69e9ca4` at commit `69e9ca4`, W&B run `9y828ihj` (project
 `scriptcue-scorer`).
 
+![W&B run 9y828ihj: finished on a Vertex AI training worker (hostname cmle-training-...)](docs/ms3/screenshots/wandb_run_overview.png)
+
+![W&B run 9y828ihj: config (data version, git commit, row counts) and summary metrics](docs/ms3/screenshots/wandb_run_config_summary.png)
+
 | Composite accuracy | val | test |
 |---|---|---|
 | `rand_pair`, Vertex | 0.6261 [0.6015, 0.6499] | 0.6119 [0.5901, 0.6357] |
@@ -235,6 +257,75 @@ gcloud ai custom-jobs create --project=scriptcue-ac215 --region=us-central1 \
 - **Tracking:** a run with no W&B link in its logs went untracked, because tracking never stops
   training. Check for the link, not only for a successful job.
 - **Using this model:** set `SCORER_VERSION=v1-vertex` on `api_service`.
+
+
+## Vertex AI pipeline (M3.6)
+
+One Vertex AI Pipelines (KFP v2) run chains three steps:
+
+```
+preprocess  ->  train scorer (W&B)  ->  evaluate gate
+```
+
+- **preprocess** and **train scorer** run their existing images, reading and writing
+  `gs://scriptcue-ac215/`. Each run writes its own `processed/<run_tag>/` and
+  `scorer/<run_tag>/` (`PROCESSED_VERSION` / `SCORER_VERSION`), so `processed/v1/` and
+  `scorer/v1/` are never overwritten.
+- **evaluate gate** reads `scorer/<run_tag>/metrics.json`, shows val/test `rand_pair` and
+  `wc_pair` in the run's Metrics panel, and fails the run when test `rand_pair` < 0.55 or test
+  `wc_pair` < 0.5.
+- It starts from `raw/<version>/` already in the bucket (pinned and tracked by DVC), not
+  from Hugging Face.
+- It is one way to train, not the only one: `make pipeline` and the custom job above still
+  work on their own.
+
+Build both images on an amd64 machine such as `scriptcue-dev`, at the commit you will
+run from:
+
+```bash
+export TAG=$(git rev-parse --short HEAD)
+export AR=us-central1-docker.pkg.dev/scriptcue-ac215/scriptcue
+gcloud auth configure-docker us-central1-docker.pkg.dev --quiet
+for s in preprocess scorer; do
+  docker build -f src/$s/Dockerfile -t $s-base:$TAG src
+  docker build -f src/with-config.Dockerfile --build-arg BASE_IMAGE=$s-base:$TAG -t $AR/$s:$TAG config
+  docker push $AR/$s:$TAG
+done
+```
+
+Then submit from the same commit (any machine with `gcloud auth application-default login`):
+
+```bash
+make vertex-pipeline-sample   # 500 rows from raw/sample/, no floor: a few minutes
+make vertex-pipeline          # raw/v1/, about 25 minutes, logged to W&B
+```
+
+- **Status, graph and logs:** Vertex AI > Pipelines > Runs in the console, region
+  `us-central1`. Each step's logs open from its node.
+- **Images:** the pipeline uses `preprocess:<short HEAD>` and `scorer:<short HEAD>`; pass
+  `ARGS="--image-tag <tag>"` to use other ones.
+- **Compile only:** `uv run --project src/workflow python src/workflow/pipeline.py compile`
+  writes `scorer_pipeline.yaml`, which can also be uploaded in the console.
+- **Tests:** `tests/unit/test_workflow.py` checks the compiled spec, the env var mapping and
+  the gate without touching GCP.
+
+Recorded run: `scriptcue-scorer-pipeline-20261106230351` (run tag `pipeline-20261107-040351`),
+images `preprocess:0384886` and `scorer:0384886`, 32 minutes from submit to finish, all three
+steps succeeded and the gate passed. W&B run `6hg9mkwt`. The metrics match the custom job above
+(trained on `processed/v1/`) to four decimals, on the same 810 val and 839 test rows:
+
+| Selected model, test split | `rand_pair` | `wc_pair` |
+|---|---|---|
+| Pipeline run | 0.6119 | 0.6017 |
+| Custom job `scorer-full-69e9ca4` | 0.6119 | 0.6017 |
+| Gate floor | 0.55 | 0.5 |
+
+To rerun with those images instead of building new ones:
+`make vertex-pipeline ARGS="--image-tag 0384886"`.
+
+- **"Output artifacts bucket ... does not belong to project":** the SDK logs this when
+  submitting, then submits anyway. Its ownership check needs the Cloud Resource Manager API,
+  which this project does not enable; the bucket is the project's own.
 
 
 ## References

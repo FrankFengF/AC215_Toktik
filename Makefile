@@ -11,6 +11,8 @@
 #   make local-model       pull the Ollama model for MODEL_MODE=local (runs on the host)
 #   make test / make lint
 #   make coverage          tests plus line coverage of preprocess, scorer and api_service
+#   make vertex-pipeline   M3.6 Vertex AI pipeline: preprocess -> train scorer -> gate (README)
+#   make vertex-pipeline-sample  same on 500 rows, a few minutes
 
 # Recorded in every manifest.json.
 export GIT_COMMIT := $(shell git rev-parse --short HEAD)
@@ -18,7 +20,7 @@ export GIT_COMMIT := $(shell git rev-parse --short HEAD)
 # Own "sample" version so it never overwrites v1; local only.
 SAMPLE_ENV := -e SAMPLE_N=500 -e DATA_VERSION=sample -e STORAGE_MODE=local
 
-.PHONY: pipeline pipeline-sample upload scorer-permutation scorer-reward-probe briefs briefs-mock app down run local-model test lint
+.PHONY: pipeline pipeline-sample upload scorer-permutation scorer-reward-probe briefs briefs-mock app down run local-model test lint vertex-pipeline vertex-pipeline-sample
 
 .env:
 	cp .env.example .env
@@ -106,3 +108,11 @@ coverage:
 
 lint:
 	uv run ruff check .
+
+# M3.6. Needs the preprocess and scorer images for this commit in Artifact Registry
+# (README "Vertex AI pipeline") and `gcloud auth application-default login`.
+vertex-pipeline:
+	uv run --project src/workflow python src/workflow/pipeline.py run $(ARGS)
+
+vertex-pipeline-sample:
+	uv run --project src/workflow python src/workflow/pipeline.py run --sample $(ARGS)

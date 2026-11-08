@@ -6,8 +6,8 @@ Purpose: learn text -> the three engagement log-rates (likes / comments / shares
          turns a script into one scalar score. Used downstream as the DPO pair
          threshold (M2.8), the offline eval metric (M3.4), the GRPO reward (M3.5)
          and the per-variant score in the UI (M2.13).
-Inputs:  processed/<version>/modeling.parquet (the modeling subset saved by
-         preprocess), config/pipeline.yaml, .env
+Inputs:  processed/<PROCESSED_VERSION, default version>/modeling.parquet (the
+         modeling subset saved by preprocess), config/pipeline.yaml, .env
 Outputs: scorer/<SCORER_VERSION, default version>/model.joblib, metrics.json,
          manifest.json; a W&B run when WANDB_API_KEY or WANDB_MODE is set
          (scorer/tracking.py)
@@ -60,7 +60,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from scorer.embed import DenseBlock, SentenceEmbedder, stack_features
 from scorer.normalize import PercentileNormalizer
 from scorer.tracking import start_run
-from shared.config import data_version, load_config, sample_n
+from shared.config import data_version, load_config, processed_version, sample_n
 from shared.io_utils import data_path, write_joblib, write_json
 from shared.manifest import build_manifest, current_git_commit, write_manifest
 from shared.subset import MODELING_FILE, load_modeling_rows
@@ -539,8 +539,9 @@ def main():
     # since a generated script has none -- leaves a median of 2 words on the
     # full dataset; those rows are a population we would never serve.
     # Same rows as brief_builder.
-    in_dir = data_path("processed", version)
-    df, subset_info = load_modeling_rows(cfg, version)
+    in_version = processed_version(version)
+    in_dir = data_path("processed", in_version)
+    df, subset_info = load_modeling_rows(cfg, in_version)
     print(f"[scorer] read {len(df):,} modeling-subset rows from {in_dir}/{MODELING_FILE} "
           f"(of {subset_info['rows_in']:,}; transcript >= "
           f"{subset_info['min_transcript_words']} words)")
@@ -810,7 +811,7 @@ def main():
                f"{out_dir}/{METRICS_FILE}")
 
     manifest = build_manifest(
-        stage="scorer", data_version=version, input_version=f"processed/{version}",
+        stage="scorer", data_version=version, input_version=f"processed/{in_version}",
         params={"scorer": sc, "selected": best, "sample_n": sample_n(),
                 "modeling_subset": subset_info},
         row_counts={"train": len(tr), "val": len(parts["val"]), "test": len(parts["test"])},
