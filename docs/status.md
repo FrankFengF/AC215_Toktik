@@ -148,14 +148,21 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
       demo dropped** (the plan marks it optional). 2026-11-04: job `scorer-full-69e9ca4` trained the
       final scorer on CPU in about 22 min → `gs://scriptcue-ac215/scorer/v1-vertex/`, W&B run
       `9y828ihj`; metrics match the local run (README "Cloud training", decisions.md 2026-11-04)
-  - [ ] Screenshots of the W&B run and the Vertex job for the M3.11 evidence
+  - [x] Screenshots of the W&B run — 2026-11-08: `docs/ms3/screenshots/wandb_run_overview.png`
+        (hostname shows the Vertex training worker) and `wandb_run_config_summary.png`, in the README
+  - [ ] Screenshot of the Vertex custom job page (optional; the W&B hostname already shows Vertex)
 - [ ] M3.4 evaluator — **80 briefs, not 200** (200 × 3 systems × 184 s ≈ 30 h on the dev VM). Primary:
       format metrics + Gemini **pairwise** win rate with randomised order. The 1–5 scales are dropped.
       Scorer mean score is secondary and must be reported next to a CTA-removed control
 - [ ] ~~M3.5 (optional) GRPO~~ — **cut** (decisions.md 2026-10-23). A contentless share-bait script
       beats 93.9% of real test videos; the measurement is the deliverable, not a GRPO run
-- [ ] M3.6 Vertex AI Pipelines — DAG over the cheap stages + one training component, for the run
-      screenshot. Must **not** become the only way to launch training
+- [x] M3.6 Vertex AI Pipelines — DAG over the cheap stages + one training component, for the run
+      screenshot. Must **not** become the only way to launch training. 2026-11-07: `src/workflow/`,
+      preprocess → train scorer → evaluate gate (test `rand_pair` ≥ 0.55, `wc_pair` ≥ 0.5); runs write
+      `processed/<run_tag>/` and `scorer/<run_tag>/` (`PROCESSED_VERSION`), never v1. Run
+      `scriptcue-scorer-pipeline-20261106230351`: 32 min, gate passed, metrics equal the custom job,
+      W&B `6hg9mkwt` (README "Vertex AI pipeline"). `make pipeline` and the custom job still work alone
+  - [ ] Screenshot of the pipeline graph (optional: not required by MS3, useful for the slides)
 - [ ] M3.7 model_server — **primary: quantised model on Cloud Run CPU** (builds on `MODEL_MODE=local`).
       Cloud Run GPU + vLLM is a stretch goal; if it lands, the cold-start / cost comparison becomes the
       M3.11 trade-off slide
