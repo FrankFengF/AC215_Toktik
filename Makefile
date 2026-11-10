@@ -14,7 +14,10 @@
 #   make vertex-pipeline   M3.6 Vertex AI pipeline: preprocess -> train scorer -> gate (README)
 #   make vertex-pipeline-sample  same on 500 rows, a few minutes
 #   make model-server      build the model_server image (serving.model baked in) and run it on :8080
-#   make deploy-model      build for linux/amd64, push, deploy the private scriptcue-model service
+#   make push-model / push-api   build for linux/amd64 and push (run on the dev VM)
+#   make deploy-setup      one-time service accounts + IAM bindings (needs run.admin)
+#   make deploy            deploy scriptcue-model (private) then scriptcue-api (public)
+#   make test-deployed     smoke tests against the deployed services
 
 # Recorded in every manifest.json.
 export GIT_COMMIT := $(shell git rev-parse --short HEAD)
@@ -22,7 +25,7 @@ export GIT_COMMIT := $(shell git rev-parse --short HEAD)
 # Own "sample" version so it never overwrites v1; local only.
 SAMPLE_ENV := -e SAMPLE_N=500 -e DATA_VERSION=sample -e STORAGE_MODE=local
 
-.PHONY: pipeline pipeline-sample upload scorer-permutation scorer-reward-probe briefs briefs-mock app down run local-model test lint vertex-pipeline vertex-pipeline-sample model-server-image model-server deploy-model
+.PHONY: pipeline pipeline-sample upload scorer-permutation scorer-reward-probe briefs briefs-mock app down run local-model test lint vertex-pipeline vertex-pipeline-sample model-server-image model-server push-model push-api deploy-setup deploy-model deploy-api deploy test-deployed
 
 .env:
 	cp .env.example .env
@@ -135,27 +138,86 @@ model-server-image:
 	docker build -t scriptcue/model_server:latest --build-arg MODEL=$(call serving,model) src/model_server
 
 model-server: model-server-image
-	docker run --rm -p 8080:8080 -e OLLAMA_NUM_PARALLEL=$(call serving,n_variants) scriptcue/model_server:latest
+	docker run --rm -p 8080:8080 -e OLLAMA_NUM_PARALLEL=$(call serving,n_candidates) scriptcue/model_server:latest
 
-# Cloud Run runs linux/amd64; the image is tagged with the commit so a revision can be traced.
-# Works from a Mac (the weights stage runs natively, nothing is emulated but one `rm`) or from
-# the dev VM (faster push). Once per machine: gcloud auth configure-docker $(GCP_REGION)-docker.pkg.dev
+# ---- deploy to Cloud Run: push-* on an amd64 machine, then deploy-* with your own login ----
+# Order the first time: push-model, deploy-model, deploy-setup, push-api, deploy-api (docs/deploy.md).
+# Images are tagged with the commit, so every Cloud Run revision can be traced to its code.
+GCS_BUCKET ?= $(or $(shell sed -n 's/^GCS_BUCKET=//p' .env 2>/dev/null),scriptcue-ac215)
+MODEL_IMAGE = $(REGISTRY)/model_server:$(GIT_COMMIT)
+API_IMAGE = $(REGISTRY)/api_service:$(GIT_COMMIT)
+MODEL_SA = scriptcue-model@$(GCP_PROJECT).iam.gserviceaccount.com
+API_SA = scriptcue-api@$(GCP_PROJECT).iam.gserviceaccount.com
+# The model service's https URL, asked from Cloud Run when deploy-api runs (never hard-coded).
+model_url = $(shell $(GCLOUD) run services describe scriptcue-model --region=$(GCP_REGION) --format='value(status.url)')
+api_url = $(shell $(GCLOUD) run services describe scriptcue-api --region=$(GCP_REGION) --format='value(status.url)')
+
+# Build for linux/amd64 and push to Artifact Registry. Run on the dev VM: native amd64 and a
+# fast push (a Mac works too, emulating amd64, much slower for the torch layer of the API).
+# A copy of the code without .git needs GIT_COMMIT=<sha>. Once per machine:
+#   gcloud auth configure-docker $(GCP_REGION)-docker.pkg.dev
+push-model:
+	docker build --platform=linux/amd64 -t $(MODEL_IMAGE) --build-arg MODEL=$(call serving,model) src/model_server
+	docker push $(MODEL_IMAGE)
+
+# Same image as `make app` plus config/pipeline.yaml baked in (Cloud Run has no config mount).
+push-api:
+	docker build --platform=linux/amd64 -f src/api_service/Dockerfile -t api_service-base:$(GIT_COMMIT) src
+	docker build --platform=linux/amd64 -f src/with-config.Dockerfile \
+		--build-arg BASE_IMAGE=api_service-base:$(GIT_COMMIT) -t $(API_IMAGE) config
+	docker push $(API_IMAGE)
+
+# One-time IAM setup (needs roles/run.admin, which Frank granted Nate). Every link between the
+# services is an explicit binding; least privilege (docs/ms3/serving_design.md section 6):
+#   scriptcue-model: no roles at all (reads nothing from GCP)
+#   scriptcue-api:   run.invoker on scriptcue-model only, objectViewer on the bucket (the scorer)
+# "-" = carry on if the account already exists. Needs the scriptcue-model service to exist.
+deploy-setup:
+	-$(GCLOUD) iam service-accounts create scriptcue-model --display-name="ScriptCue model server (no roles)"
+	-$(GCLOUD) iam service-accounts create scriptcue-api --display-name="ScriptCue public API"
+	$(GCLOUD) run services add-iam-policy-binding scriptcue-model --region=$(GCP_REGION) \
+		--member=serviceAccount:$(API_SA) --role=roles/run.invoker
+	gcloud storage buckets add-iam-policy-binding gs://$(GCS_BUCKET) --project=$(GCP_PROJECT) \
+		--member=serviceAccount:$(API_SA) --role=roles/storage.objectViewer
+
 # --no-allow-unauthenticated: only callers with run.invoker (the API's service account) get in.
-# Request-based billing (no --no-cpu-throttling): CPU is billed only while a request runs, so an
-# idle instance costs nothing and the tests stay in the free tier. --cpu-boost speeds up the
-# model load on a cold start. max-instances is the cost cap; concurrency = n_variants keeps the
-# variants of one brief on one instance, whose Ollama has exactly that many parallel slots.
+# One NVIDIA L4. Cloud Run requires instance-based billing with a GPU (--no-cpu-throttling): an
+# instance is billed from start until it scales to zero, idle minutes included, so max-instances
+# is the cost cap. No zonal redundancy: cheaper, and it is the L4 quota Cloud Run grants on a
+# project's first GPU deploy. --cpu-boost speeds up a cold start. concurrency = n_candidates keeps
+# the variants of one brief on one instance, whose Ollama has exactly that many parallel slots.
 deploy-model:
-	docker buildx build --platform linux/amd64 --push \
-		-t $(REGISTRY)/model_server:$(GIT_COMMIT) --build-arg MODEL=$(call serving,model) src/model_server
-	$(GCLOUD) run deploy scriptcue-model --region=$(GCP_REGION) \
-		--image=$(REGISTRY)/model_server:$(GIT_COMMIT) \
-		--service-account=scriptcue-model@$(GCP_PROJECT).iam.gserviceaccount.com \
+	$(GCLOUD) run deploy scriptcue-model --region=$(GCP_REGION) --image=$(MODEL_IMAGE) \
+		--service-account=$(MODEL_SA) \
 		--no-allow-unauthenticated --port=8080 --execution-environment=gen2 --cpu-boost \
+		--gpu=$(call serving,model_server.gpu) --gpu-type=$(call serving,model_server.gpu_type) \
+		--no-gpu-zonal-redundancy --no-cpu-throttling \
 		--cpu=$(call serving,model_server.cpu) --memory=$(call serving,model_server.memory) \
 		--timeout=$(call serving,model_server.timeout_s) \
 		--min-instances=$(call serving,model_server.min_instances) \
 		--max-instances=$(call serving,model_server.max_instances) \
-		--concurrency=$(call serving,n_variants) \
-		--set-env-vars=OLLAMA_NUM_PARALLEL=$(call serving,n_variants) \
+		--concurrency=$(call serving,n_candidates) \
+		--set-env-vars=OLLAMA_NUM_PARALLEL=$(call serving,n_candidates) \
 		--labels=component=model-server,commit=$(GIT_COMMIT)
+
+# Public (--allow-unauthenticated = allUsers get run.invoker; setting it needs run.admin, so a
+# redeploy by someone without it warns and keeps the existing binding). The scorer is read from
+# the bucket (STORAGE_MODE=gcs, serving.scorer_version); the model server is called with the
+# API's own ID token. Its timeout covers a cold model server plus one retry of a variant.
+deploy-api:
+	$(GCLOUD) run deploy scriptcue-api --region=$(GCP_REGION) --image=$(API_IMAGE) \
+		--service-account=$(API_SA) \
+		--allow-unauthenticated --port=9000 --execution-environment=gen2 --cpu-boost \
+		--cpu=$(call serving,api_service.cpu) --memory=$(call serving,api_service.memory) \
+		--timeout=$(call serving,api_service.timeout_s) \
+		--min-instances=$(call serving,api_service.min_instances) \
+		--max-instances=$(call serving,api_service.max_instances) \
+		--set-env-vars=MODEL_MODE=remote,MODEL_SERVER_URL=$(model_url),STORAGE_MODE=gcs,GCS_BUCKET=$(GCS_BUCKET),SCORER_VERSION=$(call serving,scorer_version),GIT_COMMIT=$(GIT_COMMIT) \
+		--labels=component=api-service,commit=$(GIT_COMMIT)
+
+# Both services, model first (the API needs its URL). Images must already be pushed.
+deploy: deploy-model deploy-api
+
+# Smoke tests against the deployed services (tests/deployed/; ~1 min, one real generate).
+test-deployed:
+	SCRIPTCUE_API_URL=$(api_url) SCRIPTCUE_MODEL_URL=$(model_url) uv run pytest -q tests/deployed -rs

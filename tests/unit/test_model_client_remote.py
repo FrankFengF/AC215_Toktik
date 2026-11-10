@@ -50,7 +50,7 @@ def fake_urlopen(sent, reply):
 
 
 # ---- 1. what a remote request looks like ---------------------------------------
-def test_remote_chat_request_carries_token_model_and_threads(monkeypatch):
+def test_remote_chat_request_carries_token_and_model(monkeypatch):
     sent = []
     monkeypatch.setattr(model_client, "_id_token", lambda audience: f"token-for:{audience}")
     monkeypatch.setattr(model_client.urllib.request, "urlopen",
@@ -65,9 +65,19 @@ def test_remote_chat_request_carries_token_model_and_threads(monkeypatch):
     assert req["headers"]["Authorization"] == f"Bearer token-for:{URL}"
     assert req["body"]["model"] == SERVING["model"]  # same config the image was built from
     assert req["body"]["think"] is False
-    assert req["body"]["options"]["num_thread"] == SERVING["num_thread"]
     assert "keep_alive" not in req["body"]  # the server keeps the model loaded (-1)
     assert req["timeout"] == SERVING["request_timeout_s"]
+
+
+@pytest.mark.parametrize("threads, sent", [(4, 4), (None, None)])  # CPU serving / GPU serving
+def test_num_thread_is_sent_only_when_configured(monkeypatch, threads, sent):
+    monkeypatch.setattr(model_client, "_serving", lambda: {**SERVING, "num_thread": threads})
+    monkeypatch.setattr(model_client, "_id_token", lambda audience: "t")
+    reqs = []
+    monkeypatch.setattr(model_client.urllib.request, "urlopen",
+                        fake_urlopen(reqs, {"message": {"content": VALID_JSON}}))
+    model_client.generate(BRIEF, n=1)
+    assert reqs[0]["body"]["options"].get("num_thread") == sent
 
 
 def test_local_request_is_unchanged_by_remote_settings(monkeypatch):

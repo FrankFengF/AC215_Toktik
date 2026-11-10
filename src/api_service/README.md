@@ -5,8 +5,8 @@ FastAPI service the frontend calls. Port 9000; interactive docs at `http://local
 | Endpoint | In | Out |
 |---|---|---|
 | `GET /health` | — | `{"status": "ok", "model", "model_ready", "model_detail", "scorer"}` (generator name, whether it is ready and why not, scorer version or null) |
-| `GET /v1/models` | — | `ModelsResponse`: `model_mode`, `model` (e.g. `qwen3.5:2b-q4_K_M`), `model_ready`, `n_variants`, `scorer`, `scorer_metrics`, `git_commit` of the image |
-| `POST /v1/generate` | `Brief` | `GenerateResponse`: `serving.n_variants` (3) variants, best score first. 501 unknown `MODEL_MODE`, 502 model unreachable / no valid script |
+| `GET /v1/models` | — | `ModelsResponse`: `model_mode`, `model` (e.g. `qwen3.5:2b-q4_K_M`), `model_ready`, `n_candidates`, `n_variants`, `scorer`, `scorer_metrics`, `git_commit` of the image |
+| `POST /v1/generate` | `Brief` | `GenerateResponse`: `serving.n_candidates` (5) scripts generated and scored, the best `serving.n_variants` (3) returned, best first (`candidates` = how many were valid). 501 unknown `MODEL_MODE`, 502 model unreachable / no valid script, 429 past `serving.generate_per_ip_per_min` (10) calls per client IP per minute, with `Retry-After` |
 | `POST /v1/score` | `ScoreRequest`: `script` (a `Script`) + `optimize_for` (default `shares`) | `ScoreResponse`: the same `VariantScore` `/v1/generate` attaches to that script, plus `scorer` and `latency_ms`. 503 without a usable scorer |
 
 All request and response models are in `shared/schemas.py`; invalid bodies get a 422 that names
@@ -33,11 +33,15 @@ the field.
   since it has nothing else to return. The score rewards share-asking CTA wording (experiments.md
   §4A), so read a jump after editing only the CTA with that in mind.
 - `scikit-learn` is pinned to the scorer's version: `model.joblib` is a pickle.
+- `rate_limit.py`: the public API's cost guard. Each `/v1/generate` keeps the model server busy
+  for about a minute, so one client IP gets `serving.generate_per_ip_per_min` per minute (0 = off).
+  The IP is the last `X-Forwarded-For` entry (the one Cloud Run appends; earlier ones can be
+  forged). Counted in memory per instance, so it is approximate across instances.
 
 Env: `MODEL_MODE`, `OLLAMA_URL`, `OLLAMA_MODEL`, `MODEL_SERVER_URL`, `SCORER_VERSION`,
 `CORS_ORIGINS` (default `http://localhost:3000,http://localhost:5173`), `GIT_COMMIT` (shown by
 `/v1/models`), plus `STORAGE_MODE` / `DATA_ROOT` / `CONFIG_PATH` as for every stage. Config:
-`serving.n_variants`, and for remote `serving.model` / `num_thread` / `request_timeout_s`.
+`serving.n_candidates` / `n_variants`, and for remote `serving.model` / `num_thread` / `request_timeout_s`.
 
 ```bash
 make app                                   # with the frontend, in Docker

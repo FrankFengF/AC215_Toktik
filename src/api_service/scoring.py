@@ -66,8 +66,13 @@ def score_variants(scripts: list[Script], optimize_for: str, scorer) -> list[Var
         return None
 
 
-def build_variants(scripts: list[Script], brief: Brief, scorer=None) -> list[Variant]:
-    """Score (when possible), sort best first, then label A, B, C in that order."""
+def build_variants(scripts: list[Script], brief: Brief, scorer=None,
+                   keep: int | None = None) -> list[Variant]:
+    """Score (when possible), sort best first, keep the best `keep` (all if None), label A, B, C.
+
+    Unscored (no model, or scoring failed) the first `keep` in generation order are kept:
+    the model gives no reason to prefer any one of them.
+    """
     scores = score_variants(scripts, brief.optimize_for, scorer) if scorer is not None else None
     if scores is None:  # no model loaded, or scoring failed: keep generation order
         scores = [None] * len(scripts)
@@ -77,4 +82,4 @@ def build_variants(scripts: list[Script], brief: Brief, scorer=None) -> list[Var
 
     labels = string.ascii_uppercase
     return [Variant(id=labels[rank], script=scripts[i], score=scores[i])
-            for rank, i in enumerate(order)]
+            for rank, i in enumerate(order[:keep])]

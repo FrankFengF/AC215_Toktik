@@ -257,6 +257,7 @@ class GenerateResponse(BaseModel):
     variants: list[Variant] = Field(min_length=1)  # best score first when scored
     model: str                              # which generator produced them, e.g. "mock"
     scorer: str | None = None               # scorer version used, None = unscored
+    candidates: int = Field(ge=1)           # valid scripts generated; variants = the best of them
     latency_ms: int = Field(ge=0)
 
 
@@ -281,7 +282,8 @@ class ModelsResponse(BaseModel):
     model_mode: str                         # MODEL_MODE: mock / local / remote
     model: str                              # generator, e.g. "qwen3.5:2b-q4_K_M" or "mock"
     model_ready: bool                       # same as /health
-    n_variants: int = Field(ge=1)           # scripts per /v1/generate call
+    n_candidates: int = Field(ge=1)         # scripts generated (and scored) per /v1/generate
+    n_variants: int = Field(ge=1)           # the best of them that /v1/generate returns
     scorer: str | None = None               # scorer version, None = variants go out unscored
     scorer_metrics: list[str] = []          # metrics the scorer predicts (its percentiles)
     git_commit: str                         # code version of this image ("unknown" if not set)

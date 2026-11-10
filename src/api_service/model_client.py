@@ -11,7 +11,7 @@ Purpose: generate(brief, n) returns up to n candidate Scripts; prepare() readies
          local and remote share all generation code; only where / how to call differs.
 Inputs:  shared.schemas.Brief; env MODEL_MODE, OLLAMA_URL, OLLAMA_MODEL, MODEL_SERVER_URL;
          config baseline.temperature / baseline.max_new_tokens,
-         serving.model / serving.num_thread / serving.request_timeout_s (remote)
+         serving.model / serving.num_thread (CPU only) / serving.request_timeout_s (remote)
 Outputs: list[shared.schemas.Script]
 Run:     not a script; used by api_service/main.py
 """
@@ -242,7 +242,7 @@ def _ollama_scripts(brief: Brief, n: int) -> list[Script]:
         return None, notes
 
     # The variants are independent requests; Ollama decodes them in parallel
-    # (model_server: OLLAMA_NUM_PARALLEL = serving.n_variants).
+    # (model_server: OLLAMA_NUM_PARALLEL = serving.n_candidates).
     with ThreadPoolExecutor(max_workers=n) as pool:
         results = list(pool.map(one_variant, range(n)))
     scripts = [s for s, _ in results if s is not None]
@@ -255,9 +255,11 @@ def _ollama_scripts(brief: Brief, n: int) -> list[Script]:
 def _ollama_chat(messages, seed, temperature, max_tokens) -> str:
     """One chat completion; returns the model's raw text (should be Script JSON)."""
     options = {"temperature": temperature, "seed": seed, "num_predict": max_tokens}
-    if model_mode() == "remote":
-        # Ollama uses one thread per PHYSICAL core (2 of Cloud Run's 4 vCPUs); all 4 decode faster
-        options["num_thread"] = _serving()["num_thread"]
+    threads = _serving().get("num_thread") if model_mode() == "remote" else None
+    if threads:
+        # CPU serving only: Ollama uses one thread per PHYSICAL core (2 of 4 vCPUs), and all
+        # vCPUs decode faster. On a GPU the threads barely matter, so the config leaves it null.
+        options["num_thread"] = threads
     reply = _ollama("/api/chat", {
         "model": backend_model(),
         "messages": messages,

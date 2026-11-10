@@ -24,7 +24,7 @@ COPY shared/ ./shared/
 # `scorer.normalize.PercentileNormalizer`, so that import path must exist;
 # embed.py runs the frozen MiniLM encoder of the final scorer model.
 COPY scorer/__init__.py scorer/normalize.py scorer/embed.py scorer/score.py ./scorer/
-COPY api_service/__init__.py api_service/main.py api_service/model_client.py api_service/prompt.py api_service/scoring.py ./api_service/
+COPY api_service/__init__.py api_service/main.py api_service/model_client.py api_service/prompt.py api_service/rate_limit.py api_service/scoring.py ./api_service/
 
 ENV DATA_ROOT=/app/data \
     CONFIG_PATH=/app/config/pipeline.yaml

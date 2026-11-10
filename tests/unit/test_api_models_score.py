@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from api_service import model_client
 from api_service.main import app
 from shared.config import load_config
-from shared.schemas import Brief
+from shared.schemas import Brief, Script
 
 SERVING = load_config()["serving"]
 BRIEF = {"product": "Glow serum", "product_details": "Vitamin C serum. Under $25.",
@@ -62,6 +62,7 @@ def test_models_reports_the_mock_deploy_without_a_scorer(client):
     r = client.get("/v1/models")
     assert r.status_code == 200
     assert r.json() == {"model_mode": "mock", "model": "mock", "model_ready": True,
+                        "n_candidates": SERVING["n_candidates"],
                         "n_variants": SERVING["n_variants"], "scorer": None,
                         "scorer_metrics": [], "git_commit": "abc1234"}  # short sha
 
@@ -107,6 +108,38 @@ def test_score_equals_what_generate_attaches_to_the_same_script(client):
         body = r.json()
         assert body["score"] == variant["score"]
         assert body["scorer"] == generated["scorer"] == "v1-test"
+
+
+# ---- 2b. /v1/generate: n_candidates generated, the best n_variants returned -------
+def test_generate_returns_the_best_variants_of_all_candidates(client, monkeypatch):
+    seen = []
+    real = model_client.generate
+    monkeypatch.setattr(model_client, "generate",
+                        lambda brief, n: seen.extend(real(brief, n)) or seen[-n:])
+    scorer = FakeScorer()
+    body = with_scorer(client, scorer).post("/v1/generate", json=BRIEF).json()
+
+    assert len(seen) == SERVING["n_candidates"] and body["candidates"] == SERVING["n_candidates"]
+    assert [v["id"] for v in body["variants"]] == ["A", "B", "C"][:SERVING["n_variants"]]
+    all_scores = sorted((scorer.score_script(s, None)["score"] for s in seen), reverse=True)
+    assert [v["score"]["score"] for v in body["variants"]] == all_scores[:SERVING["n_variants"]]
+
+
+def test_unscored_generate_keeps_the_first_variants_in_generation_order(client, monkeypatch):
+    seen = []
+    real = model_client.generate
+    monkeypatch.setattr(model_client, "generate",
+                        lambda brief, n: seen.extend(real(brief, n)) or seen[-n:])
+    body = client.post("/v1/generate", json=BRIEF).json()  # no scorer in this client
+    kept = [Script.model_validate(v["script"]) for v in body["variants"]]
+    assert kept == seen[:SERVING["n_variants"]]
+
+
+def test_fewer_valid_candidates_than_variants_returns_them_all(client, monkeypatch):
+    one = model_client.generate(Brief(**BRIEF), n=1)
+    monkeypatch.setattr(model_client, "generate", lambda brief, n: one)  # 4 of 5 failed
+    body = with_scorer(client, FakeScorer()).post("/v1/generate", json=BRIEF).json()
+    assert body["candidates"] == 1 and len(body["variants"]) == 1
 
 
 @pytest.mark.parametrize("metric", ["likes", "comments", "shares"])

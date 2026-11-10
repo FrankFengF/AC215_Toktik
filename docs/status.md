@@ -168,12 +168,16 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
       M3.11 trade-off slide. 2026-11-10: `src/model_server/` (Ollama + `qwen3.5:2b-q4_K_M` baked in),
       private Cloud Run service `scriptcue-model` (4 vCPU, ~10 tok/s, `make deploy-model`);
       api_service `MODEL_MODE=remote`. Measurements in experiments.md §5, decisions.md 2026-11-10
-- [ ] M3.8 api_service upgrade & deploy — `/v1/generate` returns **3 variants**, configurable
-      (`serving.n_variants`; 5 was planned, too slow on CPU: decisions.md 2026-11-10). Keep showing the
-      three percentiles and the weights
+  - [ ] Move `scriptcue-model` to one L4 GPU (decisions.md 2026-11-10: billing upgraded, CPU dropped);
+        measure it in experiments.md §5
+- [ ] M3.8 api_service upgrade & deploy — `/v1/generate` generates **5 candidates and returns the best
+      3** (`serving.n_candidates` / `n_variants`, decisions.md 2026-11-10). Keep showing the three
+      percentiles and the weights
   - [x] `GET /v1/models` and `POST /v1/score` — 2026-11-10: schemas in `shared/schemas.py`, `/v1/score`
         gives the same score as `/v1/generate` for a script, 503 without a scorer; error codes in
         `/docs`; tests `tests/unit/test_api_models_score.py`; `src/api_service/README.md`
+  - [x] Cost guard on the public API — 2026-11-10: `/v1/generate` limited to 10 per client IP per
+        minute (429), `src/api_service/rate_limit.py`, `tests/unit/test_rate_limit.py`, decisions.md 2026-11-10
   - [ ] Deploy `scriptcue-api` on Cloud Run (public) calling the private model service
 - [ ] M3.9 Monitoring
 - [ ] M3.10 API tests
