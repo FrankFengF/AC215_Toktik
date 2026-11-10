@@ -45,15 +45,16 @@ def load_scorer():
         return None, None
 
 
-def score_variants(scripts: list[Script], brief: Brief, scorer) -> list[VariantScore] | None:
-    """One VariantScore per script, or None if scoring fails.
+def score_variants(scripts: list[Script], optimize_for: str, scorer) -> list[VariantScore] | None:
+    """One VariantScore per script, weighted towards `optimize_for`, or None if scoring fails.
 
     A model can load and still fail to predict (e.g. a pickle from another
     scikit-learn version), or predict different metrics than schemas.Metric
     (weights_for_metric raises). Either way the variants go out unscored, not as a 500.
+    Used by /v1/generate (all variants) and /v1/score (one script), so both give equal scores.
     """
     try:
-        weights = weights_for_metric(brief.optimize_for, scorer.metric_names)
+        weights = weights_for_metric(optimize_for, scorer.metric_names)
         scores = []
         for script in scripts:
             out = scorer.score_script(script, weights)
@@ -67,7 +68,7 @@ def score_variants(scripts: list[Script], brief: Brief, scorer) -> list[VariantS
 
 def build_variants(scripts: list[Script], brief: Brief, scorer=None) -> list[Variant]:
     """Score (when possible), sort best first, then label A, B, C in that order."""
-    scores = score_variants(scripts, brief, scorer) if scorer is not None else None
+    scores = score_variants(scripts, brief.optimize_for, scorer) if scorer is not None else None
     if scores is None:  # no model loaded, or scoring failed: keep generation order
         scores = [None] * len(scripts)
         order = list(range(len(scripts)))

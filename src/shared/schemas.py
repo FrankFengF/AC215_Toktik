@@ -258,3 +258,30 @@ class GenerateResponse(BaseModel):
     model: str                              # which generator produced them, e.g. "mock"
     scorer: str | None = None               # scorer version used, None = unscored
     latency_ms: int = Field(ge=0)
+
+
+class ScoreRequest(BaseModel):
+    """POST /v1/score: rate one script (e.g. a variant the user edited) with the app's scorer."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    script: Script
+    optimize_for: Metric = "shares"         # sets the weights, as Brief.optimize_for does
+
+
+class ScoreResponse(BaseModel):
+    score: VariantScore                     # exactly what /v1/generate attaches to a variant
+    scorer: str                             # scorer version that produced it
+    latency_ms: int = Field(ge=0)
+
+
+class ModelsResponse(BaseModel):
+    """GET /v1/models: what this deployment serves, so any result can be traced to versions."""
+
+    model_mode: str                         # MODEL_MODE: mock / local / remote
+    model: str                              # generator, e.g. "qwen3.5:2b-q4_K_M" or "mock"
+    model_ready: bool                       # same as /health
+    n_variants: int = Field(ge=1)           # scripts per /v1/generate call
+    scorer: str | None = None               # scorer version, None = variants go out unscored
+    scorer_metrics: list[str] = []          # metrics the scorer predicts (its percentiles)
+    git_commit: str                         # code version of this image ("unknown" if not set)

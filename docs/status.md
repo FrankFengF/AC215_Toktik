@@ -171,6 +171,10 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
 - [ ] M3.8 api_service upgrade & deploy — `/v1/generate` returns **3 variants**, configurable
       (`serving.n_variants`; 5 was planned, too slow on CPU: decisions.md 2026-11-10). Keep showing the
       three percentiles and the weights
+  - [x] `GET /v1/models` and `POST /v1/score` — 2026-11-10: schemas in `shared/schemas.py`, `/v1/score`
+        gives the same score as `/v1/generate` for a script, 503 without a scorer; error codes in
+        `/docs`; tests `tests/unit/test_api_models_score.py`; `src/api_service/README.md`
+  - [ ] Deploy `scriptcue-api` on Cloud Run (public) calling the private model service
 - [ ] M3.9 Monitoring
 - [ ] M3.10 API tests
   - [x] TA request: coverage of the critical paths — 2026-11-04: `make coverage`; preprocess 65% → 99%,
