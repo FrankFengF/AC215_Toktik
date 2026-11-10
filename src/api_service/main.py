@@ -8,9 +8,11 @@ Purpose: HTTP API the frontend calls. Interactive docs (OpenAPI) at /docs.
                                serving.n_variants returned, best first
                                (429 past serving.generate_per_ip_per_min per client IP)
            POST /v1/score      one Script + optimize_for -> its engagement score (503 unscored)
+         Every /v1/* request writes one JSON log line (request_log.py, docs/monitoring.md).
 Inputs:  JSON Brief / ScoreRequest (shared.schemas); env MODEL_MODE (+ OLLAMA_URL /
          OLLAMA_MODEL for local, MODEL_SERVER_URL for remote), SCORER_VERSION, CORS_ORIGINS,
-         GIT_COMMIT, plus STORAGE_MODE / DATA_ROOT / CONFIG_PATH; config serving.n_candidates,
+         GIT_COMMIT, GCP_PROJECT (log trace links), plus STORAGE_MODE / DATA_ROOT /
+         CONFIG_PATH; config serving.n_candidates,
          serving.n_variants, serving.generate_per_ip_per_min
 Outputs: JSON GenerateResponse / ScoreResponse / ModelsResponse (shared.schemas)
 Run:     docker compose --profile app up api_service        (port 9000)
@@ -21,12 +23,14 @@ Run:     docker compose --profile app up api_service        (port 9000)
 import os
 import threading
 import time
+import traceback
+import uuid
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 
-from api_service import model_client, scoring
+from api_service import model_client, request_log, scoring
 from api_service.rate_limit import RateLimiter, client_ip
 from shared.config import load_config
 from shared.manifest import current_git_commit
@@ -82,8 +86,50 @@ app.add_middleware(
     allow_origins=[o.strip() for o in origins.split(",") if o.strip()],
     allow_methods=["GET", "POST"],
     allow_headers=["Content-Type"],
-    expose_headers=["Retry-After"],  # lets the browser read how long a 429 asks it to wait
+    # lets the browser read how long a 429 asks it to wait, and the id to quote in a bug report
+    expose_headers=["Retry-After", "X-Request-ID"],
 )
+
+
+# ---- 2b. monitoring: one structured log line per /v1/* request -----------------
+# Endpoints add their own fields to request.state.log (model, candidates, json_failures, ...);
+# this wraps every request, so 422 / 429 / 500 responses are logged as well.
+EVENTS = {"/v1/generate": "generate", "/v1/score": "score", "/v1/models": "models"}
+
+
+@app.middleware("http")
+async def log_request(request: Request, call_next):
+    event = EVENTS.get(request.url.path)
+    if event is None or request.method == "OPTIONS":  # /health, /docs, CORS preflights
+        return await call_next(request)
+    request_id = uuid.uuid4().hex[:12]
+    request.state.log = {}  # shared with the endpoint through the ASGI scope
+    t0 = time.perf_counter()
+    base = {"event": event, "request_id": request_id, "method": request.method,
+            "path": request.url.path,
+            **request_log.trace_field(request.headers.get("x-cloud-trace-context"))}
+    try:
+        response = await call_next(request)
+    except Exception:  # a bug: log the traceback (Error Reporting picks it up), then 500
+        request_log.emit("ERROR", traceback.format_exc(), **{
+            **base, **request.state.log, "status": 500, "latency_ms": _ms_since(t0)})
+        raise
+    status = response.status_code
+    request_log.emit(request_log.severity_for(status), f"{event} {status}", **{
+        **base, **request.state.log, "status": status, "latency_ms": _ms_since(t0)})
+    response.headers["X-Request-ID"] = request_id
+    return response
+
+
+def _ms_since(t0: float) -> int:
+    return round((time.perf_counter() - t0) * 1000)
+
+
+def _log_fields(request: Request) -> dict:
+    """The dict this request's log line is built from (empty if the middleware skipped it)."""
+    if not hasattr(request.state, "log"):
+        request.state.log = {}
+    return request.state.log
 
 
 # ---- 3. endpoints -----------------------------------------------------------
@@ -122,21 +168,34 @@ def generate(brief: Brief, request: Request):  # body validated against Brief ->
     501: unknown MODEL_MODE. 502: the model is unreachable or wrote no valid script.
     429: over serving.generate_per_ip_per_min. Without a scorer the variants come back
     unscored (`score` and `scorer` null)."""
+    log = _log_fields(request)  # the brief's options only, never its free text
+    log.update(model=model_client.model_name(), tone=brief.tone, length_s=brief.length_s,
+               optimize_for=brief.optimize_for, candidates_requested=app.state.n_candidates)
     # Checked before any model work, and only for valid bodies (a 422 never gets here).
     peer = request.client.host if request.client else None
     wait_s = app.state.generate_limit.check(client_ip(request.headers, peer))
     if wait_s is not None:
+        log["rate_limited"] = True
         raise HTTPException(status_code=429, headers={"Retry-After": str(wait_s)}, detail=(
             f"too many scripts requested from this address; try again in {wait_s} s"))
     t0 = time.perf_counter()
+    stats = {}  # json_failures, output_tokens, tok_per_s (filled even when generate raises)
     try:
-        scripts = model_client.generate(brief, n=app.state.n_candidates)
-    except model_client.ModelNotAvailable as e:
-        raise HTTPException(status_code=501, detail=str(e)) from e
-    except model_client.ModelError as e:  # model unreachable or no valid output
-        raise HTTPException(status_code=502, detail=str(e)) from e
+        scripts = model_client.generate(brief, n=app.state.n_candidates, stats=stats)
+    except (model_client.ModelNotAvailable, model_client.ModelError) as e:
+        log.update(stats, model_ms=_ms_since(t0), error=str(e)[:500])
+        code = 501 if isinstance(e, model_client.ModelNotAvailable) else 502  # 502: unreachable / no valid output
+        raise HTTPException(status_code=code, detail=str(e)) from e
+    model_ms = _ms_since(t0)
+    t_score = time.perf_counter()
     variants = scoring.build_variants(scripts, brief, app.state.scorer, keep=app.state.n_variants)
     scored = variants[0].score is not None  # False without a model or if scoring failed
+    log.update(stats, model_ms=model_ms, score_ms=_ms_since(t_score),
+               candidates_valid=len(scripts), variants=len(variants), scored=scored,
+               scorer=app.state.scorer_version if scored else None,
+               # loaded but failed on this request: the API fell back to unscored variants
+               scorer_failed=app.state.scorer is not None and not scored,
+               top_score=variants[0].score.score if scored else None)
     return GenerateResponse(
         variants=variants,
         model=model_client.model_name(),
@@ -148,12 +207,14 @@ def generate(brief: Brief, request: Request):  # body validated against Brief ->
 
 @app.post("/v1/score", response_model=ScoreResponse, responses={
     503: {"description": "No scorer is loaded, or it failed on this script"}})
-def score(req: ScoreRequest):
+def score(req: ScoreRequest, request: Request):
     """Score one script (e.g. a variant the user edited) the way /v1/generate scores variants.
 
     503 when no scorer is loaded or it fails: unlike /v1/generate there is nothing to
     return without a score."""
     t0 = time.perf_counter()
+    log = _log_fields(request)
+    log.update(optimize_for=req.optimize_for, scorer=app.state.scorer_version)
     if app.state.scorer is None:
         raise HTTPException(status_code=503, detail=(
             "no scorer model is loaded (scorer/<SCORER_VERSION>/model.joblib); "
@@ -161,6 +222,7 @@ def score(req: ScoreRequest):
     scores = scoring.score_variants([req.script], req.optimize_for, app.state.scorer)
     if scores is None:  # loaded but cannot predict (logged by score_variants)
         raise HTTPException(status_code=503, detail="the scorer failed on this script; see the API log")
+    log["score"] = scores[0].score
     return ScoreResponse(
         score=scores[0],
         scorer=app.state.scorer_version,

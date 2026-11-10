@@ -138,7 +138,7 @@ def test_invalid_bodies_do_not_use_up_the_limit(client):
 def test_the_limit_is_checked_before_the_model_is_called(client, monkeypatch):
     calls = []
     real = model_client.generate
-    monkeypatch.setattr(model_client, "generate", lambda brief, n: calls.append(n) or real(brief, n))
+    monkeypatch.setattr(model_client, "generate", lambda brief, n, **kw: calls.append(n) or real(brief, n))
     for _ in range(4):
         client.post("/v1/generate", json=BRIEF)
     assert len(calls) == 2  # the two refused requests never reached the generator

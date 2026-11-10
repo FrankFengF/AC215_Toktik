@@ -33,6 +33,10 @@ the field.
   since it has nothing else to return. The score rewards share-asking CTA wording (experiments.md
   §4A), so read a jump after editing only the CTA with that in mind.
 - `scikit-learn` is pinned to the scorer's version: `model.joblib` is a pickle.
+- `request_log.py`: one JSON log line per `/v1/*` request (status, latency, valid candidates,
+  JSON failures, decode speed, scores; never the client IP or the brief's free text). Cloud
+  Logging parses it; the metrics and dashboard built on it are in `docs/monitoring.md`. The
+  line's `request_id` is returned as the `X-Request-ID` header.
 - `rate_limit.py`: the public API's cost guard. Each `/v1/generate` keeps the model server busy
   for about a minute, so one client IP gets `serving.generate_per_ip_per_min` per minute (0 = off).
   The IP is the last `X-Forwarded-For` entry (the one Cloud Run appends; earlier ones can be

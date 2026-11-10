@@ -18,6 +18,7 @@
 #   make deploy-setup      one-time service accounts + IAM bindings (needs run.admin)
 #   make deploy            deploy scriptcue-model (private) then scriptcue-api (public)
 #   make test-deployed     smoke tests against the deployed services
+#   make monitoring-setup  log-based metrics + Cloud Monitoring dashboard (docs/monitoring.md)
 
 # Recorded in every manifest.json.
 export GIT_COMMIT := $(shell git rev-parse --short HEAD)
@@ -25,7 +26,7 @@ export GIT_COMMIT := $(shell git rev-parse --short HEAD)
 # Own "sample" version so it never overwrites v1; local only.
 SAMPLE_ENV := -e SAMPLE_N=500 -e DATA_VERSION=sample -e STORAGE_MODE=local
 
-.PHONY: pipeline pipeline-sample upload scorer-permutation scorer-reward-probe briefs briefs-mock app down run local-model test lint vertex-pipeline vertex-pipeline-sample model-server-image model-server push-model push-api deploy-setup deploy-model deploy-api deploy test-deployed
+.PHONY: pipeline pipeline-sample upload scorer-permutation scorer-reward-probe briefs briefs-mock app down run local-model test lint vertex-pipeline vertex-pipeline-sample model-server-image model-server push-model push-api deploy-setup deploy-model deploy-api deploy test-deployed monitoring-setup
 
 .env:
 	cp .env.example .env
@@ -212,7 +213,7 @@ deploy-api:
 		--timeout=$(call serving,api_service.timeout_s) \
 		--min-instances=$(call serving,api_service.min_instances) \
 		--max-instances=$(call serving,api_service.max_instances) \
-		--set-env-vars=MODEL_MODE=remote,MODEL_SERVER_URL=$(model_url),STORAGE_MODE=gcs,GCS_BUCKET=$(GCS_BUCKET),SCORER_VERSION=$(call serving,scorer_version),GIT_COMMIT=$(GIT_COMMIT) \
+		--set-env-vars=MODEL_MODE=remote,MODEL_SERVER_URL=$(model_url),STORAGE_MODE=gcs,GCS_BUCKET=$(GCS_BUCKET),SCORER_VERSION=$(call serving,scorer_version),GIT_COMMIT=$(GIT_COMMIT),GCP_PROJECT=$(GCP_PROJECT) \
 		--labels=component=api-service,commit=$(GIT_COMMIT)
 
 # Both services, model first (the API needs its URL). Images must already be pushed.
@@ -221,3 +222,19 @@ deploy: deploy-model deploy-api
 # Smoke tests against the deployed services (tests/deployed/; ~1 min, one real generate).
 test-deployed:
 	SCRIPTCUE_API_URL=$(api_url) SCRIPTCUE_MODEL_URL=$(model_url) uv run pytest -q tests/deployed -rs
+
+# ---- M3.9 monitoring: log-based metrics + dashboard (config/monitoring/, docs/monitoring.md) ----
+# Configuration only, free. Re-runnable: an existing metric or dashboard is updated in place.
+DASHBOARD = $(shell $(GCLOUD) monitoring dashboards list --filter='displayName="ScriptCue serving"' --format='value(name)' 2>/dev/null | head -1)
+
+monitoring-setup:
+	@for f in config/monitoring/metrics/*.yaml; do \
+		n=$$(basename $$f .yaml); \
+		if $(GCLOUD) logging metrics describe $$n >/dev/null 2>&1; then \
+			$(GCLOUD) logging metrics update $$n --config-from-file=$$f; \
+		else \
+			$(GCLOUD) logging metrics create $$n --config-from-file=$$f; \
+		fi; \
+	done
+	$(if $(DASHBOARD),$(GCLOUD) monitoring dashboards update $(DASHBOARD),$(GCLOUD) monitoring dashboards create) \
+		--config-from-file=config/monitoring/dashboard.json

@@ -55,12 +55,20 @@ def model_name():
     return backend_model() if model_mode() in ("local", "remote") else model_mode()
 
 
-def generate(brief: Brief, n: int = 3) -> list[Script]:
+def generate(brief: Brief, n: int = 3, stats: dict | None = None) -> list[Script]:
+    """n scripts for the brief (fewer if some never validate).
+
+    `stats`, if given, is filled for the request log (api_service/request_log.py), also when
+    this raises: json_failures (invalid outputs, retries included), output_tokens and
+    tok_per_s (mean decode speed of one stream, from Ollama's own timings).
+    """
+    stats = {} if stats is None else stats
+    stats.update(json_failures=0, output_tokens=0, tok_per_s=None)
     mode = model_mode()
     if mode == "mock":
         return [_mock_script(brief, angle) for angle in range(n)]
     if mode in ("local", "remote"):
-        return _ollama_scripts(brief, n)
+        return _ollama_scripts(brief, n, stats)
     raise ModelNotAvailable(f"MODEL_MODE={mode!r} is not a backend; use one of {', '.join(MODES)}")
 
 
@@ -225,16 +233,17 @@ def _prepare_ollama() -> dict:
         return {"ready": False, "detail": str(e)}
 
 
-def _ollama_scripts(brief: Brief, n: int) -> list[Script]:
+def _ollama_scripts(brief: Brief, n: int, stats: dict) -> list[Script]:
     cfg = load_config()["baseline"]
     messages = render_messages(brief)  # api_service/prompt.py (until the shared template lands)
+    usage = []  # (output tokens, decode ns) per model call; list.append is thread-safe
 
     def one_variant(i):
         """-> (Script or None, failure notes). Retries once with a new seed."""
         notes = []
         for attempt in range(MAX_TRIES):
             raw = _ollama_chat(messages, secrets.randbelow(2**31),  # new seed -> new variant
-                               cfg["temperature"], cfg["max_new_tokens"])
+                               cfg["temperature"], cfg["max_new_tokens"], usage=usage)
             try:
                 return Script.model_validate_json(raw), notes
             except ValueError as e:  # bad JSON or schema violation (pydantic errors are ValueErrors)
@@ -245,6 +254,11 @@ def _ollama_scripts(brief: Brief, n: int) -> list[Script]:
     # (model_server: OLLAMA_NUM_PARALLEL = serving.n_candidates).
     with ThreadPoolExecutor(max_workers=n) as pool:
         results = list(pool.map(one_variant, range(n)))
+    # ---- what the request log reports (filled before a possible raise below) ----
+    stats["json_failures"] = sum(len(notes) for _, notes in results)
+    stats["output_tokens"] = sum(tokens for tokens, _ in usage)
+    decode_s = sum(ns for _, ns in usage) / 1e9
+    stats["tok_per_s"] = round(stats["output_tokens"] / decode_s, 1) if decode_s else None
     scripts = [s for s, _ in results if s is not None]
     if not scripts:
         failures = [note for _, notes in results for note in notes]
@@ -252,8 +266,9 @@ def _ollama_scripts(brief: Brief, n: int) -> list[Script]:
     return scripts  # can be fewer than n if some variants never validated
 
 
-def _ollama_chat(messages, seed, temperature, max_tokens) -> str:
-    """One chat completion; returns the model's raw text (should be Script JSON)."""
+def _ollama_chat(messages, seed, temperature, max_tokens, usage=None) -> str:
+    """One chat completion; returns the model's raw text (should be Script JSON).
+    Appends (output tokens, decode time in ns) to `usage` when given."""
     options = {"temperature": temperature, "seed": seed, "num_predict": max_tokens}
     threads = _serving().get("num_thread") if model_mode() == "remote" else None
     if threads:
@@ -271,6 +286,8 @@ def _ollama_chat(messages, seed, temperature, max_tokens) -> str:
         "options": options,
         **_keep_alive(),
     })
+    if usage is not None:
+        usage.append((reply.get("eval_count", 0), reply.get("eval_duration", 0)))
     return reply["message"]["content"]
 
 

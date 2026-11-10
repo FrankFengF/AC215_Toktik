@@ -115,7 +115,7 @@ def test_generate_returns_the_best_variants_of_all_candidates(client, monkeypatc
     seen = []
     real = model_client.generate
     monkeypatch.setattr(model_client, "generate",
-                        lambda brief, n: seen.extend(real(brief, n)) or seen[-n:])
+                        lambda brief, n, **kw: seen.extend(real(brief, n)) or seen[-n:])
     scorer = FakeScorer()
     body = with_scorer(client, scorer).post("/v1/generate", json=BRIEF).json()
 
@@ -129,7 +129,7 @@ def test_unscored_generate_keeps_the_first_variants_in_generation_order(client, 
     seen = []
     real = model_client.generate
     monkeypatch.setattr(model_client, "generate",
-                        lambda brief, n: seen.extend(real(brief, n)) or seen[-n:])
+                        lambda brief, n, **kw: seen.extend(real(brief, n)) or seen[-n:])
     body = client.post("/v1/generate", json=BRIEF).json()  # no scorer in this client
     kept = [Script.model_validate(v["script"]) for v in body["variants"]]
     assert kept == seen[:SERVING["n_variants"]]
@@ -137,7 +137,7 @@ def test_unscored_generate_keeps_the_first_variants_in_generation_order(client, 
 
 def test_fewer_valid_candidates_than_variants_returns_them_all(client, monkeypatch):
     one = model_client.generate(Brief(**BRIEF), n=1)
-    monkeypatch.setattr(model_client, "generate", lambda brief, n: one)  # 4 of 5 failed
+    monkeypatch.setattr(model_client, "generate", lambda brief, n, **kw: one)  # 4 of 5 failed
     body = with_scorer(client, FakeScorer()).post("/v1/generate", json=BRIEF).json()
     assert body["candidates"] == 1 and len(body["variants"]) == 1
 
