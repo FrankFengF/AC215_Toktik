@@ -356,6 +356,22 @@ Output length, `qwen3.5:2b` on the Mac, 3 briefs × 2 seeds:
 | One-line JSON, scene count in the prompt only | 370 | 6/6 | 1–6 |
 | **One-line JSON + 2–5 scenes in the schema** (deployed) | **360** | 6/6 | 3–5 |
 
+End to end on Cloud Run, 2026-11-10: the deployed API (`MODEL_MODE=remote`, 5 candidates, best 3
+returned, scorer `v1-vertex`) against the CPU model server above (4 vCPU, `OLLAMA_NUM_PARALLEL=5`,
+`num_thread` not sent, so Ollama's default 2 threads). Numbers from the API's request log
+(docs/monitoring.md), one row per `POST /v1/generate`:
+
+| Request | End to end | Model server | Scoring | Valid / 5 | Output tokens | Tokens/s per stream |
+|---|---|---|---|---|---|---|
+| 1st after the API's cold start (before the warm-up fix) | 155 s | 121 s | **34 s** | 5 | 1,899 | 4.2 |
+| 2nd | 131 s | 130 s | 1.5 s | 5 | 2,042 | 4.8 |
+| 3rd | 93 s | 92 s | 0.7 s | 5 | 1,427 | 6.9 |
+| From the web page, after the warm-up fix | 188 s | 187 s | 1.0 s | 5 | 1,796 | 3.1 |
+
+The scorer's first call loads torch and MiniLM (34 s on Cloud Run, 15–55 s on the VM). It now runs
+at API startup instead (`scoring.warm_up`: 26 s at startup, with the startup CPU boost), so the
+first user's request does not pay for it.
+
 ### Reading
 
 - **Decode on CPU is limited by memory bandwidth**: each token reads all the weights once. 4-bit
@@ -368,8 +384,11 @@ Output length, `qwen3.5:2b` on the Mac, 3 briefs × 2 seeds:
 - **Cloud Run ran slower than the VM** (9.8 vs 11.8 tok/s with the same image and threads); its CPUs
   are not the VM's and vary by host.
 - **Fewer tokens is the cheapest speed-up left on CPU.** At 9.8 tok/s, 360 tokens is ~37 s per
-  script instead of ~56 s. That number is an estimate from the two tables, not yet measured on
-  Cloud Run.
+  script instead of ~56 s, for one script alone.
+- **Five parallel streams on 4 vCPUs: 1.5–3 min per brief.** Each stream decoded at 3–7 tok/s
+  with Ollama's default 2 threads, ~25 tok/s in total, and the brief waits for the slowest of the
+  five. Too slow for a demo; it is what the CPU fallback looks like until the L4 quota is granted.
+  If it is not, deploy with `num_thread: 4` and `n_candidates: 3` (docs/deploy.md).
 - **≥ 50 tok/s needs a GPU.** The laptop's GPU is 4.5× Cloud Run's CPU on the same model; a
   Cloud Run L4 is the route (decisions.md 2026-11-10).
 
@@ -378,15 +397,15 @@ Output length, `qwen3.5:2b` on the Mac, 3 briefs × 2 seeds:
 - Nothing about script **quality** beyond "parses as a `Script`"; that is the evaluator's job (M3.4).
 - Single runs: one to three requests per Cloud Run row, not repeated, on whatever host Cloud Run
   picked. Read the speeds to ±1 tok/s.
-- Not tried: 8 vCPU, a 4-bit 0.8B tag, the one-line prompt on Cloud Run.
+- Not tried: 8 vCPU, a 4-bit 0.8B tag. Not measured yet: the L4 (quota pending).
 
 ### Status
 
 Deployed: Cloud Run service `scriptcue-model`, revision `scriptcue-model-00002-8ds`, image
 `model_server:qwen3.5-2b-q4km-m2` (built from `src/model_server/Dockerfile` with
-`MODEL=qwen3.5:2b-q4_K_M`). That revision still carries the `OLLAMA_NUM_PARALLEL=5` setting of a
-test; `make deploy-model` sets it back to `serving.n_variants`. Cost of all the Cloud Run requests
-above: within the free tier ($0).
+`MODEL=qwen3.5:2b-q4_K_M`), on CPU with `OLLAMA_NUM_PARALLEL=5` = `serving.n_candidates`. The GPU
+image `model_server:1968aae` (CUDA 13 back end) is pushed; its deploy waits for the Cloud Run L4
+quota. Cost of all the Cloud Run requests above: within the free tier ($0).
 
 Reproduce: `make deploy-model`, then time `POST /v1/generate` through api_service with
 `MODEL_MODE=remote` (docs/deploy.md); `latency_ms` is in the response.

@@ -1,0 +1,148 @@
+# Deploying ScriptCue on Cloud Run (M3.7–M3.9)
+
+How the three services are built, deployed, checked, rolled back and paid for. Every command
+here is a `make` target; sizes, the model, the variant counts and the scorer version come from
+the `serving:` section of [`config/pipeline.yaml`](../config/pipeline.yaml), and the project and
+region from `.env`. Design and trade-offs: [`docs/ms3/serving_design.md`](ms3/serving_design.md);
+decisions: [`docs/decisions.md`](decisions.md) (2026-11-10 rows).
+
+## What runs where
+
+```
+browser ──> scriptcue-web    public   nginx + the built React app             (src/frontend/)
+   │
+   └──────> scriptcue-api    public   FastAPI: /v1/generate, /v1/score, ...   (src/api_service/)
+               │  ID token of the scriptcue-api service account
+               └──> scriptcue-model   private  Ollama + qwen3.5:2b-q4_K_M      (src/model_server/)
+            scorer v1-vertex read from gs://scriptcue-ac215/scorer/v1-vertex/
+```
+
+| Service | Access | Service account and roles | Size (config) | Billing |
+|---|---|---|---|---|
+| `scriptcue-web` | public | `scriptcue-web`: none | 1 vCPU, 512 MiB, max 2 | per request |
+| `scriptcue-api` | public | `scriptcue-api`: `run.invoker` on `scriptcue-model`, `storage.objectViewer` on the bucket | 2 vCPU, 4 GiB, max 3 | per request |
+| `scriptcue-model` | private (`--no-allow-unauthenticated`) | `scriptcue-model`: none | 1 L4 GPU, 4 vCPU, 16 GiB, max 1 (CPU fallback: no GPU, 8 GiB, max 2) | per instance with a GPU, per request on CPU |
+
+All three scale to zero (`min_instances: 0`). Live URLs:
+
+- App: https://scriptcue-web-389187412016.us-central1.run.app
+- API: https://scriptcue-api-389187412016.us-central1.run.app (OpenAPI docs at `/docs`)
+
+Cloud Run also answers on an older URL per service (`https://<service>-zhtzjt6mea-uc.a.run.app`);
+both work, and the API's CORS list allows the frontend on both.
+
+## Before the first deploy
+
+- `gcloud auth login` with your own account (`roles/editor` is enough for deploys). The one-time
+  IAM setup needs `roles/run.admin` (Nate has it).
+- `gcloud auth configure-docker us-central1-docker.pkg.dev` once on the machine that pushes images.
+- Public services need `allUsers` bindings, which the org's "Domain restricted sharing" policy
+  can block; it is overridden for this project ([`docs/setup.md`](setup.md)).
+
+## Build and push the images
+
+Images are tagged with the commit (`<image>:<short sha>`), so each Cloud Run revision can be
+traced to its code. Build on an amd64 machine for the model server and the API (the API's torch
+layer is very slow under emulation on a Mac); the frontend builds natively on a Mac.
+
+```bash
+# on the dev VM, from a copy of the commit (no .git there, so pass the sha):
+git archive --format=tar.gz -o /tmp/code.tgz HEAD                 # on your laptop
+gcloud compute instances start scriptcue-dev --zone=us-central1-a
+gcloud compute scp /tmp/code.tgz scriptcue-dev:/tmp/ --zone=us-central1-a
+gcloud compute ssh scriptcue-dev --zone=us-central1-a --command='mkdir -p ~/build && tar -xzf /tmp/code.tgz -C ~/build && cd ~/build && make push-api GIT_COMMIT=<sha>'
+gcloud compute instances stop scriptcue-dev --zone=us-central1-a  # always stop it afterwards
+
+# on a laptop:
+make push-web
+```
+
+`make push-model` needs `uv` to read the model tag from the config; on a machine without it,
+run the two commands that `make -n push-model` prints. With layers cached, the API rebuild takes
+under a minute on the VM; the first build of each image takes 5–10 minutes.
+
+## Deploy
+
+First time, in this order (the IAM setup needs the model service to exist, the API needs the
+model's URL, the frontend's bundle needs the API's URL):
+
+```bash
+make deploy-model     # private model server
+make deploy-setup     # one-time: service accounts + the three bindings; re-runnable
+make deploy-api       # public API, CORS for the frontend's two URLs
+make deploy-web       # public frontend, prints its URL
+make monitoring-setup # log-based metrics + dashboard (docs/monitoring.md)
+```
+
+Later: `make deploy` redeploys all three from images tagged with the current commit. To deploy
+one service at the commit its image was built from, pass the tag: `make deploy-api GIT_COMMIT=<sha>`.
+
+| You changed | Rebuild | Redeploy |
+|---|---|---|
+| `src/api_service/` or `src/scorer/` inference code | `push-api` | `deploy-api` |
+| `config/pipeline.yaml` (it is baked into the API image) | `push-api` | `deploy-api` |
+| `serving.model` | `push-model`, `push-api` | `deploy-model`, then `deploy-api` |
+| Cloud Run sizes, `n_candidates` | — (`n_candidates` also needs `push-api`) | `deploy-model` / `deploy-api` |
+| `src/frontend/` | `push-web` | `deploy-web` |
+
+**GPU or CPU.** `serving.model_server.gpu: 1` deploys the model server on an L4 (instance-based
+billing, as Cloud Run requires). With `gpu: 0` the same `make deploy-model` deploys it on CPU with
+request-based billing; then also set `memory: 8Gi`, `num_thread: 4` (all vCPUs decode faster)
+and preferably `n_candidates: 3` (one brief takes 1.5–3 min on 4 vCPUs with 5 candidates). The L4
+needs the Cloud Run quota "Total Nvidia L4 GPU allocation without zonal redundancy" in
+`us-central1`, requested 2026-11-10.
+
+## Check a deploy
+
+```bash
+make test-deployed    # 9 smoke tests against the live URLs: models and scorer as configured,
+                      # one real generate (~2 min on CPU), score, 422, private model server (403),
+                      # frontend served with the API's URL baked in, CORS from both frontend URLs
+curl -s https://scriptcue-api-389187412016.us-central1.run.app/v1/models
+```
+
+## Roll back
+
+Cloud Run keeps every revision; traffic can be moved back without rebuilding anything:
+
+```bash
+gcloud run revisions list --service=scriptcue-api --region=us-central1
+gcloud run services update-traffic scriptcue-api --region=us-central1 --to-revisions=<revision>=100
+```
+
+A later `make deploy-api` sends 100% of traffic to the new revision again.
+
+## Cost
+
+| Item | Cost |
+|---|---|
+| Web and API, and the model server on CPU | CPU and memory are billed only while a request runs; idle instances cost nothing. All tests so far stayed inside the monthly free tier |
+| Model server on the L4 | ~$1/h while an instance exists (GPU ~$0.67/h + CPU + memory), **idle minutes included** until it scales to zero (up to ~15 min after the last request). `max_instances: 1` caps it at ~$25/day |
+| Artifact Registry | ~6 GB of images, ~$0.6/month; delete old tags after the milestone |
+| Logging, log-based metrics, dashboard | inside the free allotments |
+| Dev VM | ~$3/day while running, its 100 GB disk ~$4/month even when stopped |
+
+Watch the *Active instances* and *Billable instance time* tiles of the dashboard
+([`docs/monitoring.md`](monitoring.md)). Protections: `max_instances` on every service, the
+per-IP limit on `/v1/generate` (`serving.generate_per_ip_per_min`), and a budget alert on the
+billing account (set by the account owner).
+
+**Before a live demo**, keep one model instance warm so the first brief does not wait for a
+cold start, and undo it afterwards (on a GPU this costs ~$1/h for as long as it is set):
+
+```bash
+gcloud run services update scriptcue-model --region=us-central1 --min-instances=1
+gcloud run services update scriptcue-model --region=us-central1 --min-instances=0
+```
+
+## When something fails
+
+| Symptom | Cause and fix |
+|---|---|
+| `deploy-model`: "You do not have quota for using GPUs without zonal redundancy" | the L4 quota is 0; request it (IAM & Admin → Quotas, the quota above), or deploy on CPU (`gpu: 0`) |
+| `/health` shows `model_ready: false` with a 403 | the API's service account lacks `run.invoker` on `scriptcue-model`: `make deploy-setup` |
+| Browser console: CORS error | the page's URL is not in the API's `CORS_ORIGINS`: `make deploy-api` (it adds both frontend URLs) |
+| First request after a while takes much longer | cold starts: the API loads the scorer at startup (~25 s), the model server loads the model (~10 s); see the *startup latency* tile |
+| 429 "too many scripts requested" | the per-IP limit (10 generates per minute); wait for `Retry-After` |
+| `deploy-api` warns "Setting IAM policy failed" | you lack `run.admin`; the existing public binding is kept, the deploy still succeeded |
+| gcloud prints Python 3.9 warnings | the local gcloud's Python; harmless |
