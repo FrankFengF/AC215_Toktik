@@ -54,5 +54,6 @@ export interface GenerateResponse {
   variants: Variant[];
   model: string;
   scorer: string | null;
+  candidates?: number; // valid scripts generated; `variants` are the best of them (absent in old history)
   latency_ms: number;
 }

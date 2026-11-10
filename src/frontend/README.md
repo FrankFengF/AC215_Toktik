@@ -16,3 +16,9 @@ npm run build     # type-check + production build into dist/
 
 The API URL is baked in at build time: `VITE_API_URL` (default `http://localhost:9000`,
 set as a build arg in `docker-compose.yml`).
+
+**On Cloud Run** (`scriptcue-web`, public): `make push-web` builds the image with
+`VITE_API_URL` = the deployed API's URL and pushes it (fast on a Mac: the Node stage runs on the
+build machine's own platform), `make deploy-web` deploys it on port 3000. The browser then calls
+the API directly, so the API's `CORS_ORIGINS` must list the frontend's URLs; `make deploy-api`
+sets both of them (Cloud Run gives every service two). See `docs/deploy.md`.

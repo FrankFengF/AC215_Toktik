@@ -2,7 +2,9 @@
 # build context is src/frontend/
 
 # ---- 1. build ----
-FROM node:24-alpine AS build
+# The bundle is plain JS/CSS, the same on every CPU, so this stage runs on the build machine's own
+# platform: a Mac builds the linux/amd64 image for Cloud Run without emulating Node.
+FROM --platform=$BUILDPLATFORM node:24-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
@@ -16,4 +18,5 @@ RUN npm run build
 FROM nginx:alpine
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/dist /usr/share/nginx/html
+# Cloud Run sends traffic to this port (make deploy-web passes --port=3000).
 EXPOSE 3000

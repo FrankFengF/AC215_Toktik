@@ -1,6 +1,6 @@
 // Screen 2: the generated script -- loading, error, or the variants returned by the API.
 import { useState } from "react";
-import { capitalize, fmtSpan, fmtTime, scriptToText } from "../format";
+import { capitalize, fmtLatency, fmtSpan, fmtTime, scriptToText } from "../format";
 import type { Brief, GenerateResponse, Script, Variant } from "../types";
 
 export type Result =
@@ -53,14 +53,19 @@ export default function ScriptView({ brief, result, selectedId, onSelect, onRege
           <button className="btn" onClick={onRegenerate} disabled={result.status === "loading"}>↻ Regenerate</button>
           {response && (
             <span className="meta">
-              model: {response.model} · scorer: {response.scorer ?? "none"} · {response.latency_ms} ms
+              model: {response.model} · scorer: {response.scorer ?? "none"}
+              {response.candidates ? ` · best ${response.variants.length} of ${response.candidates}` : ""}
+              {" · "}{fmtLatency(response.latency_ms)}
             </span>
           )}
           {variant && <CopyButton script={variant.script} />}
         </div>
 
         {result.status === "loading" && (
-          <div className="card state">Generating 3 variants… (a local model can take 10–30 s)</div>
+          <div className="card state">
+            Writing candidate scripts and keeping the best… This can take up to ~2 minutes, longer
+            if the model server was asleep.
+          </div>
         )}
         {result.status === "error" && (
           <div className="card state error">
@@ -71,7 +76,7 @@ export default function ScriptView({ brief, result, selectedId, onSelect, onRege
         {response?.model === "mock" && (
           <div className="notice">
             <strong>Sample output</strong> — these scripts are filled from templates, not written by a
-            model yet (the generator comes in MS3).{" "}
+            model (the API runs with MODEL_MODE=mock).{" "}
             {response.scorer
               ? "The scores are real: our reward model ranks them."
               : "No scorer model is loaded, so they are unscored."}

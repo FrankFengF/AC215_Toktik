@@ -4,10 +4,11 @@ test_deployed.py - smoke tests against the services deployed on Cloud Run (M3.8)
 Purpose: After `make deploy`, check the real deployment end to end: the public API is up and
          reports the configured model and scorer, scores a script, generates one brief
          through the private model server, rejects bad input, and the model server itself
-         refuses a caller without run.invoker. Skipped unless SCRIPTCUE_API_URL is set, so
-         `uv run pytest` on a laptop or in CI never calls the cloud.
-Inputs:  env SCRIPTCUE_API_URL (the API's https URL), SCRIPTCUE_MODEL_URL (optional, the model
-         service's URL); config/pipeline.yaml (serving section)
+         refuses a caller without run.invoker; the frontend is served, points at the API, and
+         the API's CORS lets a browser on either frontend URL call it. Skipped unless
+         SCRIPTCUE_API_URL is set, so `uv run pytest` on a laptop or in CI never calls the cloud.
+Inputs:  env SCRIPTCUE_API_URL (the API's https URL), SCRIPTCUE_MODEL_URL, SCRIPTCUE_WEB_URL and
+         SCRIPTCUE_WEB_ORIGINS (optional); config/pipeline.yaml (serving section)
 Outputs: pytest results; prints the generate latency
 Run:     make test-deployed        (fills both URLs from `gcloud run services describe`)
 Cost:    one /v1/generate = serving.n_candidates model calls, seconds on the L4; the GPU
@@ -26,6 +27,8 @@ from shared.schemas import GenerateResponse, ModelsResponse, ScoreResponse
 
 API = os.getenv("SCRIPTCUE_API_URL", "").rstrip("/")
 MODEL = os.getenv("SCRIPTCUE_MODEL_URL", "").rstrip("/")
+WEB = os.getenv("SCRIPTCUE_WEB_URL", "").rstrip("/")
+WEB_ORIGINS = [o.strip().rstrip("/") for o in os.getenv("SCRIPTCUE_WEB_ORIGINS", "").split(",") if o.strip()]
 SERVING = load_config()["serving"]
 pytestmark = pytest.mark.skipif(not API, reason="SCRIPTCUE_API_URL not set (run `make test-deployed`)")
 
@@ -108,3 +111,34 @@ def test_invalid_brief_is_422_without_calling_the_model():
 def test_model_server_refuses_callers_without_a_token():
     status, _ = call("GET", f"{MODEL}/api/tags")
     assert status in (401, 403)  # private: only scriptcue-api holds run.invoker
+
+
+# ---- 4. the frontend ------------------------------------------------------------------
+def fetch_text(url):
+    with urllib.request.urlopen(url, timeout=30) as r:
+        return r.status, r.read().decode(errors="replace")
+
+
+@pytest.mark.skipif(not WEB, reason="SCRIPTCUE_WEB_URL not set")
+def test_frontend_is_served_and_calls_this_api():
+    status, html = fetch_text(WEB)
+    assert status == 200 and '<div id="root">' in html
+    bundle = html.split('src="')[1].split('"')[0]  # /assets/index-<hash>.js
+    _, js = fetch_text(f"{WEB}{bundle}")
+    # VITE_API_URL is baked in at build time (push-web uses the API's project-number URL), not
+    # the local default http://localhost:9000
+    assert "https://scriptcue-api-" in js and ".run.app" in js
+    assert "localhost:9000" not in js
+
+
+@pytest.mark.skipif(not WEB_ORIGINS, reason="SCRIPTCUE_WEB_ORIGINS not set")
+@pytest.mark.parametrize("origin", WEB_ORIGINS)
+def test_cors_lets_the_frontend_call_the_api(origin):
+    # what a browser sends before POST /v1/generate from the frontend's page
+    req = urllib.request.Request(f"{API}/v1/generate", method="OPTIONS", headers={
+        "Origin": origin, "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers": "content-type"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        assert r.status == 200
+        assert r.headers["Access-Control-Allow-Origin"] == origin
+
