@@ -180,8 +180,10 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
         minute (429), `src/api_service/rate_limit.py`, `tests/unit/test_rate_limit.py`, decisions.md 2026-11-10
   - [x] Deploy `scriptcue-api` on Cloud Run (public) calling the private model service — 2026-11-10:
         https://scriptcue-api-389187412016.us-central1.run.app, `make test-deployed` 6/6
-  - [ ] Frontend on Cloud Run (`scriptcue-web`, `make push-web deploy-web`): code done 2026-11-10,
-        not deployed yet
+  - [x] Frontend on Cloud Run (`scriptcue-web`, `make push-web deploy-web`) — 2026-11-10:
+        https://scriptcue-web-389187412016.us-central1.run.app, `make test-deployed` 9/9 (incl. CORS from
+        both frontend URLs); one generate from the page in `docs/ms3/screenshots/web_generated_script.jpg`
+        (188 s on CPU)
 - [ ] M3.9 Monitoring — 2026-11-10 (code): one JSON log line per `/v1/*` request
       (`src/api_service/request_log.py`, `tests/unit/test_request_log.py`), 8 log-based metrics and a
       12-tile dashboard in `config/monitoring/` (`make monitoring-setup`), `docs/monitoring.md`.
