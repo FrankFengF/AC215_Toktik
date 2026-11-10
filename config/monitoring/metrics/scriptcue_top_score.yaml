@@ -1,6 +1,6 @@
 # Log-based metric over api_service's request log lines (src/api_service/request_log.py).
 # Created by `make monitoring-setup`; the file name is the metric name. docs/monitoring.md
-description: Engagement score of the best returned variant (0-1). Drift here means the generator or the scorer changed.
+description: "Engagement score of the best returned variant (0-1). Drift here means the generator or the scorer changed."
 filter: >
   resource.type="cloud_run_revision"
   resource.labels.service_name="scriptcue-api"

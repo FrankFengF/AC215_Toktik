@@ -236,5 +236,12 @@ monitoring-setup:
 			$(GCLOUD) logging metrics create $$n --config-from-file=$$f; \
 		fi; \
 	done
-	$(if $(DASHBOARD),$(GCLOUD) monitoring dashboards update $(DASHBOARD),$(GCLOUD) monitoring dashboards create) \
-		--config-from-file=config/monitoring/dashboard.json
+	@# an update must carry the dashboard's current etag, so it is read and added to the JSON
+	@if [ -n "$(DASHBOARD)" ]; then \
+		etag=$$($(GCLOUD) monitoring dashboards describe $(DASHBOARD) --format='value(etag)'); \
+		$(GCLOUD) monitoring dashboards update $(DASHBOARD) --config="$$(uv run --quiet python -c \
+			"import json, sys; d = json.load(open('config/monitoring/dashboard.json')); d['etag'] = sys.argv[1]; print(json.dumps(d))" \
+			$$etag)"; \
+	else \
+		$(GCLOUD) monitoring dashboards create --config-from-file=config/monitoring/dashboard.json; \
+	fi

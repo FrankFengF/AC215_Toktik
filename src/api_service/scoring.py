@@ -14,11 +14,12 @@ Run:     not a script; used by api_service/main.py
 import logging
 import os
 import string
+import time
 
 from scorer.score import MODEL_FILE, EngagementScorer, weights_for_metric
 from shared.config import data_version, load_config
 from shared.io_utils import data_path, exists
-from shared.schemas import Brief, Script, Variant, VariantScore
+from shared.schemas import Brief, Scene, Script, TimedText, Variant, VariantScore
 
 log = logging.getLogger(__name__)
 
@@ -43,6 +44,25 @@ def load_scorer():
         log.exception("could not load scorer from %s -- variants will be unscored",
                       path or "(path not resolved)")
         return None, None
+
+
+def warm_up(scorer) -> float | None:
+    """Score one fixed script at startup; returns the seconds it took, or None if it failed.
+
+    The scorer loads torch and the MiniLM encoder on its first call: 15 s on a warm disk and
+    55 s in a fresh container (measured 2026-11-10), which the first user after every cold
+    start would otherwise wait for. At startup the load gets Cloud Run's startup CPU boost,
+    and request latencies only measure requests. Never raises: a failure here shows up as
+    unscored variants later, exactly as it would without the warm-up.
+    """
+    script = Script(hook=TimedText(text="Warm-up hook", start_s=0, end_s=2),
+                    scenes=[Scene(id=1, start_s=2, end_s=10, voiceover="Warm-up line")],
+                    cta=TimedText(text="Warm-up call to action", start_s=10, end_s=12),
+                    estimated_duration_s=12)
+    t0 = time.perf_counter()
+    if score_variants([script], "shares", scorer) is None:  # logged there
+        return None
+    return round(time.perf_counter() - t0, 1)
 
 
 def score_variants(scripts: list[Script], optimize_for: str, scorer) -> list[VariantScore] | None:

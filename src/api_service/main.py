@@ -46,6 +46,11 @@ async def lifespan(app: FastAPI):
                                                         DEFAULT_GENERATE_PER_MIN))
     app.state.git_commit = current_git_commit()  # GIT_COMMIT env in images, else `git`
     app.state.scorer, app.state.scorer_version = scoring.load_scorer()
+    if app.state.scorer is not None:
+        # load torch + MiniLM now, not during the first user's request (scoring.warm_up)
+        warmup_s = scoring.warm_up(app.state.scorer)
+        request_log.emit("INFO" if warmup_s is not None else "ERROR", "scorer warm-up",
+                         event="startup", scorer=app.state.scorer_version, warmup_s=warmup_s)
     # local / remote: check the backend and the model, and load it into memory.
     # remote runs this in the background: a model_server scaled to zero takes a while
     # to wake, and the API should come up (and pass Cloud Run's startup probe) first.

@@ -176,3 +176,40 @@ def test_trace_header_becomes_a_log_trace_link(client, capsys, monkeypatch):
                                               (502, "ERROR"), (503, "ERROR")])
 def test_severity_follows_the_status(status, severity):
     assert request_log.severity_for(status) == severity
+
+
+# ---- 6. startup: the scorer is warmed up before the first request ----------------------
+class CountingScorer(FakeScorer):
+    calls = 0
+
+    def score_script(self, script, weights):
+        CountingScorer.calls += 1
+        return super().score_script(script, weights)
+
+
+class BrokenScorer(FakeScorer):
+    def score_script(self, script, weights):
+        raise AttributeError("'TfidfVectorizer' object has no attribute '_tfidf'")
+
+
+@pytest.mark.parametrize("scorer, severity, warmed", [(CountingScorer(), "INFO", True),
+                                                      (BrokenScorer(), "ERROR", False)])
+def test_startup_warms_the_scorer_and_logs_it(tmp_path, monkeypatch, capsys, scorer, severity, warmed):
+    monkeypatch.setenv("MODEL_MODE", "mock")
+    monkeypatch.setattr("api_service.scoring.load_scorer", lambda: (scorer, "v1-test"))
+    CountingScorer.calls = 0
+    capsys.readouterr()
+    with TestClient(app) as c:  # startup must succeed either way
+        assert c.get("/health").json()["scorer"] == "v1-test"
+    line = only(log_lines(capsys), "startup")
+    assert line["severity"] == severity and line["scorer"] == "v1-test"
+    assert (line["warmup_s"] is not None) == warmed
+    if warmed:
+        assert CountingScorer.calls == 1  # one fixed script, before any request
+
+
+def test_no_warm_up_without_a_scorer(client, capsys):
+    # the client fixture starts with an empty DATA_ROOT: no scorer, so no startup line
+    with TestClient(app):
+        pass
+    assert [x for x in log_lines(capsys) if x.get("event") == "startup"] == []
