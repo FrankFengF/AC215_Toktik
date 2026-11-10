@@ -163,12 +163,14 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
       `scriptcue-scorer-pipeline-20261106230351`: 32 min, gate passed, metrics equal the custom job,
       W&B `6hg9mkwt` (README "Vertex AI pipeline"). `make pipeline` and the custom job still work alone
   - [ ] Screenshot of the pipeline graph (optional: not required by MS3, useful for the slides)
-- [ ] M3.7 model_server — **primary: quantised model on Cloud Run CPU** (builds on `MODEL_MODE=local`).
+- [x] M3.7 model_server — **primary: quantised model on Cloud Run CPU** (builds on `MODEL_MODE=local`).
       Cloud Run GPU + vLLM is a stretch goal; if it lands, the cold-start / cost comparison becomes the
-      M3.11 trade-off slide
-- [ ] M3.8 api_service upgrade & deploy — `/v1/generate` returns **5 variants** (was 3): the
-      `optimize_for` re-ranking changes the winner in 42% of 3-candidate sets but 54% of 5-candidate
-      sets (experiments.md §4B). Keep showing the three percentiles and the weights
+      M3.11 trade-off slide. 2026-11-10: `src/model_server/` (Ollama + `qwen3.5:2b-q4_K_M` baked in),
+      private Cloud Run service `scriptcue-model` (4 vCPU, ~10 tok/s, `make deploy-model`);
+      api_service `MODEL_MODE=remote`. Measurements in experiments.md §5, decisions.md 2026-11-10
+- [ ] M3.8 api_service upgrade & deploy — `/v1/generate` returns **3 variants**, configurable
+      (`serving.n_variants`; 5 was planned, too slow on CPU: decisions.md 2026-11-10). Keep showing the
+      three percentiles and the weights
 - [ ] M3.9 Monitoring
 - [ ] M3.10 API tests
   - [x] TA request: coverage of the critical paths — 2026-11-04: `make coverage`; preprocess 65% → 99%,

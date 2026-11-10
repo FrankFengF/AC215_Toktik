@@ -19,6 +19,8 @@ dependencies = [
     "fsspec>=2024.6",
     "gcsfs>=2024.6",
     "pyyaml>=6.0",
+    # MODEL_MODE=remote: ID tokens for the private model_server (metadata server on Cloud Run)
+    "google-auth>=2.30",
     # final scorer model: inference embeds each script with the frozen MiniLM encoder
     "torch>=2.4",
     "transformers>=4.44",

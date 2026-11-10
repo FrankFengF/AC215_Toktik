@@ -15,23 +15,20 @@ Run     : Not a script. Import it:  from api_service.prompt import render_messag
 
 from __future__ import annotations
 
-from shared.schemas import Brief
+from shared.schemas import GEN_MAX_SCENES, GEN_MIN_SCENES, Brief
 
 # -----------------------------------------------------------------------------
 # 1. System prompt: the task and the exact output format (shared.schemas.Script)
 # -----------------------------------------------------------------------------
-SYSTEM_PROMPT = """You write short-form vertical video scripts (TikTok / Reels) for marketing campaigns.
-Reply with ONE JSON object and nothing else, in this format:
-{
-  "hook": {"text": str, "start_s": number, "end_s": number},
-  "scenes": [{"id": int, "start_s": number, "end_s": number, "shot": str, "voiceover": str, "on_screen_text": str}],
-  "cta": {"text": str, "start_s": number, "end_s": number},
-  "estimated_duration_s": number,
-  "hashtags": [str]
-}
+# The format example is ONE line on purpose: the model copies its layout, and an indented
+# example made it spend a third of its output tokens on spaces and line breaks (549 vs 370
+# tokens per script, same validity; experiments.md M3.7). On CPU, tokens are seconds.
+SYSTEM_PROMPT = f"""You write short-form vertical video scripts (TikTok / Reels) for marketing campaigns.
+Reply with ONE minified JSON object on a single line (no line breaks, no indentation) and nothing else, in this format:
+{{"hook":{{"text":str,"start_s":number,"end_s":number}},"scenes":[{{"id":int,"start_s":number,"end_s":number,"shot":str,"voiceover":str,"on_screen_text":str}}],"cta":{{"text":str,"start_s":number,"end_s":number}},"estimated_duration_s":number,"hashtags":[str]}}
 Rules:
 - hook: the first words a viewer sees or hears, about 0-3 seconds, written to stop the scroll.
-- scenes: 2 to 5 shots in time order, ids starting at 1. shot = what the camera shows,
+- scenes: {GEN_MIN_SCENES} to {GEN_MAX_SCENES} shots in time order, ids starting at 1. shot = what the camera shows,
   voiceover = what is said, on_screen_text = a short caption overlay.
 - cta: the call to action, in the last few seconds.
 - All times are seconds from the start; estimated_duration_s must match the requested length.

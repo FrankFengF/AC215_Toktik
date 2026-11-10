@@ -96,6 +96,23 @@ class Script(BaseModel):
         return self
 
 
+# Scene count a GENERATED script is held to. Script itself accepts any count >= 1, because
+# brief_builder restructures real videos, which have as many shots as they have.
+GEN_MIN_SCENES, GEN_MAX_SCENES = 2, 5
+
+
+def script_generation_schema() -> dict:
+    """JSON schema a generator's decoding is constrained to: Script with a bounded scene count.
+
+    Ollama turns the `format` schema into a grammar, so the model cannot write 1 or 9 scenes
+    (the prompt alone did not hold it: 1 to 6 scenes in a 6-sample test, 2026-11-10).
+    """
+    schema = Script.model_json_schema()
+    schema["properties"]["scenes"]["minItems"] = GEN_MIN_SCENES
+    schema["properties"]["scenes"]["maxItems"] = GEN_MAX_SCENES
+    return schema
+
+
 # -----------------------------------------------------------------------------
 # 4. BriefRecord -- one row of briefs/<version>/briefs.jsonl (M2.7 brief_builder)
 # -----------------------------------------------------------------------------

@@ -251,3 +251,18 @@ baseline:
   n_eval_briefs: 100
   max_new_tokens: 1024
   temperature: 0.7
+
+# ---- M3.7-M3.8 serving on Cloud Run (docs/ms3/serving_design.md) -----------
+serving:
+  # Ollama tag baked into the model_server image; api_service sends it in every request.
+  # Changing it = rebuild + redeploy both services (make deploy).
+  # q4_K_M: 1.6x the decode speed of the default qwen3.5:2b (mxfp8) on 4 vCPU (docs/experiments.md section 5)
+  model: qwen3.5:2b-q4_K_M
+  n_variants: 3                   # scripts generated per brief = model_server OLLAMA_NUM_PARALLEL
+  # Ollama picks one thread per PHYSICAL core (2 of 4 vCPU); using all vCPUs decodes faster.
+  # Sent as options.num_thread in every request; keep equal to model_server.cpu.
+  num_thread: 4
+  request_timeout_s: 300          # api_service -> model_server, per variant
+  # Cloud Run sizes; the measurements behind them are in docs/experiments.md section 5.
+  model_server: {cpu: 4, memory: 8Gi, timeout_s: 600, min_instances: 0, max_instances: 2}
+  api_service: {cpu: 2, memory: 4Gi, timeout_s: 900, min_instances: 0, max_instances: 3}

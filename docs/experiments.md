@@ -13,6 +13,7 @@ flattering one), and state what the run does **not** establish.
 | 2026-10-18 | Kaiyuan | M2.9 v2 | processed/v1 | `93e78d4` | DistilBERT, 3 ep, lr 2e-5, bs 16, len 384 | 0.478 / 0.569 / 0.526 | **vanilla, untuned, NOT deployable**; §2 |
 | 2026-10-18 | Kaiyuan | M2.9 v1 permutation | processed/v1 | `a652375` | deployed config, 1,000 label shuffles, seed 42 | null 0.499 / 0.500 / 0.500 | leakage check of the deployed model; §3 |
 | 2026-10-23 | Kaiyuan | M2.9 v1 reward probe | processed/v1 | `(this change)` | deployed model, test split, seed 42 | re-rank correct 0.56–0.61 (vs 0.500) | **what the scorer may be used for**; §4 |
+| 2026-11-10 | Nate | M3.7 model_server speed | — (no data) | `(this change)` | Ollama 0.40.15, Qwen3.5 2B / 0.8B tags, threads, Cloud Run 4 vCPU | decode 9.8 tok/s, 63 s per script on Cloud Run (not a pairwise metric) | deployed serving config; §5 |
 
 Shared by both runs: modeling subset `require_transcript` + `min_transcript_words: 15`
 (34,525 → 8,919 rows), splits 7,270 / 810 / 839 train / val / test
@@ -314,6 +315,81 @@ make scorer-reward-probe          # or: uv run --project src/scorer python src/s
 ```
 Output: `data/scorer/<version>/reward_probe.json`; the committed copy of this run is
 `docs/ms2/scorer/reward_probe.json`.
+
+---
+
+## 5. M3.7 model_server — how fast can a CPU serve the zero-shot model? (deployed)
+
+Not a model-quality experiment: it sets the served model tag, the thread count, the Cloud Run
+size and the number of variants (docs/decisions.md 2026-11-10). Every request is the real one
+api_service sends: its system prompt and rendered Brief, the `Script` JSON schema as Ollama's
+`format`, `think: false`, temperature 0.7, `num_predict` 1024. "Valid" means the reply parses as a
+`Script`. Briefs are hand-written test briefs (no dataset rows). Measured with a throwaway client
+against Ollama 0.40.15, single runs, 2026-11-09 / 10.
+
+### Results
+
+Decode speed and time per script (indented-JSON prompt, before the change in the next table):
+
+| Where | Ollama tag | Threads | Decode tok/s | Time per script | Valid |
+|---|---|---|---|---|---|
+| Mac laptop, Apple GPU (Metal) | `qwen3.5:2b` | — | 45 | 11 s | 11/11 |
+| Mac laptop, Apple GPU (Metal) | `qwen3.5:0.8b` | — | 100 | 5 s | 11/11 |
+| Dev VM, e2-standard-4 | `qwen3.5:2b` (8-bit) | default (2) | 7.3 | | |
+| Dev VM, e2-standard-4 | `qwen3.5:2b` (8-bit) | 4 | 9.1 | | |
+| Dev VM, e2-standard-4 | `qwen3.5:2b-q4_K_M` | default (2) | 8.2 | | |
+| Dev VM, e2-standard-4 | **`qwen3.5:2b-q4_K_M`** | **4** | **11.8** | | |
+| Dev VM, e2-standard-4 | `qwen3.5:0.8b` | default (2) | 7.5 | | |
+| Dev VM, e2-standard-4 | `qwen3.5:0.8b` | 4 | 4.5 | | |
+| Cloud Run, 4 vCPU / 8 GiB | `qwen3.5:2b` (8-bit) | default (2) | 8.8 | 56 s (1 alone); 112 s (3 in parallel) | 4/4 |
+| Cloud Run, 4 vCPU / 8 GiB | **`qwen3.5:2b-q4_K_M`** | **4** | **9.8** | 63 s (606 tokens) | 2/2 |
+
+Cold start on Cloud Run (`q4_K_M` image, from the service log): instance start → Ollama listening
+in 2 s → model loaded in ~10 s. The first request after a deploy took 75 s in total (image pull,
+start, load and a 575-token script).
+
+Output length, `qwen3.5:2b` on the Mac, 3 briefs × 2 seeds:
+
+| Prompt asks for | Mean output tokens | Valid | Scenes per script |
+|---|---|---|---|
+| Indented JSON (before) | 549 | 6/6 | 3–5 |
+| One-line JSON, scene count in the prompt only | 370 | 6/6 | 1–6 |
+| **One-line JSON + 2–5 scenes in the schema** (deployed) | **360** | 6/6 | 3–5 |
+
+### Reading
+
+- **Decode on CPU is limited by memory bandwidth**: each token reads all the weights once. 4-bit
+  weights are half the bytes of the default 8-bit tag, and using all 4 vCPUs instead of Ollama's
+  default of one thread per physical core gives another step; together 1.6× on the VM.
+- **0.8B did not help on CPU**, and got slower with more threads. We did not find out why; on the
+  Mac GPU it is 2.2× faster, so the result is specific to this CPU build and quantisation.
+- **Parallel variants share the cores.** Three at once took twice as long as one, so the whole
+  brief costs about as much as running them in turn. Five would take about 3 minutes: hence 3.
+- **Cloud Run ran slower than the VM** (9.8 vs 11.8 tok/s with the same image and threads); its CPUs
+  are not the VM's and vary by host.
+- **Fewer tokens is the cheapest speed-up left on CPU.** At 9.8 tok/s, 360 tokens is ~37 s per
+  script instead of ~56 s. That number is an estimate from the two tables, not yet measured on
+  Cloud Run.
+- **≥ 50 tok/s needs a GPU.** The laptop's GPU is 4.5× Cloud Run's CPU on the same model; a
+  Cloud Run L4 is the route (decisions.md 2026-11-10).
+
+### What this does not show
+
+- Nothing about script **quality** beyond "parses as a `Script`"; that is the evaluator's job (M3.4).
+- Single runs: one to three requests per Cloud Run row, not repeated, on whatever host Cloud Run
+  picked. Read the speeds to ±1 tok/s.
+- Not tried: 8 vCPU, a 4-bit 0.8B tag, the one-line prompt on Cloud Run.
+
+### Status
+
+Deployed: Cloud Run service `scriptcue-model`, revision `scriptcue-model-00002-8ds`, image
+`model_server:qwen3.5-2b-q4km-m2` (built from `src/model_server/Dockerfile` with
+`MODEL=qwen3.5:2b-q4_K_M`). That revision still carries the `OLLAMA_NUM_PARALLEL=5` setting of a
+test; `make deploy-model` sets it back to `serving.n_variants`. Cost of all the Cloud Run requests
+above: within the free tier ($0).
+
+Reproduce: `make deploy-model`, then time `POST /v1/generate` through api_service with
+`MODEL_MODE=remote` (docs/deploy.md); `latency_ms` is in the response.
 
 ---
 

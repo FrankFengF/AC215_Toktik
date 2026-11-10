@@ -13,6 +13,8 @@
 #   make coverage          tests plus line coverage of preprocess, scorer and api_service
 #   make vertex-pipeline   M3.6 Vertex AI pipeline: preprocess -> train scorer -> gate (README)
 #   make vertex-pipeline-sample  same on 500 rows, a few minutes
+#   make model-server      build the model_server image (serving.model baked in) and run it on :8080
+#   make deploy-model      build for linux/amd64, push, deploy the private scriptcue-model service
 
 # Recorded in every manifest.json.
 export GIT_COMMIT := $(shell git rev-parse --short HEAD)
@@ -20,7 +22,7 @@ export GIT_COMMIT := $(shell git rev-parse --short HEAD)
 # Own "sample" version so it never overwrites v1; local only.
 SAMPLE_ENV := -e SAMPLE_N=500 -e DATA_VERSION=sample -e STORAGE_MODE=local
 
-.PHONY: pipeline pipeline-sample upload scorer-permutation scorer-reward-probe briefs briefs-mock app down run local-model test lint vertex-pipeline vertex-pipeline-sample
+.PHONY: pipeline pipeline-sample upload scorer-permutation scorer-reward-probe briefs briefs-mock app down run local-model test lint vertex-pipeline vertex-pipeline-sample model-server-image model-server deploy-model
 
 .env:
 	cp .env.example .env
@@ -116,3 +118,44 @@ vertex-pipeline:
 
 vertex-pipeline-sample:
 	uv run --project src/workflow python src/workflow/pipeline.py run --sample $(ARGS)
+
+# ---- M3.7-M3.8 serving on Cloud Run (docs/deploy.md) ------------------------
+# Project, region and image registry come from .env; sizes and the model from the
+# serving: section of config/pipeline.yaml. Deploys use your own gcloud login.
+GCP_PROJECT ?= $(or $(shell sed -n 's/^GCP_PROJECT=//p' .env 2>/dev/null),scriptcue-ac215)
+GCP_REGION ?= $(or $(shell sed -n 's/^GCP_REGION=//p' .env 2>/dev/null),us-central1)
+REGISTRY := $(GCP_REGION)-docker.pkg.dev/$(GCP_PROJECT)/scriptcue
+GCLOUD := gcloud --project=$(GCP_PROJECT)
+
+# $(call serving,<key.path>) -> one value of the serving: section, e.g. model_server.cpu
+serving = $(shell uv run --quiet python -c "import yaml; v = yaml.safe_load(open('config/pipeline.yaml'))['serving']; [v := v[k] for k in '$(1)'.split('.')]; print(v)")
+
+# Local build for this machine's architecture, then serve on http://localhost:8080.
+model-server-image:
+	docker build -t scriptcue/model_server:latest --build-arg MODEL=$(call serving,model) src/model_server
+
+model-server: model-server-image
+	docker run --rm -p 8080:8080 -e OLLAMA_NUM_PARALLEL=$(call serving,n_variants) scriptcue/model_server:latest
+
+# Cloud Run runs linux/amd64; the image is tagged with the commit so a revision can be traced.
+# Works from a Mac (the weights stage runs natively, nothing is emulated but one `rm`) or from
+# the dev VM (faster push). Once per machine: gcloud auth configure-docker $(GCP_REGION)-docker.pkg.dev
+# --no-allow-unauthenticated: only callers with run.invoker (the API's service account) get in.
+# Request-based billing (no --no-cpu-throttling): CPU is billed only while a request runs, so an
+# idle instance costs nothing and the tests stay in the free tier. --cpu-boost speeds up the
+# model load on a cold start. max-instances is the cost cap; concurrency = n_variants keeps the
+# variants of one brief on one instance, whose Ollama has exactly that many parallel slots.
+deploy-model:
+	docker buildx build --platform linux/amd64 --push \
+		-t $(REGISTRY)/model_server:$(GIT_COMMIT) --build-arg MODEL=$(call serving,model) src/model_server
+	$(GCLOUD) run deploy scriptcue-model --region=$(GCP_REGION) \
+		--image=$(REGISTRY)/model_server:$(GIT_COMMIT) \
+		--service-account=scriptcue-model@$(GCP_PROJECT).iam.gserviceaccount.com \
+		--no-allow-unauthenticated --port=8080 --execution-environment=gen2 --cpu-boost \
+		--cpu=$(call serving,model_server.cpu) --memory=$(call serving,model_server.memory) \
+		--timeout=$(call serving,model_server.timeout_s) \
+		--min-instances=$(call serving,model_server.min_instances) \
+		--max-instances=$(call serving,model_server.max_instances) \
+		--concurrency=$(call serving,n_variants) \
+		--set-env-vars=OLLAMA_NUM_PARALLEL=$(call serving,n_variants) \
+		--labels=component=model-server,commit=$(GIT_COMMIT)

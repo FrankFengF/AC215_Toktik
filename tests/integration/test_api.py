@@ -64,11 +64,11 @@ def test_generate_rejects_invalid_briefs(client, patch):
     assert client.post("/v1/generate", json={**BRIEF, **patch}).status_code == 422
 
 
-def test_unimplemented_model_mode_is_501(client, monkeypatch):
-    monkeypatch.setenv("MODEL_MODE", "remote")
+def test_unknown_model_mode_is_501(client, monkeypatch):
+    monkeypatch.setenv("MODEL_MODE", "vllm")  # not a backend (yet)
     r = client.post("/v1/generate", json=BRIEF)
     assert r.status_code == 501
-    assert "mock" in r.json()["detail"]
+    assert "mock, local, remote" in r.json()["detail"]
 
 
 # ---- 2. MODEL_MODE=local (Ollama), with the HTTP call faked ----------------

@@ -1,14 +1,17 @@
 """
-model_client.py - where generated scripts come from (plan M2.13)
+model_client.py - where generated scripts come from (plan M2.13, M3.8)
 
 Purpose: generate(brief, n) returns up to n candidate Scripts; prepare() readies the
          backend once at API startup. MODEL_MODE picks the backend:
            mock   (default) sample output: templates filled from the brief -- no model
-           local  an untrained LLM served by Ollama on this machine (OLLAMA_MODEL,
-                  default qwen2.5:1.5b) -- placeholder for the zero-shot / fine-tuned model
-           remote call model_server on Cloud Run     (not built yet, MS3)
-Inputs:  shared.schemas.Brief; env MODEL_MODE, OLLAMA_URL, OLLAMA_MODEL;
-         config baseline.temperature / baseline.max_new_tokens
+           local  an LLM served by Ollama on this machine (OLLAMA_URL, OLLAMA_MODEL,
+                  default qwen2.5:1.5b)
+           remote model_server on Cloud Run (MODEL_SERVER_URL): the same Ollama API,
+                  model serving.model from config, every call carries a Google ID token
+         local and remote share all generation code; only where / how to call differs.
+Inputs:  shared.schemas.Brief; env MODEL_MODE, OLLAMA_URL, OLLAMA_MODEL, MODEL_SERVER_URL;
+         config baseline.temperature / baseline.max_new_tokens,
+         serving.model / serving.num_thread / serving.request_timeout_s (remote)
 Outputs: list[shared.schemas.Script]
 Run:     not a script; used by api_service/main.py
 """
@@ -17,13 +20,15 @@ import json
 import os
 import re
 import secrets
+import threading
+import time
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 from api_service.prompt import render_messages
 from shared.config import load_config
-from shared.schemas import Brief, Scene, Script, TimedText
+from shared.schemas import Brief, Scene, Script, TimedText, script_generation_schema
 
 HOOK_S = 3  # the hook is always the first 3 seconds (plan 3.5 example)
 CTA_S = {15: 3, 30: 4, 60: 6}  # CTA length per video length
@@ -31,11 +36,14 @@ N_SCENES = {15: 2, 30: 3, 60: 4}  # body scenes between hook and CTA
 
 
 class ModelNotAvailable(RuntimeError):
-    """MODEL_MODE asks for a backend that does not exist yet (-> HTTP 501)."""
+    """MODEL_MODE names a backend that does not exist (-> HTTP 501)."""
 
 
 class ModelError(RuntimeError):
     """The backend exists but gave nothing usable: unreachable, or no valid Script (-> HTTP 502)."""
+
+
+MODES = ("mock", "local", "remote")
 
 
 def model_mode():
@@ -43,18 +51,17 @@ def model_mode():
 
 
 def model_name():
-    """What the UI shows as the generator: 'mock' or the local model's name."""
-    return ollama_model() if model_mode() == "local" else model_mode()
+    """What the UI and /health show as the generator: 'mock' or the Ollama model tag."""
+    return backend_model() if model_mode() in ("local", "remote") else model_mode()
 
 
 def generate(brief: Brief, n: int = 3) -> list[Script]:
     mode = model_mode()
     if mode == "mock":
         return [_mock_script(brief, angle) for angle in range(n)]
-    if mode == "local":
-        return _local_scripts(brief, n)
-    # remote arrives with model_server in MS3
-    raise ModelNotAvailable(f"MODEL_MODE={mode!r} is not implemented yet; use mock or local")
+    if mode in ("local", "remote"):
+        return _ollama_scripts(brief, n)
+    raise ModelNotAvailable(f"MODEL_MODE={mode!r} is not a backend; use one of {', '.join(MODES)}")
 
 
 def prepare() -> dict:
@@ -66,9 +73,9 @@ def prepare() -> dict:
     mode = model_mode()
     if mode == "mock":
         return {"ready": True, "detail": None}
-    if mode == "local":
-        return _prepare_local()
-    return {"ready": False, "detail": f"MODEL_MODE={mode!r} is not implemented yet"}
+    if mode in ("local", "remote"):
+        return _prepare_ollama()
+    return {"ready": False, "detail": f"MODEL_MODE={mode!r} is not a backend"}
 
 
 # ---- mock: sample output, templates filled from the brief --------------------
@@ -162,12 +169,14 @@ def _mock_script(brief: Brief, angle: int) -> Script:
     )
 
 
-# ---- local: an LLM served by Ollama on the host -------------------------------
-# Ollama runs on the host, not in Docker: on a Mac, containers cannot use the GPU.
-# Setup: install Ollama, `make local-model` (pulls OLLAMA_MODEL), MODEL_MODE=local in .env.
+# ---- local / remote: an LLM behind the Ollama API -----------------------------
+# local : Ollama on this machine (not in Docker: on a Mac, containers cannot use the GPU).
+#         Setup: install Ollama, `make local-model` (pulls OLLAMA_MODEL), MODEL_MODE=local.
+# remote: model_server on Cloud Run (src/model_server/), a private service. Same API, so
+#         the request is identical except for the model tag, a thread count and the token.
 MAX_TRIES = 2  # per variant: one retry with a new seed if the output is not a valid Script
-TIMEOUT_S = 120
-KEEP_ALIVE = "30m"  # how long Ollama keeps the model in memory after the last request
+TIMEOUT_S = 120  # local; remote uses serving.request_timeout_s (CPU on Cloud Run is slower)
+KEEP_ALIVE = "30m"  # local: how long Ollama keeps the model in memory after the last request
 
 
 def ollama_url():
@@ -179,22 +188,44 @@ def ollama_model():
     return os.getenv("OLLAMA_MODEL", "qwen2.5:1.5b").strip()
 
 
-def _prepare_local() -> dict:
-    """Ollama up? Model pulled? Then load it into memory so request 1 is not slow."""
+def model_server_url():
+    """The model_server's Cloud Run URL (deploy sets it), or a local proxy for testing."""
+    return os.getenv("MODEL_SERVER_URL", "").strip().rstrip("/")
+
+
+def _serving():
+    return load_config()["serving"]
+
+
+def backend_url():
+    return model_server_url() if model_mode() == "remote" else ollama_url()
+
+
+def backend_model():
+    # remote: the tag baked into the model_server image, so it comes from the same config
+    return _serving()["model"] if model_mode() == "remote" else ollama_model()
+
+
+def _prepare_ollama() -> dict:
+    """Backend up? Model there? Then load it into memory so request 1 is not slow.
+
+    remote: the first call also wakes a model_server scaled to zero (~10 s cold start).
+    """
     try:
-        pulled = {m.get("name") for m in _ollama("/api/tags").get("models", [])}
-        name = ollama_model()
-        if name not in pulled and f"{name}:latest" not in pulled:
-            return {"ready": False,
-                    "detail": f"{name} is not pulled; run `make local-model` (ollama pull {name})"}
+        listed = {m.get("name") for m in _ollama("/api/tags").get("models", [])}
+        name = backend_model()
+        if name not in listed and f"{name}:latest" not in listed:
+            fix = ("rebuild it with `make deploy-model`" if model_mode() == "remote"
+                   else f"run `make local-model` (ollama pull {name})")
+            return {"ready": False, "detail": f"{name} is not on the backend; {fix}"}
         # a request with an empty prompt only loads the model
-        _ollama("/api/generate", {"model": name, "prompt": "", "keep_alive": KEEP_ALIVE})
+        _ollama("/api/generate", {"model": name, "prompt": "", **_keep_alive()})
         return {"ready": True, "detail": None}
-    except ModelError as e:  # Ollama not running / unreachable
+    except ModelError as e:  # backend not running / unreachable / refused
         return {"ready": False, "detail": str(e)}
 
 
-def _local_scripts(brief: Brief, n: int) -> list[Script]:
+def _ollama_scripts(brief: Brief, n: int) -> list[Script]:
     cfg = load_config()["baseline"]
     messages = render_messages(brief)  # api_service/prompt.py (until the shared template lands)
 
@@ -210,42 +241,115 @@ def _local_scripts(brief: Brief, n: int) -> list[Script]:
                 notes.append(f"variant {i + 1} try {attempt + 1}: {str(e).splitlines()[0]}")
         return None, notes
 
-    # The variants are independent requests; Ollama serves them in parallel (~3x faster).
+    # The variants are independent requests; Ollama decodes them in parallel
+    # (model_server: OLLAMA_NUM_PARALLEL = serving.n_variants).
     with ThreadPoolExecutor(max_workers=n) as pool:
         results = list(pool.map(one_variant, range(n)))
     scripts = [s for s, _ in results if s is not None]
     if not scripts:
         failures = [note for _, notes in results for note in notes]
-        raise ModelError(f"{ollama_model()} returned no valid Script: {'; '.join(failures)}")
+        raise ModelError(f"{backend_model()} returned no valid Script: {'; '.join(failures)}")
     return scripts  # can be fewer than n if some variants never validated
 
 
 def _ollama_chat(messages, seed, temperature, max_tokens) -> str:
     """One chat completion; returns the model's raw text (should be Script JSON)."""
+    options = {"temperature": temperature, "seed": seed, "num_predict": max_tokens}
+    if model_mode() == "remote":
+        # Ollama uses one thread per PHYSICAL core (2 of Cloud Run's 4 vCPUs); all 4 decode faster
+        options["num_thread"] = _serving()["num_thread"]
     reply = _ollama("/api/chat", {
-        "model": ollama_model(),
+        "model": backend_model(),
         "messages": messages,
         "stream": False,
-        "keep_alive": KEEP_ALIVE,
+        "think": False,  # Qwen3.5 would otherwise write a hidden reasoning block first (slow)
         # structured output: Ollama constrains decoding to JSON matching this schema
-        "format": Script.model_json_schema(),
-        "options": {"temperature": temperature, "seed": seed, "num_predict": max_tokens},
+        # (Script with 2-5 scenes; the reply is still validated as a plain Script)
+        "format": script_generation_schema(),
+        "options": options,
+        **_keep_alive(),
     })
     return reply["message"]["content"]
 
 
+def _keep_alive() -> dict:
+    # remote: omitted, the server's OLLAMA_KEEP_ALIVE=-1 keeps the model loaded for good
+    return {} if model_mode() == "remote" else {"keep_alive": KEEP_ALIVE}
+
+
+# Cloud Run can drop a request before it reaches the container ("no available instance",
+# 429 / 500 / 503) when a burst arrives while the instance is busy or another one is
+# still starting: our n variants arrive at once and each one keeps the CPU at 100% for
+# about a minute, which is exactly that. Google's advice is exponential backoff + retry.
+RETRY_STATUS = (429, 500, 503)
+RETRY_WAITS_S = (2, 6)  # wait before retry 1, retry 2; then give up
+
+
 def _ollama(path, body=None) -> dict:
     """GET (body=None) or POST JSON to the Ollama API; returns the parsed reply."""
+    remote = model_mode() == "remote"
+    url = backend_url()
+    if remote and not url:
+        raise ModelError("MODEL_MODE=remote but MODEL_SERVER_URL is not set")
+    waits = list(RETRY_WAITS_S) if remote else []  # local Ollama is not behind Cloud Run
+    while True:
+        try:
+            return _ollama_once(url, path, body, remote)
+        except urllib.error.HTTPError as e:
+            if e.code not in RETRY_STATUS or not waits:
+                raise _as_model_error(e, url, remote) from e
+            time.sleep(waits.pop(0))
+        except (urllib.error.URLError, TimeoutError) as e:
+            hint = "is the service deployed?" if remote else "is it running? `ollama serve`"
+            raise ModelError(f"cannot reach Ollama at {url} ({e}); {hint}") from e
+
+
+def _ollama_once(url, path, body, remote) -> dict:
+    """One HTTP call. HTTP / network errors propagate to _ollama, which retries or explains."""
+    headers = {"Content-Type": "application/json"}
+    if remote and url.startswith("https://"):  # plain http = `gcloud run services proxy`, no token
+        headers["Authorization"] = f"Bearer {_id_token(url)}"
     data = None if body is None else json.dumps(body).encode()
-    req = urllib.request.Request(f"{ollama_url()}{path}", data=data,
-                                 headers={"Content-Type": "application/json"})
-    try:
-        with urllib.request.urlopen(req, timeout=TIMEOUT_S) as res:
-            return json.load(res)
-    except urllib.error.HTTPError as e:  # Ollama answered with an error, e.g. model not pulled
-        detail = e.read().decode(errors="replace")[:200]
-        raise ModelError(f"Ollama error {e.code}: {detail} "
-                         f"(is the model pulled? `make local-model`)") from e
-    except (urllib.error.URLError, TimeoutError) as e:
-        raise ModelError(f"cannot reach Ollama at {ollama_url()} ({e}); "
-                         f"is it running? `ollama serve`") from e
+    req = urllib.request.Request(f"{url}{path}", data=data, headers=headers)
+    timeout = _serving()["request_timeout_s"] if remote else TIMEOUT_S
+    with urllib.request.urlopen(req, timeout=timeout) as res:
+        return json.load(res)
+
+
+def _as_model_error(e: urllib.error.HTTPError, url: str, remote: bool) -> ModelError:
+    """Turn the server's error answer into a ModelError that says what to fix."""
+    detail = e.read().decode(errors="replace")[:200]
+    if remote and e.code in (401, 403):  # Cloud Run's IAM check, before our container
+        return ModelError(f"model server refused the call ({e.code}): does the API's service "
+                          f"account have roles/run.invoker on it? (make deploy-setup)")
+    hint = "rebuild with `make deploy-model`" if remote else "is the model pulled? `make local-model`"
+    return ModelError(f"Ollama error {e.code}: {detail} ({hint})")
+
+
+# ---- remote auth: a Google-signed ID token for the private model_server ----------
+# scriptcue-model is deployed with --no-allow-unauthenticated, so Cloud Run only lets a
+# request through if it carries an ID token (audience = the service URL) for an identity
+# with roles/run.invoker on the service. On Cloud Run the token comes from the metadata
+# server for the API's own service account (scriptcue-api): no key file anywhere.
+# Tokens are valid for 1 hour; one is reused for 45 minutes by all request threads.
+TOKEN_TTL_S = 45 * 60
+_tokens: dict[str, tuple[str, float]] = {}  # audience -> (token, time fetched)
+_token_lock = threading.Lock()
+
+
+def _id_token(audience: str) -> str:
+    with _token_lock:
+        token, fetched = _tokens.get(audience, (None, 0.0))
+        if token is None or time.monotonic() - fetched > TOKEN_TTL_S:
+            # imported here so mock / local runs never need google-auth configured
+            import google.auth.exceptions
+            import google.auth.transport.requests
+            import google.oauth2.id_token
+            try:
+                token = google.oauth2.id_token.fetch_id_token(
+                    google.auth.transport.requests.Request(), audience)
+            except google.auth.exceptions.GoogleAuthError as e:
+                raise ModelError(f"cannot get an ID token for {audience} ({e}); on a laptop use "
+                                 f"`gcloud run services proxy` and an http:// MODEL_SERVER_URL") from e
+            _tokens[audience] = (token, time.monotonic())
+        return token
