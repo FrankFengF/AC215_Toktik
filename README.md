@@ -358,8 +358,10 @@ browser ──> scriptcue-web    public   nginx + the React app
   A first request after idle also waits for cold starts: the API loads the scorer at startup
   (~25 s) and the model server loads the model (~10 s).
 - **Checked by** `make test-deployed` (9 smoke tests against the live URLs, all passing on
-  2026-11-10) and a generate from the page:
-  [docs/ms3/screenshots/web_generated_script.jpg](docs/ms3/screenshots/web_generated_script.jpg).
+  2026-11-10), a generate from the page:
+  [docs/ms3/screenshots/web_generated_script.jpg](docs/ms3/screenshots/web_generated_script.jpg),
+  and `curl` against the live API (`/health` ready, then one `/v1/generate`):
+  [docs/ms3/screenshots/api_curl.jpg](docs/ms3/screenshots/api_curl.jpg).
 - **Deploy, roll back, costs:** [docs/deploy.md](docs/deploy.md). **Monitoring:**
   [docs/monitoring.md](docs/monitoring.md).
 

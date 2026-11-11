@@ -206,6 +206,8 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
       slide: we measured our own reward model and dropped a planned method because of it
   - [x] Serving docs — 2026-11-10: `docs/deploy.md` (build, deploy, roll back, cost, failures),
         README MS3 rows 2 / 4 / 5 and "Serving on Cloud Run"
+  - [x] Screenshot of `curl` against the live API — 2026-11-11: `docs/ms3/screenshots/api_curl.jpg`
+        (`/health` with the model ready, then one `/v1/generate` returning scored variants)
 
 ## Milestone 4 — Design & development (due 12/1)
 
