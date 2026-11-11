@@ -11,6 +11,11 @@ export function fmtSpan(t: { start_s: number; end_s: number }): string {
   return `${fmtTime(t.start_s)}–${fmtTime(t.end_s)}`;
 }
 
+// 850 -> "850 ms", 93111 -> "93.1 s"
+export function fmtLatency(ms: number): string {
+  return ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`;
+}
+
 export const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 // Plain-text version of a script for "Copy script".

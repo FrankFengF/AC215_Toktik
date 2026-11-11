@@ -96,6 +96,23 @@ class Script(BaseModel):
         return self
 
 
+# Scene count a GENERATED script is held to. Script itself accepts any count >= 1, because
+# brief_builder restructures real videos, which have as many shots as they have.
+GEN_MIN_SCENES, GEN_MAX_SCENES = 2, 5
+
+
+def script_generation_schema() -> dict:
+    """JSON schema a generator's decoding is constrained to: Script with a bounded scene count.
+
+    Ollama turns the `format` schema into a grammar, so the model cannot write 1 or 9 scenes
+    (the prompt alone did not hold it: 1 to 6 scenes in a 6-sample test, 2026-11-10).
+    """
+    schema = Script.model_json_schema()
+    schema["properties"]["scenes"]["minItems"] = GEN_MIN_SCENES
+    schema["properties"]["scenes"]["maxItems"] = GEN_MAX_SCENES
+    return schema
+
+
 # -----------------------------------------------------------------------------
 # 4. BriefRecord -- one row of briefs/<version>/briefs.jsonl (M2.7 brief_builder)
 # -----------------------------------------------------------------------------
@@ -240,4 +257,33 @@ class GenerateResponse(BaseModel):
     variants: list[Variant] = Field(min_length=1)  # best score first when scored
     model: str                              # which generator produced them, e.g. "mock"
     scorer: str | None = None               # scorer version used, None = unscored
+    candidates: int = Field(ge=1)           # valid scripts generated; variants = the best of them
     latency_ms: int = Field(ge=0)
+
+
+class ScoreRequest(BaseModel):
+    """POST /v1/score: rate one script (e.g. a variant the user edited) with the app's scorer."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    script: Script
+    optimize_for: Metric = "shares"         # sets the weights, as Brief.optimize_for does
+
+
+class ScoreResponse(BaseModel):
+    score: VariantScore                     # exactly what /v1/generate attaches to a variant
+    scorer: str                             # scorer version that produced it
+    latency_ms: int = Field(ge=0)
+
+
+class ModelsResponse(BaseModel):
+    """GET /v1/models: what this deployment serves, so any result can be traced to versions."""
+
+    model_mode: str                         # MODEL_MODE: mock / local / remote
+    model: str                              # generator, e.g. "qwen3.5:2b-q4_K_M" or "mock"
+    model_ready: bool                       # same as /health
+    n_candidates: int = Field(ge=1)         # scripts generated (and scored) per /v1/generate
+    n_variants: int = Field(ge=1)           # the best of them that /v1/generate returns
+    scorer: str | None = None               # scorer version, None = variants go out unscored
+    scorer_metrics: list[str] = []          # metrics the scorer predicts (its percentiles)
+    git_commit: str                         # code version of this image ("unknown" if not set)

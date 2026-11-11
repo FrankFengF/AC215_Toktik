@@ -14,11 +14,12 @@ Run:     not a script; used by api_service/main.py
 import logging
 import os
 import string
+import time
 
 from scorer.score import MODEL_FILE, EngagementScorer, weights_for_metric
 from shared.config import data_version, load_config
 from shared.io_utils import data_path, exists
-from shared.schemas import Brief, Script, Variant, VariantScore
+from shared.schemas import Brief, Scene, Script, TimedText, Variant, VariantScore
 
 log = logging.getLogger(__name__)
 
@@ -45,15 +46,35 @@ def load_scorer():
         return None, None
 
 
-def score_variants(scripts: list[Script], brief: Brief, scorer) -> list[VariantScore] | None:
-    """One VariantScore per script, or None if scoring fails.
+def warm_up(scorer) -> float | None:
+    """Score one fixed script at startup; returns the seconds it took, or None if it failed.
+
+    The scorer loads torch and the MiniLM encoder on its first call: 15 s on a warm disk and
+    55 s in a fresh container (measured 2026-11-10), which the first user after every cold
+    start would otherwise wait for. At startup the load gets Cloud Run's startup CPU boost,
+    and request latencies only measure requests. Never raises: a failure here shows up as
+    unscored variants later, exactly as it would without the warm-up.
+    """
+    script = Script(hook=TimedText(text="Warm-up hook", start_s=0, end_s=2),
+                    scenes=[Scene(id=1, start_s=2, end_s=10, voiceover="Warm-up line")],
+                    cta=TimedText(text="Warm-up call to action", start_s=10, end_s=12),
+                    estimated_duration_s=12)
+    t0 = time.perf_counter()
+    if score_variants([script], "shares", scorer) is None:  # logged there
+        return None
+    return round(time.perf_counter() - t0, 1)
+
+
+def score_variants(scripts: list[Script], optimize_for: str, scorer) -> list[VariantScore] | None:
+    """One VariantScore per script, weighted towards `optimize_for`, or None if scoring fails.
 
     A model can load and still fail to predict (e.g. a pickle from another
     scikit-learn version), or predict different metrics than schemas.Metric
     (weights_for_metric raises). Either way the variants go out unscored, not as a 500.
+    Used by /v1/generate (all variants) and /v1/score (one script), so both give equal scores.
     """
     try:
-        weights = weights_for_metric(brief.optimize_for, scorer.metric_names)
+        weights = weights_for_metric(optimize_for, scorer.metric_names)
         scores = []
         for script in scripts:
             out = scorer.score_script(script, weights)
@@ -65,9 +86,14 @@ def score_variants(scripts: list[Script], brief: Brief, scorer) -> list[VariantS
         return None
 
 
-def build_variants(scripts: list[Script], brief: Brief, scorer=None) -> list[Variant]:
-    """Score (when possible), sort best first, then label A, B, C in that order."""
-    scores = score_variants(scripts, brief, scorer) if scorer is not None else None
+def build_variants(scripts: list[Script], brief: Brief, scorer=None,
+                   keep: int | None = None) -> list[Variant]:
+    """Score (when possible), sort best first, keep the best `keep` (all if None), label A, B, C.
+
+    Unscored (no model, or scoring failed) the first `keep` in generation order are kept:
+    the model gives no reason to prefer any one of them.
+    """
+    scores = score_variants(scripts, brief.optimize_for, scorer) if scorer is not None else None
     if scores is None:  # no model loaded, or scoring failed: keep generation order
         scores = [None] * len(scripts)
         order = list(range(len(scripts)))
@@ -76,4 +102,4 @@ def build_variants(scripts: list[Script], brief: Brief, scorer=None) -> list[Var
 
     labels = string.ascii_uppercase
     return [Variant(id=labels[rank], script=scripts[i], score=scores[i])
-            for rank, i in enumerate(order)]
+            for rank, i in enumerate(order[:keep])]

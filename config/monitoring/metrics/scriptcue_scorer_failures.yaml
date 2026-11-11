@@ -1,0 +1,12 @@
+# Log-based metric over api_service's request log lines (src/api_service/request_log.py).
+# Created by `make monitoring-setup`; the file name is the metric name. docs/monitoring.md
+description: "/v1/generate requests where the loaded scorer failed and variants went out unscored."
+filter: >
+  resource.type="cloud_run_revision"
+  resource.labels.service_name="scriptcue-api"
+  jsonPayload.event="generate"
+  jsonPayload.scorer_failed=true
+metricDescriptor:
+  metricKind: DELTA
+  valueType: INT64
+  unit: "1"

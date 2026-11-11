@@ -16,10 +16,10 @@ Changes since Milestone 2, by MS3 requirement. Rows marked *in progress* are not
 | MS3 requirement | What changed since MS2 | Where |
 |---|---|---|
 | 1. Experiment tracking (W&B) and serverless training on Vertex AI | Final scorer (TF-IDF + frozen MiniLM ridge) trained as a Vertex AI custom job; config, metrics, the 14-config comparison table and the model are logged to W&B | [Cloud training](#cloud-training-m33), [config/vertex_scorer.yaml](config/vertex_scorer.yaml), [src/scorer/tracking.py](src/scorer/tracking.py); screenshots [docs/ms3/screenshots/](docs/ms3/screenshots/) |
-| 2. Serverless deployment (Cloud Run) | *in progress* | |
+| 2. Serverless deployment (Cloud Run) | Three Cloud Run services: the public app and API, and a private model server (Ollama, zero-shot Qwen3.5-2B 4-bit) called with the API's own identity token. Each brief: 5 candidates generated, scored, best 3 returned. Least-privilege service accounts, a per-IP rate limit, smoke tests against the live URLs (9/9) | [Serving on Cloud Run](#serving-on-cloud-run-m37m39), [docs/deploy.md](docs/deploy.md), [src/model_server/](src/model_server/), [Makefile](Makefile); app https://scriptcue-web-389187412016.us-central1.run.app |
 | 3. ML workflow on Vertex AI Pipelines | New pipeline: preprocess → train scorer → evaluate gate, from the raw data in GCS | [Vertex AI pipeline](#vertex-ai-pipeline-m36), [src/workflow/](src/workflow/) |
-| 4. Production monitoring | *in progress* | |
-| 5. Working API: documentation and tests | Tests: integration test of preprocess → train → score, unit tests for scorer inputs and W&B tracking; coverage of preprocess 99%, scorer training 95%, scoring 94% (`make coverage`). API docs: *in progress* | [tests/integration/test_pipeline_stages.py](tests/integration/test_pipeline_stages.py), [tests/unit/test_scorer_helpers.py](tests/unit/test_scorer_helpers.py), [Makefile](Makefile) |
+| 4. Production monitoring | One structured log line per API request (valid candidates, JSON failures, decode speed, model and scoring time, best score, rate limiting), 8 log-based metrics and a 12-tile Cloud Monitoring dashboard next to Cloud Run's own metrics (instances, billable time, GPU, cold starts), all kept as files | [docs/monitoring.md](docs/monitoring.md), [config/monitoring/](config/monitoring/), [src/api_service/request_log.py](src/api_service/request_log.py) |
+| 5. Working API: documentation and tests | Tests: integration test of preprocess → train → score, unit tests for scorer inputs and W&B tracking; coverage of preprocess 99%, scorer training 95%, scoring 94% (`make coverage`). API: OpenAPI docs served at `/docs`, endpoint reference, unit tests of the new endpoints, the remote model client, the rate limit and the request log, and smoke tests of the deployment | [tests/integration/test_pipeline_stages.py](tests/integration/test_pipeline_stages.py), [tests/unit/test_scorer_helpers.py](tests/unit/test_scorer_helpers.py), [Makefile](Makefile); API: [src/api_service/README.md](src/api_service/README.md), https://scriptcue-api-389187412016.us-central1.run.app/docs, [tests/unit/](tests/unit/), [tests/deployed/](tests/deployed/) |
 
 Other MS3 changes: the final scorer model and its composite metric ([src/scorer/README.md](src/scorer/README.md)),
 brief_builder with a local Qwen backend and 5,890 briefs in `briefs/v1`
@@ -51,7 +51,9 @@ config/pipeline.yaml   thresholds, model names, hyperparameters
 src/shared/            schemas (Brief/Script/PreferencePair/Manifest), io_utils, manifest
 src/<component>/       one container per pipeline stage / service (Dockerfile + pyproject.toml + uv.lock)
 src/workflow/          Vertex AI pipeline definition (M3.6); compiles and submits, not a container
-tests/                 unit / integration / system
+src/model_server/      Ollama image with the model baked in (M3.7), deployed as a private Cloud Run service
+config/monitoring/     log-based metrics and the Cloud Monitoring dashboard (M3.9)
+tests/                 unit / integration / system; deployed/ = smoke tests against the live services
 docs/                  setup, status, decisions, experiments, per-milestone evidence; plan PDFs in docs/plan/
 ```
 
@@ -204,7 +206,7 @@ M2.9 scorer when `data/scorer/v1/model.joblib` exists (`make pipeline` builds it
 first. The generator is chosen by `MODEL_MODE` in `.env`: `mock` (default; sample output filled
 from templates, labelled as such in the UI) or `local` (an untrained LLM served by Ollama on your
 machine, a placeholder for the zero-shot / fine-tuned model: install Ollama, `make local-model`,
-then set `MODEL_MODE=local` and `make app`). The fine-tuned model (`remote`) comes in MS3.
+then set `MODEL_MODE=local` and `make app`), or `remote` (the model server on Cloud Run, next section).
 Design, screenshots and the changes from the MS1 mock: [docs/ms2/app_design.md](docs/ms2/app_design.md).
 
 
@@ -326,6 +328,39 @@ To rerun with those images instead of building new ones:
 - **"Output artifacts bucket ... does not belong to project":** the SDK logs this when
   submitting, then submits anyway. Its ownership check needs the Cloud Resource Manager API,
   which this project does not enable; the bucket is the project's own.
+
+
+## Serving on Cloud Run (M3.7–M3.9)
+
+**Try it:** https://scriptcue-web-389187412016.us-central1.run.app (API:
+https://scriptcue-api-389187412016.us-central1.run.app, OpenAPI docs at
+[`/docs`](https://scriptcue-api-389187412016.us-central1.run.app/docs)).
+
+```
+browser ──> scriptcue-web    public   nginx + the React app
+   └──────> scriptcue-api    public   FastAPI + the v1-vertex scorer (read from GCS)
+               └──> scriptcue-model   private  Ollama, qwen3.5:2b-q4_K_M weights in the image
+```
+
+- **One brief:** the API asks the model server for 5 scripts in parallel, each decoded under the
+  `Script` JSON schema (2–5 scenes, minified), retries an invalid one once, scores the valid ones
+  with the scorer and returns the best 3. Sizes and counts are the `serving:` section of
+  `config/pipeline.yaml`.
+- **Access:** the model server is private; only the API's service account can call it, with an
+  identity token from the metadata server (no keys). Each service has its own service account with
+  only the roles it needs. `/v1/generate` is limited to 10 calls per client IP per minute.
+- **Endpoints:** `GET /health`, `GET /v1/models`, `POST /v1/generate`, `POST /v1/score`
+  ([src/api_service/README.md](src/api_service/README.md)).
+- **Speed (measured, [docs/experiments.md](docs/experiments.md) §5):** the model server runs on CPU
+  until the Cloud Run L4 quota requested on 2026-11-10 is granted; there a brief takes 1.5–3 min
+  (5 candidates at 3–7 tokens/s each). The image and `make deploy-model` already target one L4.
+  A first request after idle also waits for cold starts: the API loads the scorer at startup
+  (~25 s) and the model server loads the model (~10 s).
+- **Checked by** `make test-deployed` (9 smoke tests against the live URLs, all passing on
+  2026-11-10) and a generate from the page:
+  [docs/ms3/screenshots/web_generated_script.jpg](docs/ms3/screenshots/web_generated_script.jpg).
+- **Deploy, roll back, costs:** [docs/deploy.md](docs/deploy.md). **Monitoring:**
+  [docs/monitoring.md](docs/monitoring.md).
 
 
 ## References

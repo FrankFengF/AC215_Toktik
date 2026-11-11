@@ -163,20 +163,45 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
       `scriptcue-scorer-pipeline-20261106230351`: 32 min, gate passed, metrics equal the custom job,
       W&B `6hg9mkwt` (README "Vertex AI pipeline"). `make pipeline` and the custom job still work alone
   - [ ] Screenshot of the pipeline graph (optional: not required by MS3, useful for the slides)
-- [ ] M3.7 model_server — **primary: quantised model on Cloud Run CPU** (builds on `MODEL_MODE=local`).
+- [x] M3.7 model_server — **primary: quantised model on Cloud Run CPU** (builds on `MODEL_MODE=local`).
       Cloud Run GPU + vLLM is a stretch goal; if it lands, the cold-start / cost comparison becomes the
-      M3.11 trade-off slide
-- [ ] M3.8 api_service upgrade & deploy — `/v1/generate` returns **5 variants** (was 3): the
-      `optimize_for` re-ranking changes the winner in 42% of 3-candidate sets but 54% of 5-candidate
-      sets (experiments.md §4B). Keep showing the three percentiles and the weights
-- [ ] M3.9 Monitoring
+      M3.11 trade-off slide. 2026-11-10: `src/model_server/` (Ollama + `qwen3.5:2b-q4_K_M` baked in),
+      private Cloud Run service `scriptcue-model` (4 vCPU, ~10 tok/s, `make deploy-model`);
+      api_service `MODEL_MODE=remote`. Measurements in experiments.md §5, decisions.md 2026-11-10
+  - [ ] Move `scriptcue-model` to one L4 GPU (decisions.md 2026-11-10: billing upgraded, CPU dropped);
+        measure it in experiments.md §5
+- [ ] M3.8 api_service upgrade & deploy — `/v1/generate` generates **5 candidates and returns the best
+      3** (`serving.n_candidates` / `n_variants`, decisions.md 2026-11-10). Keep showing the three
+      percentiles and the weights
+  - [x] `GET /v1/models` and `POST /v1/score` — 2026-11-10: schemas in `shared/schemas.py`, `/v1/score`
+        gives the same score as `/v1/generate` for a script, 503 without a scorer; error codes in
+        `/docs`; tests `tests/unit/test_api_models_score.py`; `src/api_service/README.md`
+  - [x] Cost guard on the public API — 2026-11-10: `/v1/generate` limited to 10 per client IP per
+        minute (429), `src/api_service/rate_limit.py`, `tests/unit/test_rate_limit.py`, decisions.md 2026-11-10
+  - [x] Deploy `scriptcue-api` on Cloud Run (public) calling the private model service — 2026-11-10:
+        https://scriptcue-api-389187412016.us-central1.run.app, `make test-deployed` 6/6
+  - [x] Frontend on Cloud Run (`scriptcue-web`, `make push-web deploy-web`) — 2026-11-10:
+        https://scriptcue-web-389187412016.us-central1.run.app, `make test-deployed` 9/9 (incl. CORS from
+        both frontend URLs); one generate from the page in `docs/ms3/screenshots/web_generated_script.jpg`
+        (188 s on CPU)
+- [ ] M3.9 Monitoring — 2026-11-10: one JSON log line per `/v1/*` request
+      (`src/api_service/request_log.py`, `tests/unit/test_request_log.py`), 8 log-based metrics and a
+      12-tile dashboard "ScriptCue serving" created on GCP from `config/monitoring/`
+      (`make monitoring-setup`), `docs/monitoring.md`. Left: dashboard and Logs Explorer screenshots
 - [ ] M3.10 API tests
   - [x] TA request: coverage of the critical paths — 2026-11-04: `make coverage`; preprocess 65% → 99%,
         `train_scorer.py` 34% → 95%, `score.py` 74% → 94%, `tracking.py` 57% → 100%
         (`tests/integration/test_pipeline_stages.py`, `tests/unit/test_scorer_helpers.py`). Not covered:
         real MiniLM encoding in `embed.py` (66%; torch is not in the root environment)
+  - [x] API tests for the serving work — 2026-11-10: `/v1/models` and `/v1/score`
+        (`tests/unit/test_api_models_score.py`), the remote model client with tokens, retries and
+        timeouts (`test_model_client_remote.py`), the rate limit (`test_rate_limit.py`), the request log
+        and startup warm-up (`test_request_log.py`); `tests/deployed/test_deployed.py` against the live
+        services (`make test-deployed`, 9/9)
 - [ ] M3.11 Docs, screenshots, `milestone3` branch, slides — the reward probe (experiments.md §4) is a
       slide: we measured our own reward model and dropped a planned method because of it
+  - [x] Serving docs — 2026-11-10: `docs/deploy.md` (build, deploy, roll back, cost, failures),
+        README MS3 rows 2 / 4 / 5 and "Serving on Cloud Run"
 
 ## Milestone 4 — Design & development (due 12/1)
 
