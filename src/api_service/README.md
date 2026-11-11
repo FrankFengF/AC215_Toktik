@@ -6,7 +6,7 @@ FastAPI service the frontend calls. Port 9000; interactive docs at `http://local
 |---|---|---|
 | `GET /health` | — | `{"status": "ok", "model", "model_ready", "model_detail", "scorer"}` (generator name, whether it is ready and why not, scorer version or null) |
 | `GET /v1/models` | — | `ModelsResponse`: `model_mode`, `model` (e.g. `qwen3.5:2b-q4_K_M`), `model_ready`, `n_candidates`, `n_variants`, `scorer`, `scorer_metrics`, `git_commit` of the image |
-| `POST /v1/generate` | `Brief` | `GenerateResponse`: `serving.n_candidates` (5) scripts generated and scored, the best `serving.n_variants` (3) returned, best first (`candidates` = how many were valid). 501 unknown `MODEL_MODE`, 502 model unreachable / no valid script, 429 past `serving.generate_per_ip_per_min` (10) calls per client IP per minute, with `Retry-After` |
+| `POST /v1/generate` | `Brief` | `GenerateResponse`: `serving.n_candidates` scripts generated and scored (3 on CPU, 5 on a GPU), the best `serving.n_variants` (3) returned, best first (`candidates` = how many were valid). 501 unknown `MODEL_MODE`, 502 model unreachable / no valid script, 429 past `serving.generate_per_ip_per_min` (10) calls per client IP per minute, with `Retry-After` |
 | `POST /v1/score` | `ScoreRequest`: `script` (a `Script`) + `optimize_for` (default `shares`) | `ScoreResponse`: the same `VariantScore` `/v1/generate` attaches to that script, plus `scorer` and `latency_ms`. 503 without a usable scorer |
 
 All request and response models are in `shared/schemas.py`; invalid bodies get a 422 that names

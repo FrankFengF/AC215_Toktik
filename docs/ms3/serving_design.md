@@ -258,7 +258,8 @@ replaces Ollama inside `model_server` behind the same API contract.
 - Base model: Nate chose **2B** for serving; the M2.10 branch pinned **0.8B** (2026-10-24).
   Training and serving should share one base.
 - Scorer version for the deployed API: `v1-vertex` (Krystal's PR #25) or a retrained `v1`.
-- ~~Variant count~~ — decided 2026-11-10: on the GPU, generate 5 candidates and return the best 3
+- ~~Variant count~~ — decided 2026-11-10: on CPU (the L4 quota was denied), 3 candidates, all
+  returned ranked; on a GPU, generate 5 candidates and return the best 3
   (`serving.n_candidates` / `n_variants`; decisions.md 2026-11-10).
 - The M2.10 branch (shared prompt template) needs merging before serving can use the training
   prompt. It also edits `model_client.py`. This work does not wait for it: it builds on `main`,

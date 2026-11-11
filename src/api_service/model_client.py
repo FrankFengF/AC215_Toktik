@@ -341,7 +341,13 @@ def _as_model_error(e: urllib.error.HTTPError, url: str, remote: bool) -> ModelE
     if remote and e.code in (401, 403):  # Cloud Run's IAM check, before our container
         return ModelError(f"model server refused the call ({e.code}): does the API's service "
                           f"account have roles/run.invoker on it? (make deploy-setup)")
-    hint = "rebuild with `make deploy-model`" if remote else "is the model pulled? `make local-model`"
+    if remote and e.code in RETRY_STATUS:  # still refused after the retries: no free instance
+        hint = ("model server busy: every instance was full; raise serving.model_server."
+                "max_instances or lower serving.n_candidates (docs/deploy.md)")
+    elif remote:
+        hint = "rebuild with `make deploy-model`"
+    else:
+        hint = "is the model pulled? `make local-model`"
     return ModelError(f"Ollama error {e.code}: {detail} ({hint})")
 
 

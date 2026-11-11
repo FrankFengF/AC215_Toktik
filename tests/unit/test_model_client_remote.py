@@ -170,9 +170,11 @@ def test_retries_give_up_and_report_the_error(monkeypatch):
     calls = []
     monkeypatch.setattr(model_client.urllib.request, "urlopen",
                         flaky_urlopen([http_error(503)] * 5, {}, calls))
-    with pytest.raises(model_client.ModelError, match="Ollama error 503"):
+    with pytest.raises(model_client.ModelError, match="Ollama error 503") as err:
         model_client._ollama("/api/tags")
     assert len(calls) == 1 + len(model_client.RETRY_WAITS_S)
+    # Cloud Run's "Rate exceeded" means the instances are full, not that the image is wrong
+    assert "max_instances" in str(err.value) and "make deploy-model" not in str(err.value)
 
 
 def test_client_errors_and_local_mode_are_not_retried(monkeypatch):

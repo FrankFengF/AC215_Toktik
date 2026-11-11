@@ -25,7 +25,8 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
   - [x] Teammates invited to GitHub (collaborators) — 2026-10-12
   - [ ] Teammates added to GCP (IAM)
   - [ ] Branch protection on `main`
-  - [ ] GPU quota request (needs billing upgrade, ~10/20)
+  - [ ] GPU quota request — billing upgraded; Compute Engine L4 (1) and Vertex training L4 (1)
+        granted 2026-10-26; Cloud Run L4 requested and **denied** 2026-11-10
   - [ ] W&B team project `scriptcue`
 - [ ] **M2.2** VMs & dev environment
   - [x] CPU VM `scriptcue-dev` (e2-standard-4) with Docker, uv, Claude Code — 2026-10-12
@@ -168,10 +169,12 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
       M3.11 trade-off slide. 2026-11-10: `src/model_server/` (Ollama + `qwen3.5:2b-q4_K_M` baked in),
       private Cloud Run service `scriptcue-model` (4 vCPU, ~10 tok/s, `make deploy-model`);
       api_service `MODEL_MODE=remote`. Measurements in experiments.md §5, decisions.md 2026-11-10
-  - [ ] Move `scriptcue-model` to one L4 GPU (decisions.md 2026-11-10: billing upgraded, CPU dropped);
-        measure it in experiments.md §5
-- [ ] M3.8 api_service upgrade & deploy — `/v1/generate` generates **5 candidates and returns the best
-      3** (`serving.n_candidates` / `n_variants`, decisions.md 2026-11-10). Keep showing the three
+  - [ ] Move `scriptcue-model` to one L4 GPU — the Cloud Run L4 quota was **denied** 2026-11-10.
+        For MS4: re-request it with a justification, or a Compute Engine GPU VM (L4 quota 1)
+  - [x] CPU serving resized instead — 2026-11-10: 8 vCPU, `num_thread: 8`, 3 candidates, max 2
+        instances: 66–84 s per brief vs 1.5–3 min (experiments.md §5, decisions.md 2026-11-10)
+- [ ] M3.8 api_service upgrade & deploy — `/v1/generate` generates **3 candidates on CPU and returns
+      them ranked; 5 → best 3 on a GPU** (`serving.n_candidates` / `n_variants`, decisions.md 2026-11-10). Keep showing the three
       percentiles and the weights
   - [x] `GET /v1/models` and `POST /v1/score` — 2026-11-10: schemas in `shared/schemas.py`, `/v1/score`
         gives the same score as `/v1/generate` for a script, 503 without a scorer; error codes in

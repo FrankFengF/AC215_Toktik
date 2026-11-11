@@ -260,24 +260,28 @@ serving:
   model: qwen3.5:2b-q4_K_M
   # Per brief: generate n_candidates scripts (= model_server OLLAMA_NUM_PARALLEL), score them,
   # return the best n_variants. Re-ranking 5 candidates changes the winner in 54% of sets vs 42%
-  # for 3 (experiments.md section 4B), and the user still compares only 3.
-  n_candidates: 5
+  # for 3 (experiments.md section 4B), but on Cloud Run CPU 5 parallel candidates take 2+ min and
+  # saturate the instance, so 3 (all scored and ranked). Back to 5 on a GPU (decisions.md 2026-11-10).
+  n_candidates: 3
   n_variants: 3
-  # CPU serving only: Ollama picks one thread per PHYSICAL core (2 of 4 vCPU), and all vCPUs
+  # CPU serving only: Ollama picks one thread per PHYSICAL core (half the vCPUs), and all vCPUs
   # decode faster (experiments.md section 5). Sent as options.num_thread when set; null on a GPU.
-  num_thread: null
+  num_thread: 8
   request_timeout_s: 300          # api_service -> model_server, per variant
   # Public API cost guard: POST /v1/generate calls per client IP per minute (0 = off).
-  # One generate takes ~40-60 s on CPU, so a person never gets near it; 10, not 5,
+  # One generate takes ~70-80 s on CPU, so a person never gets near it; 10, not 5,
   # because a classroom behind one NAT shares an IP. Per instance (api_service/rate_limit.py).
   generate_per_ip_per_min: 10
   # SCORER_VERSION of the deployed API: the scorer trained on Vertex AI (M3.3), read from the bucket
   scorer_version: v1-vertex
   # Cloud Run sizes; the measurements behind them are in docs/experiments.md section 5.
-  # model_server runs on one NVIDIA L4 (4 vCPU / 16 GiB is Cloud Run's minimum with an L4; the
-  # CPU only feeds the GPU). A GPU needs instance-based billing, so max_instances: 1 is the cap
-  # on what an idle or abused service can cost (~$1/h while up; decisions.md 2026-11-10).
-  model_server: {cpu: 4, memory: 16Gi, gpu: 1, gpu_type: nvidia-l4, timeout_s: 600,
-                 min_instances: 0, max_instances: 1}
+  # model_server runs on CPU: 8 vCPU (Cloud Run's most without a GPU), request-based billing, so
+  # an idle instance costs nothing. max_instances 2: a second instance takes the overflow when
+  # one is saturated (with 1, Cloud Run answered 429). The Cloud Run L4 quota was denied on
+  # 2026-11-10 (decisions.md); with quota, gpu: 1 deploys on one L4 instead: then cpu: 4,
+  # memory: 16Gi (the minimum with an L4), max_instances: 1 (instance-based billing, ~$1/h while
+  # up), num_thread: null and n_candidates: 5.
+  model_server: {cpu: 8, memory: 8Gi, gpu: 0, gpu_type: nvidia-l4, timeout_s: 600,
+                 min_instances: 0, max_instances: 2}
   api_service: {cpu: 2, memory: 4Gi, timeout_s: 900, min_instances: 0, max_instances: 3}
   web: {cpu: 1, memory: 512Mi, min_instances: 0, max_instances: 2}   # nginx, static files

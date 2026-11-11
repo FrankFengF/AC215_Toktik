@@ -1,6 +1,6 @@
 # Monitoring (M3.9)
 
-How the deployed services (`scriptcue-api`, public, and `scriptcue-model`, private, one L4 GPU)
+How the deployed services (`scriptcue-api`, public, and `scriptcue-model`, private, on CPU)
 are watched: what is measured, where it shows, and what to check when something looks wrong.
 Everything is Google Cloud's own tooling (Cloud Logging + Cloud Monitoring); nothing extra runs.
 
@@ -71,8 +71,8 @@ Cloud Monitoring → Dashboards → **ScriptCue serving** (defined in
 
 | Question | Look at |
 |---|---|
-| Is the GPU running, i.e. costing money? | *Active instances*: `scriptcue-model` > 0. It is billed until it scales to zero, up to ~15 min after the last request |
-| Why is generating slow? | *Latency p95* vs *model server p95*: if the model's share is all of it, check *decode speed* (≈ 10 tok/s means it fell back to CPU) and *startup latency* (a cold start) |
+| Is the model server running, i.e. costing money? | *Billable instance time* of `scriptcue-model`. On CPU it is billed only while a request runs; on a GPU, from start until it scales to zero, up to ~15 min after the last request |
+| Why is generating slow? | *Latency p95* vs *model server p95*: if the model's share is all of it, check *decode speed* (7–14 tok/s per stream is normal on CPU; a GPU would be ≥ 50) and *startup latency* (a cold start) |
 | Did the model get worse? | *Invalid outputs per brief* rising; *score of the best variant* shifting |
 | Errors in the app | *Failures and refusals*, then the log panel; tracebacks in Error Reporting |
 
@@ -95,7 +95,8 @@ Needs your own `gcloud` login with `roles/editor`.
 ## What this does not cover
 
 - **No alerting yet.** The likely first alert: `scriptcue-model` active for more than 2 hours
-  (a stuck GPU instance costs ~$1/h). Not set up because it needs a notification channel.
+  (on CPU only requests are billed; a stuck GPU instance would cost ~$1/h). Not set up because
+  it needs a notification channel.
 - **The score is the scorer's prediction**, not real engagement: the dashboard can show that it
   moved, not whether the scripts got better (experiments.md §4).
 - **No input drift on the brief text**, because the text is not logged; only the options are.

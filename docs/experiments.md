@@ -372,6 +372,23 @@ The scorer's first call loads torch and MiniLM (34 s on Cloud Run, 15–55 s on 
 at API startup instead (`scoring.warm_up`: 26 s at startup, with the startup CPU boost), so the
 first user's request does not pay for it.
 
+**8 vCPU, after the L4 quota was denied (2026-11-10).** Same request path as the API
+(`model_client.generate`: one brief, n candidates in parallel, schema, retries), run from a laptop
+against a no-traffic tagged revision of `scriptcue-model` (image `1968aae`, 8 GiB, max 1
+instance, `OLLAMA_NUM_PARALLEL=5`), two briefs per row, 5 s apart; the 4 vCPU row is the live
+revision at the same time. Time per brief is what a user waits for, minus scoring (~1 s):
+
+| Model server | `num_thread` | Candidates | Time per brief | Decode tok/s per stream | Valid |
+|---|---|---|---|---|---|
+| 4 vCPU (live revision) | 4 | 3 | 91, 107 s | 5.3–5.9 | 6/6 |
+| 8 vCPU | default (half the vCPUs) | 3 | 93, 101 s | 5.0–5.3 | 6/6 |
+| **8 vCPU** | **8** | **3** | **66, 84, 79, 70 s** | 7.0–13.8 | 12/12 |
+| 8 vCPU | default | 5 | 125, 136 s | 3.8 | 10/10 |
+| 8 vCPU | 8 | 5 | 123 s; the other 3 runs failed: Cloud Run refused 1 of the 5 requests (429) | 4.4 | 5/5 in the run that finished |
+
+Each request first processes the ~330-token prompt: 4–16 s on CPU, 0.2 s when Ollama reuses the
+same prompt cached from the previous request in that slot.
+
 ### Reading
 
 - **Decode on CPU is limited by memory bandwidth**: each token reads all the weights once. 4-bit
@@ -387,17 +404,25 @@ first user's request does not pay for it.
   script instead of ~56 s, for one script alone.
 - **Five parallel streams on 4 vCPUs: 1.5–3 min per brief.** Each stream decoded at 3–7 tok/s
   with Ollama's default 2 threads, ~25 tok/s in total, and the brief waits for the slowest of the
-  five. Too slow for a demo; it is what the CPU fallback looks like until the L4 quota is granted.
-  If it is not, deploy with `num_thread: 4` and `n_candidates: 3` (docs/deploy.md).
-- **≥ 50 tok/s needs a GPU.** The laptop's GPU is 4.5× Cloud Run's CPU on the same model; a
-  Cloud Run L4 is the route (decisions.md 2026-11-10).
+  five. Too slow for a demo.
+- **8 vCPU with `num_thread: 8` and 3 candidates is the deployed setting: 66–84 s per brief**,
+  ~25% faster than 4 vCPU. With Ollama's default threads, 8 vCPU gains almost nothing over 4.
+  Per-stream decode speed varied 2× between runs of the same revision (7.0 vs 13.8 tok/s): Cloud
+  Run hosts differ.
+- **5 candidates do not fit on CPU.** They take over 2 min, and with all 8 vCPUs busy Cloud Run
+  refused one of the five requests with 429 ("Rate exceeded") in 3 of 4 runs: at max-instances 1
+  it had nowhere to send it. The deployed service runs 3 candidates and allows 2 instances, so
+  overflow can go to a second instance (not exercised in these runs).
+- **≥ 50 tok/s needs a GPU.** The laptop's GPU is 4.5× Cloud Run's CPU on the same model. The
+  Cloud Run L4 quota was denied on 2026-11-10; a re-request or a GPU VM is for MS4
+  (decisions.md 2026-11-10).
 
 ### What this does not show
 
 - Nothing about script **quality** beyond "parses as a `Script`"; that is the evaluator's job (M3.4).
-- Single runs: one to three requests per Cloud Run row, not repeated, on whatever host Cloud Run
-  picked. Read the speeds to ±1 tok/s.
-- Not tried: 8 vCPU, a 4-bit 0.8B tag. Not measured yet: the L4 (quota pending).
+- Few runs: one to four requests per Cloud Run row, on whatever host Cloud Run picked. Read the
+  speeds to ±1 tok/s within a run and the times per brief to ±15 s.
+- Not tried: a 4-bit 0.8B tag. Not measured: the L4 (quota denied).
 
 ### Status
 

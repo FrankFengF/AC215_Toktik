@@ -207,9 +207,10 @@ deploy-setup:
 		--member=serviceAccount:$(API_SA) --role=roles/storage.objectViewer
 
 # --no-allow-unauthenticated: only callers with run.invoker (the API's service account) get in.
-# One NVIDIA L4 (gpu_flags above). Cloud Run requires instance-based billing with a GPU: an
-# instance is billed from start until it scales to zero, idle minutes included, so max-instances
-# is the cost cap. No zonal redundancy: cheaper, and needs its own quota (the one requested).
+# CPU or one NVIDIA L4, per serving.model_server.gpu (gpu_flags above). On CPU, billing is per
+# request. Cloud Run requires instance-based billing with a GPU: an instance is billed from start
+# until it scales to zero, idle minutes included, so max-instances is the cost cap. No zonal
+# redundancy: cheaper, and needs its own quota (denied 2026-11-10, so the deploy is on CPU).
 # --cpu-boost speeds up a cold start. concurrency = n_candidates keeps the candidates of one
 # brief on one instance, whose Ollama has exactly that many parallel slots.
 deploy-model:
