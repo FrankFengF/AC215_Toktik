@@ -389,6 +389,15 @@ revision at the same time. Time per brief is what a user waits for, minus scorin
 Each request first processes the ~330-token prompt: 4–16 s on CPU, 0.2 s when Ollama reuses the
 same prompt cached from the previous request in that slot.
 
+End to end after the switch (API `a64bf21`, model server revision `scriptcue-model-00004` at
+8 vCPU, `num_thread: 8`, 3 candidates), from the API's request log, 2026-11-10:
+
+| Request | End to end | Model server | Scoring | Valid / 3 | Output tokens | Tokens/s per stream |
+|---|---|---|---|---|---|---|
+| 1st (`make test-deployed`) | 60 s | 59 s | 0.9 s | 3 | 1,043 | 8.0 |
+| 2nd | 100 s | 99 s | 1.2 s | 3 | 1,238 | 5.1 |
+| 3rd | 86 s | 85 s | 1.0 s | 3 | 1,373 | 7.7 |
+
 ### Reading
 
 - **Decode on CPU is limited by memory bandwidth**: each token reads all the weights once. 4-bit
@@ -406,7 +415,7 @@ same prompt cached from the previous request in that slot.
   with Ollama's default 2 threads, ~25 tok/s in total, and the brief waits for the slowest of the
   five. Too slow for a demo.
 - **8 vCPU with `num_thread: 8` and 3 candidates is the deployed setting: 66–84 s per brief**,
-  ~25% faster than 4 vCPU. With Ollama's default threads, 8 vCPU gains almost nothing over 4.
+  ~25% faster than 4 vCPU, and 60–100 s through the deployed API (vs 93–188 s before). With Ollama's default threads, 8 vCPU gains almost nothing over 4.
   Per-stream decode speed varied 2× between runs of the same revision (7.0 vs 13.8 tok/s): Cloud
   Run hosts differ.
 - **5 candidates do not fit on CPU.** They take over 2 min, and with all 8 vCPUs busy Cloud Run

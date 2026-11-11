@@ -20,12 +20,13 @@ level and every other key is a `jsonPayload` field that can be filtered and coun
 ## The request log line
 
 ```json
-{"severity": "INFO", "message": "generate 200", "event": "generate", "request_id": "04905f0e0f96",
- "status": 200, "latency_ms": 9120, "model": "qwen3.5:2b-q4_K_M", "tone": "playful",
- "length_s": 30, "optimize_for": "shares", "candidates_requested": 5, "candidates_valid": 5,
- "json_failures": 0, "output_tokens": 1840, "tok_per_s": 120.4, "model_ms": 8900,
- "score_ms": 210, "variants": 3, "scored": true, "scorer": "v1-vertex", "scorer_failed": false,
- "top_score": 0.68, "logging.googleapis.com/trace": "projects/scriptcue-ac215/traces/..."}
+{"severity": "INFO", "message": "generate 200", "event": "generate", "request_id": "2f1b4e686f54",
+ "method": "POST", "path": "/v1/generate", "status": 200, "latency_ms": 100052,
+ "model": "qwen3.5:2b-q4_K_M", "tone": "emotional", "length_s": 30, "optimize_for": "likes",
+ "candidates_requested": 3, "candidates_valid": 3, "json_failures": 0, "output_tokens": 1238,
+ "tok_per_s": 5.1, "model_ms": 98845, "score_ms": 1152, "variants": 3, "scored": true,
+ "scorer": "v1-vertex", "scorer_failed": false, "top_score": 0.4048,
+ "logging.googleapis.com/trace": "projects/scriptcue-ac215/traces/..."}
 ```
 
 - **Severity** follows the status: 5xx `ERROR` (our failure), 4xx `WARNING` (bad input, rate

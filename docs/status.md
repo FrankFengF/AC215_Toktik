@@ -172,7 +172,8 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
   - [ ] Move `scriptcue-model` to one L4 GPU — the Cloud Run L4 quota was **denied** 2026-11-10.
         For MS4: re-request it with a justification, or a Compute Engine GPU VM (L4 quota 1)
   - [x] CPU serving resized instead — 2026-11-10: 8 vCPU, `num_thread: 8`, 3 candidates, max 2
-        instances: 66–84 s per brief vs 1.5–3 min (experiments.md §5, decisions.md 2026-11-10)
+        instances; deployed (model server revision 00004, API `a64bf21`), `make test-deployed` 9/9,
+        60–100 s per brief end to end vs 93–188 s (experiments.md §5, decisions.md 2026-11-10)
 - [ ] M3.8 api_service upgrade & deploy — `/v1/generate` generates **3 candidates on CPU and returns
       them ranked; 5 → best 3 on a GPU** (`serving.n_candidates` / `n_variants`, decisions.md 2026-11-10). Keep showing the three
       percentiles and the weights

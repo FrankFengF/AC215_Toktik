@@ -86,7 +86,7 @@ one service at the commit its image was built from, pass the tag: `make deploy-a
 | `src/frontend/` | `push-web` | `deploy-web` |
 
 **CPU or GPU.** The model server runs on CPU (`serving.model_server.gpu: 0`): 8 vCPU,
-`num_thread: 8` (all vCPUs decode; Ollama alone uses half), 3 candidates per brief, ~70–80 s per
+`num_thread: 8` (all vCPUs decode; Ollama alone uses half), 3 candidates per brief, 60–100 s per
 brief, request-based billing. With `gpu: 1` the same image and `make deploy-model` deploy it on
 one L4 (instance-based billing, as Cloud Run requires); then also set `cpu: 4`, `memory: 16Gi`,
 `max_instances: 1`, `num_thread: null` and `n_candidates: 5`, and run `push-api` + `deploy-api`
@@ -118,7 +118,7 @@ A later `make deploy-api` sends 100% of traffic to the new revision again.
 
 | Item | Cost |
 |---|---|
-| Web and API, and the model server on CPU | CPU and memory are billed only while a request runs; idle instances cost nothing. One brief keeps the 8 vCPU model server busy ~75 s, ~600 vCPU-seconds or about 1.5 cents; the monthly free tier covers a few hundred. All tests so far stayed inside it |
+| Web and API, and the model server on CPU | CPU and memory are billed only while a request runs; idle instances cost nothing. One brief keeps the 8 vCPU model server busy ~80 s, ~650 vCPU-seconds or about 1.5 cents; the monthly free tier covers a few hundred. All tests so far stayed inside it |
 | Model server on an L4 (when the quota exists) | ~$1/h while an instance exists (GPU ~$0.67/h + CPU + memory), **idle minutes included** until it scales to zero (up to ~15 min after the last request). `max_instances: 1` caps it at ~$25/day |
 | Artifact Registry | ~6 GB of images, ~$0.6/month; delete old tags after the milestone |
 | Logging, log-based metrics, dashboard | inside the free allotments |

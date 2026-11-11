@@ -352,7 +352,7 @@ browser ──> scriptcue-web    public   nginx + the React app
 - **Endpoints:** `GET /health`, `GET /v1/models`, `POST /v1/generate`, `POST /v1/score`
   ([src/api_service/README.md](src/api_service/README.md)).
 - **Speed (measured, [docs/experiments.md](docs/experiments.md) §5):** the model server runs on
-  Cloud Run CPU, 8 vCPU: a brief takes ~70–80 s (3 candidates at 7–14 tokens/s each). The Cloud
+  Cloud Run CPU, 8 vCPU: a brief takes 60–100 s (3 candidates at 5–14 tokens/s each). The Cloud
   Run L4 quota was denied on 2026-11-10; the same image and `make deploy-model` run on one L4 with
   `serving.model_server.gpu: 1` once quota exists.
   A first request after idle also waits for cold starts: the API loads the scorer at startup

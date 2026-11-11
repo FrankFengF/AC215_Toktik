@@ -11,7 +11,7 @@ Inputs:  env SCRIPTCUE_API_URL (the API's https URL), SCRIPTCUE_MODEL_URL, SCRIP
          SCRIPTCUE_WEB_ORIGINS (optional); config/pipeline.yaml (serving section)
 Outputs: pytest results; prints the generate latency
 Run:     make test-deployed        (fills both URLs from `gcloud run services describe`)
-Cost:    one /v1/generate = serving.n_candidates model calls, ~75 s of the 8 vCPU model server
+Cost:    one /v1/generate = serving.n_candidates model calls, ~80 s of the 8 vCPU model server
          (per-request billing, about 1.5 cents). On an L4 the GPU instance would then stay up
          (billed, ~$1/h) until Cloud Run scales it to zero.
 """

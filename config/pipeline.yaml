@@ -269,7 +269,7 @@ serving:
   num_thread: 8
   request_timeout_s: 300          # api_service -> model_server, per variant
   # Public API cost guard: POST /v1/generate calls per client IP per minute (0 = off).
-  # One generate takes ~70-80 s on CPU, so a person never gets near it; 10, not 5,
+  # One generate takes ~60-100 s on CPU, so a person never gets near it; 10, not 5,
   # because a classroom behind one NAT shares an IP. Per instance (api_service/rate_limit.py).
   generate_per_ip_per_min: 10
   # SCORER_VERSION of the deployed API: the scorer trained on Vertex AI (M3.3), read from the bucket
