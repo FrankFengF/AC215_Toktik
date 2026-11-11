@@ -1,4 +1,4 @@
-# model_server (M3.7) -- the zero-shot generator as an Ollama server (NVIDIA L4) with the weights inside.
+# model_server (M3.7) -- the zero-shot generator as an Ollama server with the weights inside.
 #
 # Purpose : Serve one Ollama model (serving.model in config/pipeline.yaml) over HTTP on :8080,
 #           for Cloud Run. api_service (MODEL_MODE=remote) calls its /api/chat.
@@ -10,7 +10,8 @@
 #           make push-model          (build for linux/amd64 and push; then make deploy-model)
 #
 # The weights are pulled at BUILD time, so a cold start on Cloud Run downloads nothing.
-# Without a GPU (a laptop, `make model-server`) the same image runs on the CPU, slowly.
+# Deployed on Cloud Run CPU (8 vCPU), since the L4 quota was denied; on an NVIDIA L4 when
+# serving.model_server.gpu is 1. Without a GPU (Cloud Run CPU, a laptop) it runs on the CPU.
 
 ARG OLLAMA_VERSION=0.40.15
 
