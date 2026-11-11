@@ -188,10 +188,11 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
         https://scriptcue-web-389187412016.us-central1.run.app, `make test-deployed` 9/9 (incl. CORS from
         both frontend URLs); one generate from the page in `docs/ms3/screenshots/web_generated_script.jpg`
         (188 s on CPU)
-- [ ] M3.9 Monitoring — 2026-11-10: one JSON log line per `/v1/*` request
+- [x] M3.9 Monitoring — 2026-11-10: one JSON log line per `/v1/*` request
       (`src/api_service/request_log.py`, `tests/unit/test_request_log.py`), 8 log-based metrics and a
       12-tile dashboard "ScriptCue serving" created on GCP from `config/monitoring/`
-      (`make monitoring-setup`), `docs/monitoring.md`. Left: dashboard and Logs Explorer screenshots
+      (`make monitoring-setup`), `docs/monitoring.md`. Screenshots 2026-11-11:
+      `docs/ms3/screenshots/monitoring_dashboard.jpg`, `docs/ms3/screenshots/monitoring_logs.jpg`
 - [ ] M3.10 API tests
   - [x] TA request: coverage of the critical paths — 2026-11-04: `make coverage`; preprocess 65% → 99%,
         `train_scorer.py` 34% → 95%, `score.py` 74% → 94%, `tracking.py` 57% → 100%
