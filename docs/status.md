@@ -160,7 +160,7 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
       `processed/<run_tag>/` and `scorer/<run_tag>/` (`PROCESSED_VERSION`), never v1. Run
       `scriptcue-scorer-pipeline-20261106230351`: 32 min, gate passed, metrics equal the custom job,
       W&B `6hg9mkwt` (README "Vertex AI pipeline"). `make pipeline` and the custom job still work alone
-  - [ ] Screenshot of the pipeline graph (optional: not required by MS3, useful for the slides)
+  - [x] Screenshot of the pipeline run — 2026-11-12: `docs/ms3/screenshots/vertex_pipeline_run.png`, in the README
 - [x] M3.7 model_server — **primary: quantised model on Cloud Run CPU** (builds on `MODEL_MODE=local`).
       Cloud Run GPU + vLLM is a stretch goal; if it lands, the cold-start / cost comparison becomes the
       M3.11 trade-off slide. 2026-11-10: `src/model_server/` (Ollama + `qwen3.5:2b-q4_K_M` baked in),
