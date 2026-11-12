@@ -209,6 +209,7 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
         README MS3 rows 2 / 4 / 5 and "Serving on Cloud Run"
   - [x] Screenshot of `curl` against the live API — 2026-11-11: `docs/ms3/screenshots/api_curl.jpg`
         (`/health` with the model ready, then one `/v1/generate` returning scored variants)
+  - [x] Screenshot of the live OpenAPI docs (`/docs`) — 2026-11-11: `docs/ms3/screenshots/api_docs.jpg`
 
 ## Milestone 4 — Design & development (due 12/1)
 
