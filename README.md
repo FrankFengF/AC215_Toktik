@@ -323,6 +323,8 @@ steps succeeded and the gate passed. W&B run [`6hg9mkwt`](https://forge.coreweav
 | Custom job `scorer-full-69e9ca4` | 0.6119 | 0.6017 |
 | Gate floor | 0.55 | 0.5 |
 
+![Vertex AI Pipelines run scriptcue-scorer-pipeline-20261106230351: preprocess, train scorer and evaluate gate all succeeded; serverless, us-central1, 30 min 28 s](docs/ms3/screenshots/vertex_pipeline_run.png)
+
 To rerun with those images instead of building new ones:
 `make vertex-pipeline ARGS="--image-tag 0384886"`.
 
