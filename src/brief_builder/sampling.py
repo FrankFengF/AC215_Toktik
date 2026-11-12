@@ -55,6 +55,63 @@ def filter_latin_script(df: pd.DataFrame, min_fraction: float) -> tuple[pd.DataF
                  "rows_out": len(out), "dropped": int(len(df) - len(out))}
 
 
+# The fields render_request puts in the prompt; hashtags are only screened (they are
+# copied back into the Script, so masking them would break the subset check).
+SCREENED_FIELDS = ("description", "hashtags", "transcript")
+REDACTED_FIELDS = ("description", "transcript")
+
+
+def screen_content(df: pd.DataFrame, cf) -> tuple[pd.DataFrame, list[dict], dict]:
+    """Drop videos that hit a blocking category; mask personal data in the rest.
+
+    Runs before sampling, so skipped videos do not eat the split quotas, and before
+    any generator call, so nothing that fails the screen is ever sent to a cloud LLM.
+    The masked transcript replaces the original in the row, so the fidelity check in
+    build_record compares the script with exactly the text the model was given.
+    Returns (kept rows, one {video_id, split, categories} per skipped video, info).
+    """
+    info = {"enabled": cf.enabled, "rows_in": len(df)}
+    if not cf.enabled or df.empty:
+        return df, [], {**info, "rows_out": len(df), "skipped": 0}
+
+    def hits(row, which):
+        found = set()
+        for col in SCREENED_FIELDS:
+            found.update(which(row.get(col)))
+        return sorted(found)
+
+    blocked = df.apply(lambda r: hits(r, cf.blocked), axis=1)
+    skip = blocked.map(bool)
+    skipped = [{"video_id": str(r["video_id"]), "split": str(r["split"]), "categories": cats}
+               for (_, r), cats in zip(df[skip].iterrows(), blocked[skip], strict=True)]
+    out = df[~skip].copy()
+
+    # count-only categories (profanity) are reported, never acted on
+    counted = (out.apply(lambda r: [c for c in hits(r, cf.categories) if c in cf.count_only],
+                         axis=1) if not out.empty else pd.Series(dtype=object))
+    redactions: dict[str, int] = {}
+    for col in REDACTED_FIELDS:
+        if col not in out:
+            continue
+        masked = out[col].map(cf.redact)
+        out[col] = masked.map(lambda t: t[0])
+        for _, counts in masked:
+            for kind, n in counts.items():
+                redactions[kind] = redactions.get(kind, 0) + n
+
+    by_category: dict[str, int] = {}
+    for cats in blocked[skip]:
+        for c in cats:
+            by_category[c] = by_category.get(c, 0) + 1
+    return out, skipped, {
+        **info, "rows_out": len(out), "skipped": len(skipped),
+        "skipped_by_category": by_category,
+        "kept_with_count_only": {c: int(counted.map(lambda cs, c=c: c in cs).sum())
+                                 for c in cf.count_only},
+        "redacted": redactions,
+    }
+
+
 def cap_per_creator(df: pd.DataFrame, column: str, max_per_creator: int,
                     rng: np.random.Generator, already: pd.Series | None = None) -> pd.DataFrame:
     """At most n videos per creator, the most extreme on `column` first.

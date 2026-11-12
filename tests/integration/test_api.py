@@ -64,6 +64,23 @@ def test_generate_rejects_invalid_briefs(client, patch):
     assert client.post("/v1/generate", json={**BRIEF, **patch}).status_code == 422
 
 
+@pytest.mark.parametrize("patch, category", [
+    ({"product": "OnlyFans page"}, "sexual"),
+    ({"product_details": "cheap c0caine"}, "hard_drugs"),
+    ({"tone": "custom", "tone_custom": "heil hitler"}, "extremism"),
+])
+def test_generate_refuses_briefs_the_content_filter_blocks(client, patch, category):
+    r = client.post("/v1/generate", json={**BRIEF, **patch})
+    assert r.status_code == 422
+    assert category in r.json()["detail"]
+
+
+def test_generate_allows_everyday_swearing_and_marketing_words(client):
+    # profanity is count-only; "kills" / "nude" are ordinary beauty-marketing words
+    brief = {**BRIEF, "product_details": "Damn good serum that kills dullness. Nude shade."}
+    assert client.post("/v1/generate", json=brief).status_code == 200
+
+
 def test_unknown_model_mode_is_501(client, monkeypatch):
     monkeypatch.setenv("MODEL_MODE", "vllm")  # not a backend (yet)
     r = client.post("/v1/generate", json=BRIEF)

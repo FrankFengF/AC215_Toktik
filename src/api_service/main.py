@@ -33,6 +33,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from api_service import model_client, request_log, scoring
 from api_service.rate_limit import RateLimiter, client_ip
 from shared.config import load_config
+from shared.content_filter import ContentFilter
 from shared.manifest import current_git_commit
 from shared.schemas import Brief, GenerateResponse, ModelsResponse, ScoreRequest, ScoreResponse
 
@@ -45,6 +46,7 @@ async def lifespan(app: FastAPI):
     app.state.generate_limit = RateLimiter(_serving_int("generate_per_ip_per_min",
                                                         DEFAULT_GENERATE_PER_MIN))
     app.state.git_commit = current_git_commit()  # GIT_COMMIT env in images, else `git`
+    app.state.content_filter = _load_content_filter()
     app.state.scorer, app.state.scorer_version = scoring.load_scorer()
     if app.state.scorer is not None:
         # load torch + MiniLM now, not during the first user's request (scoring.warm_up)
@@ -71,6 +73,24 @@ def _prepare_in_background(app: FastAPI):
 DEFAULT_N_CANDIDATES = 5
 DEFAULT_N_VARIANTS = 3
 DEFAULT_GENERATE_PER_MIN = 10
+
+
+def _load_content_filter() -> ContentFilter:
+    """config content_filter: policy; a missing config falls back to the defaults in
+    shared/content_filter.py (the term lists ship with the code)."""
+    try:
+        cfg = load_config()
+    except OSError:
+        cfg = None
+    return ContentFilter.from_config(cfg)
+
+
+def brief_blocked(cf: ContentFilter, brief: Brief) -> list[str]:
+    """Blocking categories hit by any free-text field of the brief (empty = fine)."""
+    found = set()
+    for text in (brief.product, brief.product_details, brief.target_audience, brief.tone_custom):
+        found.update(cf.blocked(text))
+    return sorted(found)
 
 
 def _serving_int(key: str, default: int) -> int:
@@ -166,7 +186,8 @@ def models():
 @app.post("/v1/generate", response_model=GenerateResponse, responses={
     501: {"description": "MODEL_MODE is not a known generator"},
     502: {"description": "The model is unreachable or wrote no valid script"},
-    429: {"description": "Too many generate calls from this IP; see the Retry-After header"}})
+    429: {"description": "Too many generate calls from this IP; see the Retry-After header"},
+    422: {"description": "Invalid brief, or a brief the content filter refuses"}})
 def generate(brief: Brief, request: Request):  # body validated against Brief -> 422 if bad
     """Write serving.n_candidates scripts, return the best serving.n_variants, best first.
 
@@ -176,6 +197,15 @@ def generate(brief: Brief, request: Request):  # body validated against Brief ->
     log = _log_fields(request)  # the brief's options only, never its free text
     log.update(model=model_client.model_name(), tone=brief.tone, length_s=brief.length_s,
                optimize_for=brief.optimize_for, candidates_requested=app.state.n_candidates)
+    # Content filter, before the rate limit and any model work. The log records the
+    # category only, never the words (same rule as the brief's free text above).
+    cf = getattr(app.state, "content_filter", None) or _load_content_filter()
+    blocked = brief_blocked(cf, brief)
+    if blocked:
+        log["content_blocked"] = blocked
+        raise HTTPException(status_code=422, detail=(
+            f"this brief cannot be used: it contains {', '.join(blocked)} content. "
+            "Please rephrase it."))
     # Checked before any model work, and only for valid bodies (a 422 never gets here).
     peer = request.client.host if request.client else None
     wait_s = app.state.generate_limit.check(client_ip(request.headers, peer))
