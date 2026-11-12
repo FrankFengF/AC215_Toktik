@@ -15,7 +15,7 @@ Changes since Milestone 2, by MS3 requirement. Rows marked *in progress* are not
 
 | MS3 requirement | What changed since MS2 | Where |
 |---|---|---|
-| 1. Experiment tracking (W&B) and serverless training on Vertex AI | Final scorer (TF-IDF + frozen MiniLM ridge) trained as a Vertex AI custom job; config, metrics, the 14-config comparison table and the model are logged to W&B | [Cloud training](#cloud-training-m33), [config/vertex_scorer.yaml](config/vertex_scorer.yaml), [src/scorer/tracking.py](src/scorer/tracking.py); screenshots [docs/ms3/screenshots/](docs/ms3/screenshots/); W&B project [scriptcue-scorer](https://forge.coreweave.com/wandb/krystalqjx-harvard-university/scriptcue-scorer) |
+| 1. Experiment tracking (W&B) and serverless training on Vertex AI | Final scorer (TF-IDF + frozen MiniLM ridge) trained as a Vertex AI custom job; config, metrics, the 14-config comparison table and the model are logged to W&B | [Cloud training](#cloud-training-m33), [config/vertex_scorer.yaml](config/vertex_scorer.yaml), [src/scorer/tracking.py](src/scorer/tracking.py); screenshots [docs/ms3/screenshots/](docs/ms3/screenshots/); W&B project [scriptcue-scorer](https://forge.coreweave.com/wandb/krystalqjx-harvard-university/scriptcue-scorer) (team-only) |
 | 2. Serverless deployment (Cloud Run) | Three Cloud Run services: the public app and API, and a private model server (Ollama, zero-shot Qwen3.5-2B 4-bit) called with the API's own identity token. Each brief: 3 candidates generated on CPU (8 vCPU), scored and returned best first (5 → best 3 once a GPU is available). Least-privilege service accounts, a per-IP rate limit, smoke tests against the live URLs (9/9) | [Serving on Cloud Run](#serving-on-cloud-run-m37m39), [docs/deploy.md](docs/deploy.md), [src/model_server/](src/model_server/), [Makefile](Makefile); app https://scriptcue-web-389187412016.us-central1.run.app; screenshot [docs/ms3/screenshots/cloud_run_services.jpg](docs/ms3/screenshots/cloud_run_services.jpg) |
 | 3. ML workflow on Vertex AI Pipelines | New pipeline: preprocess → train scorer → evaluate gate, from the raw data in GCS | [Vertex AI pipeline](#vertex-ai-pipeline-m36), [src/workflow/](src/workflow/) |
 | 4. Production monitoring | One structured log line per API request (valid candidates, JSON failures, decode speed, model and scoring time, best score, rate limiting), 8 log-based metrics and a 12-tile Cloud Monitoring dashboard next to Cloud Run's own metrics (instances, billable time, GPU, cold starts), all kept as files | [docs/monitoring.md](docs/monitoring.md), [config/monitoring/](config/monitoring/), [src/api_service/request_log.py](src/api_service/request_log.py); screenshots [dashboard](docs/ms3/screenshots/monitoring_dashboard.jpg), [logs](docs/ms3/screenshots/monitoring_logs.jpg) |
@@ -219,7 +219,8 @@ leaves `scorer/v1/` untouched. CPU only: about 24 minutes from submit to finish 
 `n1-standard-4`, 22 of them training.
 
 Recorded run: job `scorer-full-69e9ca4` at commit `69e9ca4`, W&B run
-[`9y828ihj`](https://forge.coreweave.com/wandb/krystalqjx-harvard-university/scriptcue-scorer/runs/9y828ihj) in project [`scriptcue-scorer`](https://forge.coreweave.com/wandb/krystalqjx-harvard-university/scriptcue-scorer).
+[`9y828ihj`](https://forge.coreweave.com/wandb/krystalqjx-harvard-university/scriptcue-scorer/runs/9y828ihj) in project [`scriptcue-scorer`](https://forge.coreweave.com/wandb/krystalqjx-harvard-university/scriptcue-scorer)
+(team-only: the organization does not allow public W&B projects; screenshots below).
 
 ![W&B run 9y828ihj: finished on a Vertex AI training worker (hostname cmle-training-...)](docs/ms3/screenshots/wandb_run_overview.png)
 
