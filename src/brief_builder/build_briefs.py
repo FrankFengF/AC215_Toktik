@@ -12,7 +12,12 @@ Outputs: briefs/<version>/briefs.jsonl        one BriefRecord per line
          briefs/<version>/failed.jsonl        one row per video that never passed
          briefs/<version>/stats.json          validity, fidelity, tokens, cost
          briefs/<version>/review_sample.jsonl 30 rows for the manual check
+         briefs/<version>/filtered.jsonl      videos the content filter kept from the LLM
          briefs/<version>/manifest.json
+Content filter: before sampling, every video's caption, hashtags and transcript go
+         through shared/content_filter.py (config `content_filter`). A blocking hit
+         skips the video, so its text is never sent to a cloud LLM; emails, phone
+         numbers, URLs and @handles are masked in what is sent.
 Run:     BRIEF_BUILDER_MODE=mock uv run --project src/brief_builder \
              python src/brief_builder/build_briefs.py
          make briefs                      (Gemini; costs money, not in `make pipeline`)
@@ -53,10 +58,12 @@ from brief_builder.prompts import parse_payload
 from brief_builder.sampling import (
     apply_duration_band,
     filter_latin_script,
+    screen_content,
     select_videos,
 )
 from brief_builder.scripts import build_script, fidelity
 from shared.config import data_version, load_config, sample_n
+from shared.content_filter import ContentFilter
 from shared.io_utils import data_path, exists, read_jsonl, write_json, write_jsonl
 from shared.manifest import build_manifest, write_manifest
 from shared.observed_score import add_observed_scores
@@ -67,6 +74,7 @@ BRIEFS_FILE = "briefs.jsonl"
 FAILED_FILE = "failed.jsonl"
 STATS_FILE = "stats.json"
 REVIEW_FILE = "review_sample.jsonl"
+FILTERED_FILE = "filtered.jsonl"
 SPLITS = ("train", "val", "test")
 
 
@@ -85,6 +93,9 @@ def choose_videos(df, cfg, rng):
     banded, band_info = apply_duration_band(scored, cfg_bb["duration_bands"])
     banded, script_info = filter_latin_script(
         banded, float(cfg_bb.get("min_latin_word_fraction", 0.5)))
+    # Content screen: before sampling (skipped videos must not eat the quotas) and
+    # before any generator call (nothing that fails it is ever sent to the cloud).
+    banded, skipped, filter_info = screen_content(banded, ContentFilter.from_config(cfg))
 
     quotas = {"train": int(cfg_bb["n_train"]), "val": int(cfg_bb["n_val"]),
               "test": int(cfg_bb["n_test"])}
@@ -102,8 +113,11 @@ def choose_videos(df, cfg, rng):
         picked.append(chosen)
         sample_info[split] = info
     out = pd.concat(picked) if picked else banded.iloc[:0]
+    # "content_filter_skipped" is written to filtered.jsonl by main() and removed
+    # from the info before it goes into the manifest.
     return out, metrics, {"observed_score": score_info, "duration_band": band_info,
-                          "latin_script_filter": script_info,
+                          "latin_script_filter": script_info, "content_filter": filter_info,
+                          "content_filter_skipped": skipped,
                           "quotas": quotas, "sampling": sample_info}
 
 
@@ -284,6 +298,8 @@ def main():
     df, subset_info = load_modeling_rows(cfg, version)
     rng = np.random.default_rng(int(cfg["split"]["seed"]))
     chosen, metrics, choice_info = choose_videos(df, cfg, rng)
+    skipped = choice_info.pop("content_filter_skipped")
+    skipped_ids = {s["video_id"] for s in skipped}
 
     # ---- resume: keep what previous runs already settled ----
     # Only written briefs count as done. Earlier failures are tried again: on
@@ -292,17 +308,21 @@ def main():
     if not args.fresh:
         if exists(f"{out_dir}/{BRIEFS_FILE}"):
             for raw in latest_by_video(read_jsonl_tolerant(f"{out_dir}/{BRIEFS_FILE}")):
+                # written before the content filter existed, and it would now be skipped
+                if str(raw["video_id"]) in skipped_ids:
+                    continue
                 records.append(BriefRecord.model_validate(raw))
                 done.add(str(raw["video_id"]))
         if exists(f"{out_dir}/{FAILED_FILE}"):
             failures = [f for f in latest_by_video(
                 read_jsonl_tolerant(f"{out_dir}/{FAILED_FILE}"))
-                if str(f["video_id"]) not in done]
+                if str(f["video_id"]) not in done | skipped_ids]
     todo = chosen[~chosen["video_id"].astype(str).isin(done)]
     if args.limit:
         todo = todo.head(args.limit)
     print(f"[brief_builder] mode={mode} version={version} chosen={len(chosen)} "
-          f"already done={len(done)} to do={len(todo)}", flush=True)
+          f"already done={len(done)} to do={len(todo)} "
+          f"content-filter skipped={len(skipped)}", flush=True)
 
     generator = make_generator(cfg_bb, mode)
     rows = [r for _, r in todo.iterrows()]
@@ -357,12 +377,14 @@ def main():
     rows_out = [r.model_dump() for r in records]
     write_jsonl(rows_out, f"{out_dir}/{BRIEFS_FILE}")
     write_jsonl(failures, f"{out_dir}/{FAILED_FILE}")
+    write_jsonl(skipped, f"{out_dir}/{FILTERED_FILE}")   # video_id, split, categories only
     review_n = min(int(cfg_bb.get("review_sample_n", 30)), len(rows_out))
     picks = np.random.default_rng(int(cfg["split"]["seed"])).choice(
         len(rows_out), size=review_n, replace=False) if review_n else []
     write_jsonl([rows_out[i] for i in sorted(picks)], f"{out_dir}/{REVIEW_FILE}")
 
     stats = summarise(records, failures, cfg_bb, len(records) + len(failures))
+    stats["content_filter"] = choice_info["content_filter"]
     write_json(stats, f"{out_dir}/{STATS_FILE}")
 
     params = {k: cfg_bb[k] for k in cfg_bb if k != "cost_per_1m_tokens"}
@@ -370,7 +392,7 @@ def main():
         stage="brief_builder", data_version=version, input_version=f"processed/{version}",
         params={**params, "mode": mode, "model": generator.name},
         row_counts={**stats["by_split"], "written": len(records), "failed": len(failures)},
-        output_files=[BRIEFS_FILE, FAILED_FILE, STATS_FILE, REVIEW_FILE],
+        output_files=[BRIEFS_FILE, FAILED_FILE, STATS_FILE, REVIEW_FILE, FILTERED_FILE],
         extra={"modeling_subset": subset_info, **choice_info,
                # SFT trains on split == "train" only. val/test rows exist so M2.8 can
                # build pair-validation sets from creators SFT never saw; carving val

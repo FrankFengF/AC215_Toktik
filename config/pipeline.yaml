@@ -76,6 +76,21 @@ modeling_subset:
   require_transcript: true
   min_transcript_words: 15        # plan 3.4's original floor; shorter cannot be split into hook/scenes/CTA
 
+# ---- Content filter (shared/content_filter.py) -------------------------------
+# Applied by brief_builder BEFORE any text leaves for a cloud LLM, and by api_service
+# to user briefs. Term lists: src/shared/content_filter_terms.yaml (shipped with the
+# code so Cloud Run has them). docs/decisions.md 2026-11-11.
+content_filter:
+  enabled: true
+  # A hit in any of these: brief_builder skips the video (never sent; listed in
+  # briefs/<version>/filtered.jsonl), api_service answers 422.
+  block: [sexual, hate, extremism, self_harm, hard_drugs]
+  # Counted in stats.json only. Everyday swearing is common in TikTok speech, and
+  # dropping it would bias the training data toward polished videos.
+  count_only: [profanity]
+  # Masked in the caption and transcript sent to the LLM ([EMAIL], [URL], ...).
+  redact: [email, phone, url, handle]
+
 # ---- M2.7 brief_builder ------------------------------------------------------
 # Reads processed/<version>/modeling.parquet through shared/subset.py, then applies
 # its OWN duration filter on top (recorded in its manifest). See docs/decisions.md

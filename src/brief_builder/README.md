@@ -61,7 +61,36 @@ make briefs ARGS="--limit 20"     # then --limit 200, then no limit
 | `failed.jsonl` | one row per video that never passed, with the last error |
 | `stats.json` | validity rate, fidelity quantiles, token counts and the cost estimate |
 | `review_sample.jsonl` | 30 rows (fixed seed) for the manual check the plan asks for |
+| `filtered.jsonl` | one row per video the content filter kept from the LLM: `video_id`, `split`, `categories` (never the matched words) |
 | `manifest.json` | lineage, every parameter, and the baselines M2.8 must reuse |
+
+## Content filter: what is screened before anything is sent to the LLM
+
+Before sampling, every video's caption, hashtags and transcript go through
+`shared/content_filter.py` (policy in `config/pipeline.yaml` `content_filter:`, term lists
+in `src/shared/content_filter_terms.yaml`):
+
+- **Blocking categories** (`sexual`, `hate`, `extremism`, `self_harm`, `hard_drugs`): the
+  video is skipped. Its text is never sent to Gemini (or any other generator), and it is
+  listed in `filtered.jsonl`. Skipping happens before sampling, so the split quotas are
+  still filled.
+- **Count-only** (`profanity`): reported in `stats.json`, nothing else. Everyday swearing
+  is common in TikTok speech; dropping it would bias the data toward polished videos.
+- **Personal data**: emails, phone numbers, URLs and @handles in the caption and the
+  transcript are replaced by `[EMAIL]`, `[PHONE]`, `[URL]`, `[HANDLE]` in what is sent.
+  The fidelity check compares the script with this masked transcript, i.e. exactly the
+  text the model saw. Hashtags are screened but not masked (the Script reuses them).
+
+Matching is whole-word, case-insensitive, and tolerant of repeated letters, single
+separators and digit swaps (`p0rn`, `p.o.r.n`, `poooorn`); only a plural `s` is allowed as
+a suffix. On the v1 modeling subset (8,919 rows) it skips 193 videos (hate 160, sexual 14,
+self_harm 12, hard_drugs 7), counts profanity in 1,470 and masks 2,229 handles, 20 URLs and
+4 emails. Limits: a word list misses paraphrase and context and only knows English; the
+cloud model's own safety filter still runs after it.
+
+`briefs/v1` was generated before this filter existed: 128 of its 5,890 rows would be skipped
+today. Regenerate into a new version (`DATA_VERSION=v2`) rather than resuming v1, so the
+change is visible in the lineage (docs/decisions.md 2026-11-11).
 
 ## What the design is, and why
 
@@ -261,7 +290,8 @@ root README.
 | `prompts.py` | the Gemini request, its response schema, and reading the answer |
 | `generators.py` | `mock` and `gemini` backends behind one interface |
 | `scripts.py` | segments → `Script`, the timing, and the fidelity measures |
-| `sampling.py` | duration band, language filter, creator cap, stratified sample |
+| `sampling.py` | duration band, language filter, content filter, creator cap, stratified sample |
 
-Shared code it relies on: `shared/subset.py` (which rows a model may learn from),
+Shared code it relies on: `shared/content_filter.py` (what may be sent to the LLM),
+`shared/subset.py` (which rows a model may learn from),
 `shared/observed_score.py` (the label recipe), `shared/schemas.py` (`BriefRecord`).

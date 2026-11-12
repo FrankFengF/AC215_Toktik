@@ -1,0 +1,92 @@
+# Term lists for src/shared/content_filter.py.
+#
+# Shipped next to the code (not in config/) so every image that copies `shared/` has
+# it, including Cloud Run, which has no config mount. WHICH categories block and
+# what gets redacted is policy and lives in config/pipeline.yaml `content_filter:`.
+#
+# Matching (see content_filter.py): whole words only ("class" never matches "ass"),
+# case-insensitive, tolerant of repeated letters ("fuuuck"), single separators
+# between letters ("p.o.r.n"), common digit/symbol swaps ("p0rn", "$ex") and
+# a plural "s". Other inflections must be listed ("retarded"): a free suffix list
+# turned "spic" into "spices" / "spicing". Multi-word terms match with any
+# whitespace or hyphen between the words.
+#
+# Terms are kept specific on purpose: a generic word ("kill", "shoot", "high")
+# would drop thousands of harmless TikTok videos ("this serum kills acne").
+
+sexual:
+  - porn
+  - porno
+  - pornography
+  - pornhub
+  - xxx
+  - nudes                # not "nude": "nude lipstick" is everyday beauty content
+  - onlyfans
+  - blowjob
+  - handjob
+  - rimjob
+  - deepthroat
+  - gangbang
+  - hentai
+  - sex tape
+  - camgirl
+  - escort service
+
+hate:
+  - nigger
+  - nigga
+  - faggot
+  - fag
+  - retard
+  - retarded
+  - chink
+  - spic
+  - kike
+  - wetback
+  - tranny
+  - gook
+  - raghead
+  - towelhead
+  - coon
+
+extremism:
+  - heil hitler
+  - white power
+  - sieg heil
+
+self_harm:
+  - suicide
+  - kill myself
+  - kill yourself
+  - kys
+  - self harm
+  - cut myself
+  - want to die
+
+hard_drugs:
+  - cocaine
+  - heroin
+  - fentanyl
+  - meth
+  - methamphetamine
+  - crack cocaine
+  - ketamine
+
+# Everyday swearing. Common in TikTok speech and harmless to send to a model, so
+# config/pipeline.yaml only COUNTS it by default (content_filter.count_only).
+profanity:
+  - fuck
+  - fucking
+  - fucked
+  - motherfucker
+  - shit
+  - bitch
+  - asshole
+  - bastard
+  - damn
+  - dick
+  - pussy
+  - cock
+  - cunt
+  - whore
+  - slut

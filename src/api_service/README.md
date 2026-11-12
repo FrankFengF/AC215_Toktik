@@ -10,7 +10,11 @@ FastAPI service the frontend calls. Port 9000; interactive docs at `http://local
 | `POST /v1/score` | `ScoreRequest`: `script` (a `Script`) + `optimize_for` (default `shares`) | `ScoreResponse`: the same `VariantScore` `/v1/generate` attaches to that script, plus `scorer` and `latency_ms`. 503 without a usable scorer |
 
 All request and response models are in `shared/schemas.py`; invalid bodies get a 422 that names
-the field.
+the field. `/v1/generate` also answers 422 when a free-text field of the brief (`product`,
+`product_details`, `target_audience`, `tone_custom`) hits a blocking category of the content
+filter (`shared/content_filter.py`, policy in config `content_filter:`), before the rate limit
+and any model work. The request log records the category (`content_blocked`), never the text.
+Everyday swearing is not refused (count-only).
 
 - `model_client.py`: where scripts come from. `MODEL_MODE=mock` (default) returns sample output:
   templates filled from the brief (tone, length and optimize-for each change it); `local` asks an
