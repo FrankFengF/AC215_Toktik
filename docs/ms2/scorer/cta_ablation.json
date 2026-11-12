@@ -1,0 +1,392 @@
+{
+  "data_version": "v1",
+  "seed": 42,
+  "git_commit": "8869a5d",
+  "split": "test",
+  "row_counts": {
+    "train": 7270,
+    "test": 839
+  },
+  "cta_patterns": {
+    "share": "\\bshare (this|it)\\b|\\bsend (this|it) to\\b|\\brepost (this|it)\\b|\\bshare (it )?with (a friend|your|someone|everyone)\\b",
+    "tag": "\\btag (a|your|someone|somebody|them|a friend|your friends?)\\b",
+    "comment": "\\bcomment (below|down|if|your|\\w+ for)\\b|\\bin the comments?\\b|\\bdrop (a|your) \\w+ below\\b|\\blet me know (in the comments|below|what you think|if you)\\b",
+    "follow": "\\bfollow (me|us|for|along|my)\\b|\\bhit (the|that) follow\\b",
+    "like": "\\b(smash|hit|double tap|tap) (that |the )?(like|heart)\\b|\\blike (this video|the video|and (follow|share|subscribe))\\b",
+    "subscribe": "\\bsubscribe\\b",
+    "save": "\\bsave (this|it)\\b",
+    "link": "\\blink in (my |the )?bio\\b|\\bclick (the|my) link\\b|\\buse (my )?code\\b",
+    "more": "\\bpart (2|two)\\b|\\bfollow for more\\b",
+    "retention": "\\bdon'?t (skip|scroll)\\b|\\bwatch (till|until|to) the end\\b"
+  },
+  "results": {
+    "0_prevalence": {
+      "train": {
+        "videos_with_cta": 0.0338,
+        "by_category": {
+          "share": 0.0051,
+          "tag": 0.0004,
+          "comment": 0.0117,
+          "follow": 0.0114,
+          "like": 0.003,
+          "subscribe": 0.0012,
+          "save": 0.0018,
+          "link": 0.0021,
+          "more": 0.0066,
+          "retention": 0.0008
+        }
+      },
+      "test": {
+        "videos_with_cta": 0.0334,
+        "by_category": {
+          "share": 0.0107,
+          "tag": 0.0,
+          "comment": 0.0095,
+          "follow": 0.006,
+          "like": 0.0048,
+          "subscribe": 0.0012,
+          "save": 0.0012,
+          "link": 0.0,
+          "more": 0.0036,
+          "retention": 0.0
+        }
+      },
+      "test_pairs": {
+        "n": 462,
+        "cta_on_either_side": 0.0952,
+        "cta_on_one_side": 0.0779
+      }
+    },
+    "1_pair_split": {
+      "all": {
+        "wc_pair": 0.5758,
+        "ci95": [
+          0.5417,
+          0.6126
+        ],
+        "per_metric": {
+          "likes": 0.5346,
+          "comments": 0.5931,
+          "shares": 0.5996
+        },
+        "n_pairs": 462
+      },
+      "no_cta": {
+        "wc_pair": 0.5686,
+        "ci95": [
+          0.5311,
+          0.6036
+        ],
+        "per_metric": {
+          "likes": 0.5239,
+          "comments": 0.5885,
+          "shares": 0.5933
+        },
+        "n_pairs": 418
+      },
+      "any_cta": {
+        "wc_pair": 0.6439,
+        "ci95": [
+          0.5075,
+          0.7222
+        ],
+        "per_metric": {
+          "likes": 0.6364,
+          "comments": 0.6364,
+          "shares": 0.6591
+        },
+        "n_pairs": 44
+      }
+    },
+    "2_strip_test": {
+      "cta_removed": {
+        "wc_pair": 0.5729,
+        "ci95": [
+          0.5391,
+          0.6076
+        ],
+        "per_metric": {
+          "likes": 0.5325,
+          "comments": 0.5866,
+          "shares": 0.5996
+        },
+        "n_pairs": 462,
+        "delta": -0.0029,
+        "delta_ci95": [
+          -0.0094,
+          0.0019
+        ]
+      },
+      "random_controls": [
+        {
+          "wc_pair": 0.5765,
+          "ci95": [
+            0.5418,
+            0.6126
+          ],
+          "per_metric": {
+            "likes": 0.5411,
+            "comments": 0.5931,
+            "shares": 0.5952
+          },
+          "n_pairs": 462,
+          "delta": 0.0007,
+          "delta_ci95": [
+            -0.003,
+            0.0052
+          ]
+        },
+        {
+          "wc_pair": 0.5765,
+          "ci95": [
+            0.5419,
+            0.612
+          ],
+          "per_metric": {
+            "likes": 0.5368,
+            "comments": 0.5931,
+            "shares": 0.5996
+          },
+          "n_pairs": 462,
+          "delta": 0.0007,
+          "delta_ci95": [
+            -0.0031,
+            0.0055
+          ]
+        },
+        {
+          "wc_pair": 0.5794,
+          "ci95": [
+            0.5451,
+            0.6163
+          ],
+          "per_metric": {
+            "likes": 0.539,
+            "comments": 0.5952,
+            "shares": 0.6039
+          },
+          "n_pairs": 462,
+          "delta": 0.0036,
+          "delta_ci95": [
+            0.0,
+            0.0098
+          ]
+        }
+      ]
+    },
+    "3_retrain": {
+      "untouched": {
+        "wc_pair": 0.5758,
+        "ci95": [
+          0.5417,
+          0.6126
+        ],
+        "per_metric": {
+          "likes": 0.5346,
+          "comments": 0.5931,
+          "shares": 0.5996
+        },
+        "n_pairs": 462,
+        "alpha": 1.0
+      },
+      "cta_removed": {
+        "wc_pair": 0.5563,
+        "ci95": [
+          0.5156,
+          0.6102
+        ],
+        "per_metric": {
+          "likes": 0.5325,
+          "comments": 0.5736,
+          "shares": 0.5628
+        },
+        "n_pairs": 462,
+        "delta": -0.0195,
+        "delta_ci95": [
+          -0.0476,
+          0.0208
+        ],
+        "alpha": 10.0
+      },
+      "random_control": {
+        "wc_pair": 0.5541,
+        "ci95": [
+          0.5142,
+          0.608
+        ],
+        "per_metric": {
+          "likes": 0.5281,
+          "comments": 0.5693,
+          "shares": 0.5649
+        },
+        "n_pairs": 462,
+        "delta": -0.0216,
+        "delta_ci95": [
+          -0.0473,
+          0.0152
+        ],
+        "alpha": 10.0
+      }
+    },
+    "4_attribution": {
+      "n_cta_features": 19,
+      "n_marker_features": 546,
+      "n_features": 24729,
+      "by_metric": {
+        "likes": {
+          "cta_share_of_decision_mass": 0.0019,
+          "marker_share_of_decision_mass": 0.0277,
+          "top_features": [
+            "me(+)",
+            "here(-)",
+            "this(-)",
+            "when(+)",
+            "go(-)",
+            "about(+)",
+            "my(+)",
+            "for the(-)",
+            "god(+)",
+            "he(+)",
+            "do(-)",
+            "oh no(-)",
+            "hmm(-)",
+            "like(+)",
+            "there(-)"
+          ],
+          "abs_coef_rank": {
+            "share": 17092,
+            "tag": 828,
+            "comment": 2203,
+            "follow": 241
+          }
+        },
+        "comments": {
+          "cta_share_of_decision_mass": 0.0059,
+          "marker_share_of_decision_mass": 0.0202,
+          "top_features": [
+            "just(-)",
+            "all(+)",
+            "was(-)",
+            "god(+)",
+            "how(-)",
+            "re(-)",
+            "if you(+)",
+            "oh(-)",
+            "lot(-)",
+            "if(+)",
+            "absolutely(+)",
+            "yeah(-)",
+            "there(-)",
+            "go(-)",
+            "no(-)"
+          ],
+          "abs_coef_rank": {
+            "share": 1,
+            "tag": 1318,
+            "comment": 2,
+            "follow": 107
+          }
+        },
+        "shares": {
+          "cta_share_of_decision_mass": 0.0029,
+          "marker_share_of_decision_mass": 0.0297,
+          "top_features": [
+            "was(-)",
+            "just(-)",
+            "this(-)",
+            "there(-)",
+            "but(-)",
+            "duet transcript(-)",
+            "are(+)",
+            "duet(-)",
+            "when(+)",
+            "lot(-)",
+            "can(-)",
+            "go(-)",
+            "re not(+)",
+            "at(+)",
+            "away(+)"
+          ],
+          "abs_coef_rank": {
+            "share": 21,
+            "tag": 15830,
+            "comment": 2116,
+            "follow": 2596
+          }
+        }
+      }
+    },
+    "5_format": {
+      "format_identical": {
+        "wc_pair": 0.5728,
+        "ci95": [
+          0.5347,
+          0.6095
+        ],
+        "per_metric": {
+          "likes": 0.5431,
+          "comments": 0.5787,
+          "shares": 0.5964
+        },
+        "n_pairs": 394
+      },
+      "format_differs": {
+        "wc_pair": 0.5931,
+        "ci95": [
+          0.5185,
+          0.6667
+        ],
+        "per_metric": {
+          "likes": 0.4853,
+          "comments": 0.6765,
+          "shares": 0.6176
+        },
+        "n_pairs": 68
+      },
+      "neither_has_on_screen": {
+        "wc_pair": 0.5833,
+        "ci95": [
+          0.5447,
+          0.625
+        ],
+        "per_metric": {
+          "likes": 0.5465,
+          "comments": 0.5959,
+          "shares": 0.6076
+        },
+        "n_pairs": 344
+      },
+      "both_have_on_screen": {
+        "wc_pair": 0.5091,
+        "ci95": [
+          0.4386,
+          0.5877
+        ],
+        "per_metric": {
+          "likes": 0.5091,
+          "comments": 0.4909,
+          "shares": 0.5273
+        },
+        "n_pairs": 55
+      },
+      "markers_neutralised": {
+        "wc_pair": 0.588,
+        "ci95": [
+          0.5503,
+          0.6214
+        ],
+        "per_metric": {
+          "likes": 0.5519,
+          "comments": 0.5909,
+          "shares": 0.6212
+        },
+        "n_pairs": 462,
+        "delta": 0.0123,
+        "delta_ci95": [
+          -0.0029,
+          0.024
+        ]
+      }
+    }
+  }
+}

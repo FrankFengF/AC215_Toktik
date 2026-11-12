@@ -48,14 +48,11 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
 - [ ] **M2.9** Baseline 1: engagement scorer
   - [x] Merged into `src/scorer/` on shared config/io/manifest; grouped-CV ridge alpha — 2026-10-18, results in docs/ms2/scorer/
   - [x] v1 (TF-IDF + ridge) is the deployed scorer; results and ladder in `docs/experiments.md` §1
-  - [ ] 🔬 **v2 (fine-tuned encoder) — first version FAILED; cause still open.** Branch
-        `research/M2.9-v2-encoder`, not merged. A vanilla DistilBERT (no hyperparameter search)
-        sits at chance on the within-creator metrics — every interval covers 0.500 — which is the
-        estimand the product depends on. Training loss falls while validation is flat, so it is
-        overfitting, and the run does not separate the candidate explanations (objective, capacity
-        vs signal, domain mismatch, pooling, or the size of the held-out creator base). Write-up:
-        `docs/experiments.md` §2. **v1 (TF-IDF + ridge) stays the scorer. Follow-up runs continue
-        on the research branch and their results are reserved for the MS3 report.**
+  - [x] 🔬 **v2 (fine-tuned encoder) — tried and CLOSED as a negative result.** 14 configurations
+        (DistilBERT; loss ∈ {mse, pairwise ranking, both}; lr ∈ {5e-6, 2e-5, 5e-5}; ±layer freezing;
+        4 epochs; A100) all sit at chance within creator: best encoder 0.516 vs v1 0.576, 4.8x the
+        measured noise floor. Frozen encoders (v3) locate the loss in the representation. Write-ups:
+        `docs/experiments.md` §2, §6, §7; code and notebooks on `research/M2.9-v2-encoder`, not merged.
   - [x] Deployed target variant pinned to `creator_resid` (decisions.md 2026-10-18)
   - [x] Shared modeling subset (transcript ≥ 15 words), rerun in Docker — 2026-10-18, 8,919 rows, results docs/ms2/scorer/
   - [x] Container: src/scorer/Dockerfile, compose service `scorer`, in `make pipeline` after preprocess — 2026-10-18; full v1 run in Docker ~2 min → data/scorer/v1/
@@ -105,7 +102,7 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
 - [x] **M3 final scorer model** — 2026-11-03: TF-IDF + frozen MiniLM ridge, `creator_resid`
       (`scorer.deploy_model: tfidf_minilm`), selected on one composite label (0.2·likes + 0.3·comments
       + 0.5·shares, train percentiles) by random-pair accuracy with within-creator accuracy above
-      chance (decisions.md 2026-11-03; research in notebooks 04/05 on `research/M2.9-v2-encoder`).
+      chance (decisions.md 2026-11-03; `docs/experiments.md` §8–§9; notebooks 04/05 on `research/M2.9-v2-encoder`).
       M2.9's v1 is still trained as the comparison row. `train_scorer.py` logs to W&B (project
       `scriptcue-scorer`) when `WANDB_API_KEY` is set
   - [ ] Retrain `data/scorer/v1` with the final model in Docker, then `dvc add` / `dvc push` / `make upload`
