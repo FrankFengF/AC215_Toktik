@@ -68,6 +68,9 @@ Cloud Monitoring → Dashboards → **ScriptCue serving** (defined in
   outputs per brief; score of the best variant; 5xx / rate-limited / scorer failures; a log panel
   of the API's warnings and errors.
 
+![Dashboard "ScriptCue serving", last day on 2026-11-11: the first four built-in tiles, with the
+`make test-deployed` run on 11-10 evening and the generates on 11-11](ms3/screenshots/monitoring_dashboard.jpg)
+
 ## When something looks wrong
 
 | Question | Look at |
@@ -84,6 +87,9 @@ resource.type="cloud_run_revision" resource.labels.service_name="scriptcue-api" 
 resource.type="cloud_run_revision" resource.labels.service_name="scriptcue-api" severity>=ERROR
 resource.type="cloud_run_revision" resource.labels.service_name="scriptcue-api" jsonPayload.request_id="<id from X-Request-ID>"
 ```
+
+![Logs Explorer, first query, last day on 2026-11-11: 7 generate lines, one 422 (the invalid
+brief sent by `make test-deployed`)](ms3/screenshots/monitoring_logs.jpg)
 
 ## Setup
 

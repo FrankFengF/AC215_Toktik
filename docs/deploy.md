@@ -31,6 +31,9 @@ All three scale to zero (`min_instances: 0`). Live URLs:
 Cloud Run also answers on an older URL per service (`https://<service>-zhtzjt6mea-uc.a.run.app`);
 both work, and the API's CORS list allows the frontend on both.
 
+![Cloud Run overview on 2026-11-11: the three services in us-central1, and instances over the last
+7 days](ms3/screenshots/cloud_run_services.jpg)
+
 ## Before the first deploy
 
 - `gcloud auth login` with your own account (`roles/editor` is enough for deploys). The one-time
