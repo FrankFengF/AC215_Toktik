@@ -23,7 +23,10 @@ Changes since Milestone 2, by MS3 requirement. Rows marked *in progress* are not
 
 Other MS3 changes: the final scorer model and its composite metric ([src/scorer/README.md](src/scorer/README.md);
 why this model was chosen: [docs/ms3/scorer_selection.md](docs/ms3/scorer_selection.md);
-the research runs are in W&B project `scriptcue-scorer`), the brief generator (below), and the
+the research runs are in W&B project `scriptcue-scorer`, screenshots
+[runs](docs/ms3/screenshots/wandb_research_runs.png),
+[trade-off plot](docs/ms3/screenshots/wandb_research_tradeoff.png),
+[comparison table](docs/ms3/screenshots/wandb_research_summary_table.png)), the brief generator (below), and the
 decisions behind the re-scoped plan ([docs/decisions.md](docs/decisions.md)).
 
 ### Brief generator: Harvard HPC and a content filter

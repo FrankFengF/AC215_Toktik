@@ -192,7 +192,15 @@ creators with a creator-weighted `wc_pair`.
 composed.
 Ridge α and the dense-block scale were chosen by GroupKFold on train. The MLP and fine-tuned
 DistilBERT early-stop on 10% of train creators, so val stays untouched. Null bands come from 300
-shuffles. Runs are logged in W&B project `scriptcue-scorer`, group `v5-two-acc-*`.
+shuffles. Runs are logged in W&B project `scriptcue-scorer`, group `v5-two-acc-*`. The project is
+team-only, so the runs are shown below: one run per trained model, plus a `summary` run that holds
+the v5 comparison table and the trade-off plot.
+
+![W&B project scriptcue-scorer: v5 runs tagged M2.9 / composite, one per model (fine-tuned DistilBERT, frozen MiniLM MLP, ...) plus the summary run](screenshots/wandb_research_runs.png)
+
+![W&B summary run (tags M2.9, composite, summary, v5): random-pair accuracy (x) against within-creator accuracy (y) on val and test; colour = rung, circle = raw, square = creator_resid, dashed lines = null 97.5%](screenshots/wandb_research_tradeoff.png)
+
+![W&B summary run: v5 comparison table, val / test wc_pair and rand_pair per rung and target, with seed SDs for fine-tuned DistilBERT (first 6 of 15 rows)](screenshots/wandb_research_summary_table.png)
 
 TF-IDF + MiniLM came back because the earlier concatenation (2.3) let the standardised dense block
 dominate the shared α. v4 scales that block down, with the scale chosen in CV from 0.01 / 0.03 / 0.1.
@@ -241,7 +249,7 @@ defensible choice. Against v1 (row 8), the gain is +0.011 / +0.009 `rand_pair` a
 | experiment entries | `docs/experiments.md` §2 (vanilla), §6 (sweep), §7 (frozen), §8 (composite), §9 (selection) |
 | results | `docs/ms2/scorer/bert/` (vanilla, sweep, v3), `docs/ms2/scorer/composite/v4_results.json`, `v5_results.json` |
 | notebooks 02–05, `train_scorer_bert.py` | branch `research/M2.9-v2-encoder` (not merged) |
-| runs | W&B project `scriptcue-scorer`, groups `v4-composite-*`, `v5-two-acc-*` |
+| runs | W&B project `scriptcue-scorer`, groups `v4-composite-*`, `v5-two-acc-*`; screenshots `docs/ms3/screenshots/wandb_research_*.png` |
 | deployed model | `src/scorer/` (`scorer.deploy_model: tfidf_minilm`) |
 
 The val/test diagnostics in 4.5 come from a one-off analysis on `processed/v1` and
