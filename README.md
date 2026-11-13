@@ -49,8 +49,9 @@ fine-tuned on (SFT). Two changes since MS2:
   sent to Gemini or any other generator, and emails, phone numbers, URLs and @handles are
   masked in what is sent. Skipped videos are listed in `briefs/<version>/filtered.jsonl`
   (category only, never the words). The same filter makes `POST /v1/generate` refuse such a
-  brief with a 422. On v1 it would skip 193 of 8,919 modeling rows, so the next brief run
-  writes `briefs/v2`. Details: [src/brief_builder/README.md](src/brief_builder/README.md#content-filter-what-is-screened-before-anything-is-sent-to-the-llm),
+  brief with a 422 (in the code on `main`; the deployed API, `a64bf21`, predates the filter and
+  gets it with the next `make deploy-api`). On v1 it would skip 193 of 8,919 modeling rows, so
+  the next brief run writes `briefs/v2`. Details: [src/brief_builder/README.md](src/brief_builder/README.md#content-filter-what-is-screened-before-anything-is-sent-to-the-llm),
   [docs/decisions.md](docs/decisions.md) (2026-11-11); tests:
   [tests/unit/test_content_filter.py](tests/unit/test_content_filter.py).
 
@@ -373,6 +374,11 @@ browser ──> scriptcue-web    public   nginx + the React app
                └──> scriptcue-model   private  Ollama, qwen3.5:2b-q4_K_M weights in the image
 ```
 
+**CPU only for now.** The model server runs on Cloud Run CPU (8 vCPU), so a brief takes 1–1.5
+min. Getting a GPU is in progress: the first Cloud Run L4 quota request was denied on
+2026-11-10. With a GPU, the same image runs on one L4 (`serving.model_server.gpu: 1`) and
+generates 5 candidates per brief instead of 3.
+
 - **One brief:** the API asks the model server for 3 scripts in parallel, each decoded under the
   `Script` JSON schema (2–5 scenes, minified), retries an invalid one once, scores the valid ones
   with the scorer and returns them best first. On a GPU it would generate 5 and return the best
@@ -395,6 +401,29 @@ browser ──> scriptcue-web    public   nginx + the React app
   [docs/ms3/screenshots/api_curl.jpg](docs/ms3/screenshots/api_curl.jpg).
 - **Deploy, roll back, costs:** [docs/deploy.md](docs/deploy.md). **Monitoring:**
   [docs/monitoring.md](docs/monitoring.md).
+
+**Example calls** (public, no key; `/v1/generate` takes 1–1.5 min on CPU):
+
+```bash
+API=https://scriptcue-api-389187412016.us-central1.run.app
+curl $API/health
+curl $API/v1/models
+curl -X POST $API/v1/generate -H "Content-Type: application/json" \
+  -d '{"product": "Cold brew coffee", "target_audience": "college students", "length_s": 30}'
+```
+
+The response has `variants` (best first: each a `Script` with hook, scenes, CTA and hashtags,
+plus its `score`), `model`, `scorer`, `candidates` and `latency_ms`. All fields: `/docs` or
+[src/api_service/README.md](src/api_service/README.md).
+
+**Deploy or redeploy** (first-time setup, rollback and costs: [docs/deploy.md](docs/deploy.md)):
+
+```bash
+make push-model push-api GIT_COMMIT=<sha>   # on the dev VM (amd64), images tagged with the commit
+make push-web                               # on a laptop
+make deploy-model deploy-api deploy-web     # first time: make deploy-setup after deploy-model
+make test-deployed                          # 9 smoke tests against the live URLs
+```
 
 
 ## References
