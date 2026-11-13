@@ -22,10 +22,34 @@ Changes since Milestone 2, by MS3 requirement. Rows marked *in progress* are not
 | 5. Working API: documentation and tests | Tests: integration test of preprocess → train → score, unit tests for scorer inputs and W&B tracking; coverage of preprocess 99%, scorer training 95%, scoring 94% (`make coverage`). API: OpenAPI docs served at `/docs`, endpoint reference, unit tests of the new endpoints, the remote model client, the rate limit and the request log, and smoke tests of the deployment | [tests/integration/test_pipeline_stages.py](tests/integration/test_pipeline_stages.py), [tests/unit/test_scorer_helpers.py](tests/unit/test_scorer_helpers.py), [Makefile](Makefile); API: [src/api_service/README.md](src/api_service/README.md), https://scriptcue-api-389187412016.us-central1.run.app/docs (screenshot [docs/ms3/screenshots/api_docs.jpg](docs/ms3/screenshots/api_docs.jpg)), [tests/unit/](tests/unit/), [tests/deployed/](tests/deployed/) |
 
 Other MS3 changes: the final scorer model and its composite metric ([src/scorer/README.md](src/scorer/README.md);
-why this model was chosen: [docs/ms3/scorer_selection.md](docs/ms3/scorer_selection.md)),
-brief_builder with a local Qwen backend and 5,890 briefs in `briefs/v1`
-([src/brief_builder/README.md](src/brief_builder/README.md)), and the decisions behind the
-re-scoped plan ([docs/decisions.md](docs/decisions.md)).
+why this model was chosen: [docs/ms3/scorer_selection.md](docs/ms3/scorer_selection.md);
+the research runs are in W&B project `scriptcue-scorer`), the brief generator (below), and the
+decisions behind the re-scoped plan ([docs/decisions.md](docs/decisions.md)).
+
+### Brief generator: Harvard HPC and a content filter
+
+brief_builder turns real videos into the `(Brief, Script)` pairs the generator will be
+fine-tuned on (SFT). Two changes since MS2:
+
+- **Generated on Harvard HPC, not only Gemini.** Vertex AI Gemini access for the project was
+  restricted twice (2026-10-23 and 2026-11-03), most likely because of caption content. The
+  stage gained a `local` backend (same prompt and response schema, any OpenAI-compatible
+  server), and 5,665 of the 5,890 briefs in `briefs/v1` were written by `Qwen/Qwen3-14B` on
+  vLLM, one A100 80 GB on the **Harvard FASRC Cannon cluster** (Slurm job
+  `src/brief_builder/cluster/run_briefs.sbatch`, ~80 min, no GCP cost). The other 225 are the
+  Gemini rows written before the restriction; every row records which model wrote it.
+  Setup, the exact job, what went wrong and how the data moves to and from the cluster:
+  [src/brief_builder/cluster/README.md](src/brief_builder/cluster/README.md).
+- **A content filter before any text is sent to a model.** `shared/content_filter.py`
+  screens each video's caption, hashtags and transcript before sampling: a video that hits a
+  blocking category (sexual, hate, extremism, self-harm, hard drugs) is skipped and never
+  sent to Gemini or any other generator, and emails, phone numbers, URLs and @handles are
+  masked in what is sent. Skipped videos are listed in `briefs/<version>/filtered.jsonl`
+  (category only, never the words). The same filter makes `POST /v1/generate` refuse such a
+  brief with a 422. On v1 it would skip 193 of 8,919 modeling rows, so the next brief run
+  writes `briefs/v2`. Details: [src/brief_builder/README.md](src/brief_builder/README.md#content-filter-what-is-screened-before-anything-is-sent-to-the-llm),
+  [docs/decisions.md](docs/decisions.md) (2026-11-11); tests:
+  [tests/unit/test_content_filter.py](tests/unit/test_content_filter.py).
 
 ## Milestone 2 deliverables
 
