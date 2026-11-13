@@ -15,6 +15,7 @@ processed/<version>/modeling.parquet  ->  briefs/<version>/briefs.jsonl
 make briefs-mock      # deterministic, no API, no credentials, no cost
 make briefs           # Vertex AI Gemini -- COSTS MONEY, needs ADC (see below)
 # a local open model on a GPU (vLLM / Ollama): see cluster/README.md
+# (how briefs/v1 was made, on Harvard FASRC)
 ```
 
 Without Docker, from the repo root:
@@ -47,7 +48,7 @@ make briefs ARGS="--limit 20"     # then --limit 200, then no limit
 
 | flag / env | effect |
 |---|---|
-| `BRIEF_BUILDER_MODE` | `mock` (default) or `gemini` |
+| `BRIEF_BUILDER_MODE` | `mock` (default), `gemini` (Vertex AI), or `local` (an OpenAI-compatible server: vLLM on a cluster GPU, Ollama on a laptop; `LOCAL_LLM_URL`, `LOCAL_LLM_MODEL`, [cluster/README.md](cluster/README.md)) |
 | `DATA_VERSION` | which `processed/<version>` to read and `briefs/<version>` to write |
 | `SAMPLE_N` | caps each split's quota, for a fast run |
 | `--limit N` | stop after N videos (debugging) |
@@ -200,8 +201,9 @@ a check of the pipeline, not a quality result. The Gemini column is the real mea
 ### The full `briefs/v1` (2026-11-04)
 
 5,890 briefs: 225 from `gemini-3.7-flash` (train only, written before the project was
-restricted) and 5,665 from `Qwen/Qwen3-14B` on one A100 via vLLM, through the indexed prompt
-(docs/decisions.md 2026-11-04). Tracked by `data/briefs/v1.dvc`.
+restricted) and 5,665 from `Qwen/Qwen3-14B` on one A100 80 GB via vLLM on the Harvard FASRC
+Cannon cluster, through the indexed prompt (docs/decisions.md 2026-11-04; the job, its setup
+and what went wrong: [cluster/README.md](cluster/README.md)). Tracked by `data/briefs/v1.dvc`.
 
 | | all | Qwen (5,665) | Gemini (225) |
 |---|---|---|---|
