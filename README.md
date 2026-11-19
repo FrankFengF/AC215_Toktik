@@ -121,6 +121,7 @@ Which data version each container uses:
 | data_ingestion | HF `Shofo/shofo-tiktok-general-small` @ `93625fe8…` | `raw/v1/` | `data/raw/v1.dvc` |
 | preprocess | `raw/v1/` | `processed/v1/{videos,modeling}.parquet` | `data/processed/v1.dvc` |
 | scorer | `processed/v1/modeling.parquet` | `scorer/v1/{model.joblib,metrics.json}` | `data/scorer/v1.dvc` |
+| scorer on Vertex AI (served by the API) | `processed/v1/modeling.parquet` | `scorer/v1-vertex/{model.joblib,metrics.json,manifest.json}` | `data/scorer/v1-vertex.dvc` |
 | brief_builder | `processed/v1/modeling.parquet` | `briefs/v1/` | — |
 | preference_builder | `briefs/v1/` | `prefs/v1/{shares,comments}/` | — |
 
