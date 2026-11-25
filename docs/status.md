@@ -218,6 +218,19 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
 - [ ] M4.5 CI (GitHub Actions)
 - [ ] M4.6 Tests (coverage ≥ 50%)
 - [ ] M4.7 Testing doc, `milestone4` branch, slides
+- [ ] **M4 model track: SFT → DPO** (Kaiyuan; carries over M2.8 preference_builder and M3.2 trainer).
+      Plan, pair recipe and success criteria: `docs/ms4/dpo_plan.md`; decisions.md 2026-11-25.
+      Base `Qwen/Qwen3.5-2B`, LoRA on Colab A100, observed labels only (no scorer in training).
+      Not one of the four MS4 requirements and must not hold them up
+  - [ ] Step 0: smoke test + export gate (50 LoRA steps → merge → GGUF q4_K_M → Ollama with the
+        `Script` schema; chat template and linear-attention checks)
+  - [ ] `src/preference_builder/` → `prefs/v1/` (arm A pairs, arm B chosen rows), manifest, stats, unit tests
+  - [ ] SFT (spoken-text-only loss, LR 1e-4) → `models/sft/<run_id>/`, W&B
+  - [ ] SFT samples for arm B; DPO arms A / B × β {0.05, 0.1, 0.3} → `models/dpo/<run_id>/`, W&B
+  - [ ] Evaluation: held-out reward accuracy + swapped-prompt control (val, then test once);
+        zero-shot / SFT / DPO generation table on 80 test briefs
+  - [ ] Export GGUF; write-up in `docs/experiments.md`. To serve it: prompt v2 and the caption
+        fill after scoring in api_service
 
 ## Milestone 5 — Deployment & final delivery (due 12/11, Showcase 12/10)
 
