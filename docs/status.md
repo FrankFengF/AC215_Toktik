@@ -224,7 +224,13 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
       Not one of the four MS4 requirements and must not hold them up
   - [ ] Step 0: smoke test + export gate (50 LoRA steps → merge → GGUF q4_K_M → Ollama with the
         `Script` schema; chat template and linear-attention checks)
-  - [ ] `src/preference_builder/` → `prefs/v1/` (arm A pairs, arm B chosen rows), manifest, stats, unit tests
+  - [x] `src/preference_builder/` → `prefs/v1/` (arm A pairs, arm B chosen rows), manifest, stats, unit tests
+        — 2026-11-25: built on briefs/v1, arm A 1,001 / 79 / 59 pairs, arm B 1,820 chosen rows, SFT
+        4,549 / 555 rows, 80 eval briefs; `make prefs`; published to `gs://scriptcue-ac215/prefs/v1/`
+        by notebook 06 (not yet run)
+  - [x] Trainer and evaluation code (`src/trainer/`, `config/train_{sft,dpo}.yaml`) and the Colab
+        notebooks `notebooks/06_dpo_step0_gate.ipynb`, `notebooks/07_sft_dpo_colab.ipynb` — 2026-11-25;
+        smoke-tested on CPU with a tiny random model of the real class, not yet on the 2B weights
   - [ ] SFT (spoken-text-only loss, LR 1e-4) → `models/sft/<run_id>/`, W&B
   - [ ] SFT samples for arm B; DPO arms A / B × β {0.05, 0.1, 0.3} → `models/dpo/<run_id>/`, W&B
   - [ ] Evaluation: held-out reward accuracy + swapped-prompt control (val, then test once);

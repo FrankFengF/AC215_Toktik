@@ -59,7 +59,8 @@ deal with this differently.
 ### Arm A (main): real vs real
 
 - The prompt is the **chosen** row's brief, rendered with prompt v2.
-- Both rows have the same `length_s`, so they have the same number of scenes (2 / 3 / 4).
+- Both rows have the same `length_s` **and** the same number of scenes (5% of v1 rows have fewer
+  scenes than their length's usual 2 / 3 / 4).
 - Within-creator pairs: composite gap ≥ 0.2.
 - Cross-creator pairs: TF-IDF cosine ≥ 0.3 on product + details + audience, and composite
   gap ≥ 0.4. Labels are already creator-residualised (shrunk creator mean), and the larger margin
@@ -69,21 +70,28 @@ deal with this differently.
   each scene's `shot`, so the two responses differ only in spoken text. `on_screen_text` is empty
   in both.
 
-Counted on v1 after the content filter (TF-IDF, rough):
+Built by `src/preference_builder/` on v1 (2026-11-25). Rows are dropped first if the content
+filter blocks them (100 / 13 / 14) or if they have a scene count the generation schema cannot
+produce (fewer than 2 scenes: 69 / 12 / 8). Two videos with the same spoken text (one
+trending sound) are never paired.
 
 | | train | val | test |
 |---|---|---|---|
-| within-creator, same length, gap ≥ 0.2 | 345 | 51 | 46 |
-| cross-creator, cos ≥ 0.3, gap ≥ 0.4, ≤ 3 uses | ≈ 1,080 | ≈ 82 | ≈ 39 |
-| **total** | **≈ 1,400** | **≈ 130** | **≈ 85** |
+| rows kept | 4,549 | 555 | 570 |
+| within-creator, gap ≥ 0.2 | 325 | 47 | 43 |
+| cross-creator, cos ≥ 0.3, gap ≥ 0.4, ≤ 3 uses | 676 | 32 | 16 |
+| **arm A total** | **1,001** | **79** | **59** |
 
-The chosen script is the longer one in 51% of train within-creator pairs, so there is no length
-bias. If arm A is too thin, the lever is `briefs/v2`: content-filtered, with the 3-per-creator cap
+The greedy order is within-creator first, then larger margin first. The 3-uses cap is what binds
+cross-creator pairs: a few extreme videos have up to 33 candidates each. An earlier rough count
+(≈ 1,400 / 130 / 85) used an order that maximised the count at the cost of margin. The chosen
+script has more spoken text in 46% of train pairs, so there is no bias towards the longer one.
+Cross-creator similarity is lexical (TF-IDF), so a few pairs share only a word. If arm A is too thin, the lever is `briefs/v2`: content-filtered, with the 3-per-creator cap
 lifted for creators with ≥ 2 videos (train has 26,968 same-creator pairs before that cap).
 
 ### Arm B (second config): real top vs SFT sample
 
-- **Chosen:** a real script whose composite is in the top 40% of its split (≈ 1,850 train rows).
+- **Chosen:** a real script whose composite is in the top 40% of its split (1,820 train rows).
 - **Rejected:** one sample from the SFT model for the **same brief**, with the chosen script's
   hashtags and shots copied in, as in arm A.
 - No scorer is used. The label rests on one stated assumption: a top-engagement real script beats
@@ -102,7 +110,7 @@ pairs are reported once, at the end.
 | LR | **1e-4**, cosine, 3% warmup | ≈ 2e-5 |
 | Epochs | 2 (1 if val loss rises in epoch 2) | 1–2 |
 | Other | loss only on the spoken-text tokens; max length 1024 (prompt ≈ 330 tokens, script p90 ≈ 460) | β ∈ {0.05, 0.1, 0.3} × arm {A, B}; pick on val |
-| Data | train rows after the filter (≈ 4,618) | `prefs/v1/` |
+| Data | train rows after the filters (4,549) | `prefs/v1/` |
 
 Tracking: W&B (team project). Artefacts: `gs://scriptcue-ac215/prefs/v1/` and
 `gs://scriptcue-ac215/models/{sft,dpo}/<run_id>/`. Every run records its git commit, config and
@@ -154,7 +162,7 @@ data versions.
 **Expectations.**
 - A is near certain.
 - B is uncertain. The scorer, a model trained for exactly this, is near chance within a creator,
-  and ≈ 85 test pairs give a 95% CI of about ±0.1.
+  and 59 test pairs give a 95% CI of about ±0.13.
 - If B fails, it is written up as a negative result, as the v2 encoder was. The next lever is more
   pairs (`briefs/v2`).
 

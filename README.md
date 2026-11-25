@@ -122,12 +122,13 @@ Which data version each container uses:
 | preprocess | `raw/v1/` | `processed/v1/{videos,modeling}.parquet` | `data/processed/v1.dvc` |
 | scorer | `processed/v1/modeling.parquet` | `scorer/v1/{model.joblib,metrics.json}` | `data/scorer/v1.dvc` |
 | brief_builder | `processed/v1/modeling.parquet` | `briefs/v1/` | — |
-| preference_builder | `briefs/v1/` | `prefs/v1/{shares,comments}/` | — |
+| preference_builder | `briefs/v1/` | `prefs/v1/{sft,armA,armB_chosen,eval_briefs}/` | — |
+| trainer (Colab) | `prefs/v1/` | `models/{sft,dpo,export}/<run_id>/` | — |
 
 
-`prefs/` has no `likes/`: within a creator the likes rate barely moves (median |Δ| 0.082
-log10, no pair above 10×), so it cannot supply preference pairs — see `docs/experiments.md`
-§4C and `docs/decisions.md` 2026-10-23.
+`prefs/` pairs are labelled on one composite of observed engagement (0.2 likes + 0.3 comments
++ 0.5 shares), not per metric, and never by the scorer. The recipe, counts and the SFT → DPO
+plan are in [docs/ms4/dpo_plan.md](docs/ms4/dpo_plan.md) (decisions.md 2026-11-25).
 
 **Sample version.** `make pipeline-sample` runs the same stages on 500 raw rows (`SAMPLE_N=500`,
 fixed seed) into `<stage>/sample/` instead of `v1/`. `data/raw/sample.dvc` and
