@@ -62,14 +62,22 @@ def test_script_time_order_and_unique_scene_ids():
 
 
 def test_preference_pair_roundtrip():
+    msgs = [{"role": "system", "content": "s"}, {"role": "user", "content": "u"}]
     pair = PreferencePair.model_validate({
-        "prompt": "p", "chosen": "c", "rejected": "r",
-        "meta": {"metric": "shares", "cluster_id": 42, "chosen_vid": "123",
-                 "rejected_vid": "456", "chosen_pct": 0.91, "rejected_pct": 0.12,
-                 "brief_sim": 0.74, "chosen_z": 1.31, "rejected_z": -0.88,
-                 "margin": 2.19, "pair_tier": "within_creator"},
+        "prompt": msgs, "chosen": "c", "rejected": "r", "prompt_swapped": msgs,
+        "meta": {"arm": "A", "split": "train", "chosen_vid": "123", "rejected_vid": "456",
+                 "chosen_creator": "a", "rejected_creator": "b", "chosen_score": 0.81,
+                 "rejected_score": 0.32, "margin": 0.49, "brief_sim": 0.41, "length_s": 30,
+                 "pair_tier": "cross_creator"},
     })
     assert PreferencePair.model_validate_json(pair.model_dump_json()) == pair
+    arm_b = PreferencePair.model_validate({
+        "prompt": msgs, "chosen": "c", "rejected": "r",
+        "meta": {"arm": "B", "split": "train", "chosen_vid": "123", "chosen_creator": "a",
+                 "chosen_score": 0.9, "length_s": 15, "pair_tier": "same_brief",
+                 "sampler": "sft-abc"},
+    })
+    assert arm_b.meta.rejected_vid is None and arm_b.prompt_swapped is None
 
 
 # ---- io_utils + manifest (local mode) ---------------------------------------

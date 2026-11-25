@@ -171,25 +171,31 @@ observed_score:
   estimate_per_split: true        # creators are disjoint across splits
   min_creator_videos_for_adjustment: 2   # below this, `creator_adjusted` is false
 
-# ---- M2.8 preference_builder -------------------------------------------------
+# ---- M2.8 preference_builder (built in M4) ------------------------------------
+# M4 recipe: decisions.md 2026-11-25, docs/ms4/dpo_plan.md section 3. Supersedes the
+# per-metric, MiniLM-cluster recipe of the original plan (never built). Labels are the
+# OBSERVED composite (shared.train_format.composite_pct with scorer.default_weights),
+# never the scorer's prediction. Output: prefs/<version>/{sft,armA,armB_chosen}/.
 preference_builder:
-  embedding_model: sentence-transformers/all-MiniLM-L6-v2
-  n_clusters: 100                 # 50-150, scale with sample size
-  min_brief_similarity: 0.6
-  max_pairs_per_video: 3
+  briefs_version: v1              # reads briefs/<briefs_version>/; refuses a mock run
+  apply_content_filter: true      # drops rows the shared content filter blocks
   seed: 42
-  # Metrics that get preference pairs, in priority order. `likes` is excluded on
-  # purpose: within creator its median |delta| is 0.082 log10 (~1.2x) and not one
-  # pair in train or test differs by 10x -- it would train on noise.
-  # `make scorer-reward-probe` section C; docs/experiments.md section 4C.
-  metrics: [shares, comments]
-  # Minimum gap between chosen and rejected, in SD of the observed score.
-  min_margin_z: 0.5
-  # Within-creator pairs cancel the creator effect exactly (ICC is 0.66-0.75), so
-  # they are preferred; cross-creator pairs additionally need both sides to have
-  # enough videos for the creator mean to mean anything.
-  prefer_within_creator: true
-  cross_creator_min_creator_videos: 3
+  max_pairs_per_video: 3          # a video takes part in at most this many arm-A pairs
+  arm_a:
+    same_length: true             # both rows have the same Brief.length_s (= scene count)
+    within_creator_min_gap: 0.2   # composite pct gap
+    cross_creator_min_gap: 0.4
+    cross_creator_min_cosine: 0.3 # TF-IDF cosine on product + details + audience
+  arm_b:
+    chosen_top_fraction: 0.4      # real scripts in the top 40% of their split's composite
+
+# ---- M4 trainer: SFT -> DPO (src/trainer/, Colab A100) --------------------------
+# Per-run hyperparameters live in config/train_sft.yaml and config/train_dpo.yaml.
+trainer:
+  base_model: Qwen/Qwen3.5-2B
+  base_model_revision: 15852e8c16360a2fea060d615a32b45270f8a8fc   # HF main on 2026-11-25
+  prompt_version: v2              # shared/prompt_template.py
+  models_prefix: models           # gs://<bucket>/models/{sft,dpo}/<run_id>/
 
 # ---- M2.9 scorer -------------------------------------------------------------
 # TF-IDF + multi-output ridge over the engagement.targets log-rates (not the
