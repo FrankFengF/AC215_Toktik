@@ -181,6 +181,7 @@ preference_builder:
   apply_content_filter: true      # drops rows the shared content filter blocks
   seed: 42
   max_pairs_per_video: 3          # a video takes part in at most this many arm-A pairs
+  n_eval_briefs: 80               # test briefs for generation eval, one per creator (M3.4 scope)
   arm_a:
     same_length: true             # both rows have the same Brief.length_s (= scene count)
     within_creator_min_gap: 0.2   # composite pct gap
