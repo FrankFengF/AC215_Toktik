@@ -127,7 +127,7 @@ def test_spoken_token_mask_is_any_overlap():
     assert spoken_token_mask(offsets, spans) == [False, True, True, False, True, False]
 
 
-def test_sft_labels_are_exactly_the_spoken_characters_plus_eot():
+def test_sft_labels_are_exactly_the_spoken_characters_their_closing_quote_and_eot():
     tok = CharTokenizer()
     target = render_target(SCRIPT)
     f = tokenize_sft_row(tok, {"prompt": PROMPT, "completion": target}, max_length=10_000)
@@ -140,7 +140,8 @@ def test_sft_labels_are_exactly_the_spoken_characters_plus_eot():
     spoken = [json.dumps(v, ensure_ascii=False)[1:-1] for v in
               ('Wait, "this" works?', "I tried it for a week.", "café results, no filter",
                "Send this to a friend")]
-    assert trained == "".join(spoken)
+    # each spoken string AND the quote that closes it: the model must learn when to stop
+    assert trained == "".join(s + '"' for s in spoken)
     assert "#skincare" not in trained and "close up" not in trained and "start_s" not in trained
 
 

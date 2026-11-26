@@ -81,6 +81,17 @@ def spoken_spans(target: str) -> list[tuple[int, int]]:
     return spans
 
 
+def loss_spans(target: str) -> list[tuple[int, int]]:
+    """The SFT loss spans: each spoken span extended over its closing quote.
+
+    The token that ENDS a spoken string must carry loss, or the model is never taught when to
+    stop talking. ASR transcripts rarely end in punctuation, so the closing quote is usually
+    its own token ('","' or '"},"'). With the content-only spans, 73% of those tokens carried
+    no loss on v1, and the Step 0 model (2026-11-26) ran its voiceovers to the token limit.
+    """
+    return [(a, b + 1) for a, b in spoken_spans(target)]
+
+
 # -----------------------------------------------------------------------------
 # 3. DPO pairs differ only in spoken text
 # -----------------------------------------------------------------------------

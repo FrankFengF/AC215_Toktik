@@ -5,7 +5,8 @@ Purpose : Step 2 of docs/ms4/dpo_plan.md. LoRA (config/train_sft.yaml) on the la
           linear layers. Each prefs sft row becomes
               chat template(prompt, enable_thinking=False) + completion + <|im_end|>
           with labels -100 everywhere except the completion tokens that overlap
-          shared.train_format.spoken_spans and the end-of-turn token. Rows longer than
+          shared.train_format.loss_spans (spoken text + its closing quote) and the
+          end-of-turn token. Rows longer than
           max_length are dropped and counted. The HF Trainer runs it with a padding collator;
           the loss is normalised by the number of label tokens across gradient accumulation.
           Eval loss on sft/val.jsonl. At the end the adapter is merged into the base

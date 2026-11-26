@@ -104,6 +104,13 @@ def parse_ollama_reply(reply: dict) -> dict:
     }
 
 
+def ollama_error_row(code: int, message: str) -> dict:
+    """A generation row for a request Ollama refused: empty text (so it counts as invalid)."""
+    return {"text": "", "output_tokens": None, "prompt_tokens": None, "decode_s": None,
+            "tok_per_s": None, "total_s": None, "finish_reason": f"error {code}",
+            "ollama_error": message}
+
+
 def _http(url: str, body: dict | None = None, timeout: float = 600) -> dict:
     data = None if body is None else json.dumps(body).encode()
     req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"})
@@ -133,8 +140,12 @@ def generate_ollama(prompts: list[list[dict]], args) -> list[dict]:
         try:
             reply = _http(f"{url}/api/chat", body, args.timeout)
         except urllib.error.HTTPError as e:
-            raise SystemExit(f"Ollama error {e.code} on brief {i}: "
-                             f"{e.read().decode(errors='replace')[:200]}") from e
+            # A per-brief failure (e.g. "token repeat limit reached" on a degenerate model) is
+            # a result, not a crash: record it as an invalid generation and go on.
+            msg = e.read().decode(errors="replace")[:200]
+            out.append({**ollama_error_row(e.code, msg), "seed": args.seed + i})
+            print(f"  {i + 1}/{len(prompts)} Ollama error {e.code}: {msg}", flush=True)
+            continue
         except (urllib.error.URLError, TimeoutError) as e:
             raise SystemExit(f"cannot reach Ollama at {url} ({e}); is `ollama serve` up?") from e
         out.append({**parse_ollama_reply(reply), "seed": args.seed + i})
@@ -300,6 +311,8 @@ def speed_summary(rows: list[dict]) -> dict:
         "pooled_tok_per_s": out_tok / dec_s if dec_s else None,
         "truncated_rate": float(np.mean([r.get("finish_reason") == "length" for r in rows]))
         if rows else None,
+        "error_rate": float(np.mean([str(r.get("finish_reason")).startswith("error")
+                                     for r in rows])) if rows else None,
     }
 
 

@@ -15,6 +15,7 @@ from shared.schemas import Brief, Script
 from shared.train_format import (
     canonical_script,
     composite_pct,
+    loss_spans,
     parse_script,
     render_target,
     share_non_spoken,
@@ -80,6 +81,14 @@ def test_spoken_spans_skip_empty_voiceover_and_ignore_repeats_in_shots():
     assert len(spans) == 3
     assert t[spans[-1][0]:spans[-1][1]] == "Send this to a friend"
     assert t[spans[-1][0] - len('"text":"'):spans[-1][0]] == '"text":"'
+
+
+def test_loss_spans_also_cover_the_closing_quote():
+    # The token that ends a spoken string must carry loss, or the model never learns to stop
+    # talking (Step 0, 2026-11-26: voiceovers ran to the 1024-token limit).
+    t = render_target(SCRIPT)
+    for (a, b), (c, d) in zip(spoken_spans(t), loss_spans(t), strict=True):
+        assert (c, d) == (a, b + 1) and t[d - 1] == '"' and t[c:d - 1] == t[a:b]
 
 
 def test_spoken_spans_rejects_a_foreign_string():

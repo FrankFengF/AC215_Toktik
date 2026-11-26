@@ -14,7 +14,8 @@ Purpose : One definition for sft.py, dpo.py, sample.py, merge.py and export_gguf
               in '<|im_start|>assistant\\n<think>\\n\\n</think>\\n\\n', what Ollama renders for
               think:false;
             - SFT labels are -100 except completion tokens that overlap
-              shared.train_format.spoken_spans, plus the end-of-turn token <|im_end|>;
+              shared.train_format.loss_spans (the spoken text and the quote that closes it),
+              plus the end-of-turn token <|im_end|>;
             - run ids, run.json, optional W&B, GCS upload, resume from the last checkpoint.
           Sections 1-6 import no torch, so tests/unit/test_trainer_data.py runs in the root env;
           section 7 imports torch / transformers / peft inside each function.
@@ -228,14 +229,14 @@ def tokenize_sft_row(tokenizer, row: dict, max_length: int) -> dict | None:
     """One prefs sft/*.jsonl row -> sft_features. The prompt and the completion are tokenized
     apart (the prompt ends in '\\n\\n', so the joint tokenization is the same) to get the
     completion's own character offsets."""
-    from shared.train_format import spoken_spans
+    from shared.train_format import loss_spans
 
     prompt_ids = tokenizer(render_prompt(tokenizer, row["prompt"]),
                            add_special_tokens=False)["input_ids"]
     enc = tokenizer(row["completion"], add_special_tokens=False, return_offsets_mapping=True)
     offsets = [tuple(o) for o in enc["offset_mapping"]]
     return sft_features(prompt_ids, list(enc["input_ids"]), offsets,
-                        spoken_spans(row["completion"]), eot_id(tokenizer), max_length)
+                        loss_spans(row["completion"]), eot_id(tokenizer), max_length)
 
 
 def non_spoken(script: dict) -> dict:

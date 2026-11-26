@@ -541,6 +541,38 @@ def test_eval_generate_ollama_end_to_end(tmp_path, monkeypatch):
     assert gens[0]["prompt_tokens"] == 331 and gens[0]["spoken_text"].startswith("Stop")
 
 
+def test_eval_generate_ollama_keeps_going_after_a_refused_request(tmp_path, monkeypatch):
+    # Step 0, 2026-11-26: Ollama answered 500 "token repeat limit reached" on one brief, and the
+    # whole run stopped. That brief is a failed generation, not a crash.
+    briefs = tmp_path / "test.jsonl"
+    briefs.write_text("".join(json.dumps(r) + "\n" for r in _brief_rows(3)))
+    calls = iter(["ok", "refuse", "ok"])
+
+    def fake_urlopen(req, timeout):
+        if req.full_url.endswith("/api/chat") and next(calls) == "refuse":
+            raise eval_generate.urllib.error.HTTPError(
+                req.full_url, 500, "err", {},
+                io.BytesIO(b'{"error":"prediction aborted, token repeat limit reached"}'))
+        if req.full_url.endswith("/api/tags"):
+            reply = {"models": []}
+        elif req.full_url.endswith("/api/show"):
+            reply = {"parameters": ""}
+        else:
+            reply = {**REPLY, "message": {"role": "assistant", "content": render_target(SCRIPT)}}
+        return io.BytesIO(json.dumps(reply).encode())
+
+    monkeypatch.setattr(eval_generate.urllib.request, "urlopen", fake_urlopen)
+    out = tmp_path / "gen"
+    report = eval_generate.main(["--backend", "ollama", "--ollama-tag", "ft",
+                                 "--ollama-url", "http://fake:11434", "--briefs", str(briefs),
+                                 "--n", "3", "--out", str(out)])
+    assert report["n"] == 3
+    assert report["format"]["schema_valid_rate"] == pytest.approx(2 / 3)
+    assert report["speed"]["error_rate"] == pytest.approx(1 / 3)
+    gens = [json.loads(line) for line in (out / "generations.jsonl").read_text().splitlines()]
+    assert gens[1]["finish_reason"] == "error 500" and "repeat limit" in gens[1]["ollama_error"]
+
+
 def test_build_report_with_scores():
     briefs = _brief_rows(2)
     for b in briefs:
