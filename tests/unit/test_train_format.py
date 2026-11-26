@@ -83,18 +83,11 @@ def test_spoken_spans_skip_empty_voiceover_and_ignore_repeats_in_shots():
     assert t[spans[-1][0] - len('"text":"'):spans[-1][0]] == '"text":"'
 
 
-def test_loss_spans_cover_everything_but_the_hashtag_list():
-    # Step 0, 2026-11-26: every field left out of the loss drifted into transcript (first the
-    # voiceover's closing quote, then on_screen_text). Only the tags themselves stay out.
+def test_loss_spans_cover_the_whole_target():
+    # Step 0, 2026-11-26: every field left out of the loss drifted (voiceover closing quote,
+    # then on_screen_text, then the hashtag list). Nothing is left out any more.
     t = render_target(SCRIPT)
-    spans = loss_spans(t)
-    trained = "".join(t[a:b] for a, b in spans)
-    assert trained == t.replace('"#skincare"', "")
-    for must in ('"on_screen_text":""', '"shot":"talking to camera"', '"start_s":12.0', '"id":2',
-                 "Send this to a friend", '"},"estimated_duration_s":30.0,"hashtags":[', "]}"):
-        assert must in trained
-    no_tags = render_target({**SCRIPT, "hashtags": []})
-    assert loss_spans(no_tags) == [(0, len(no_tags))]
+    assert loss_spans(t) == [(0, len(t))]
     with pytest.raises(ValueError):
         loss_spans(json.dumps(SCRIPT))
 

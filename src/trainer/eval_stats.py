@@ -26,7 +26,7 @@ Purpose : Pure python + numpy (no torch), so every metric is unit-tested in the 
             json_valid / schema_valid, |estimated_duration_s - length_s|, |timeline end -
             length_s| (timeline end = the largest end_s of hook, scenes and CTA), CTA end vs
             length, scene count in [GEN_MIN_SCENES, GEN_MAX_SCENES], hook end <= the brief_builder
-            cap (config brief_builder.max_hook_seconds: 3 s, 6 s for 60 s briefs), 2-5 hashtags
+            cap (config brief_builder.max_hook_seconds: 3 s, 6 s for 60 s briefs), 1-5 hashtags (the generation schema)
             each starting with '#', every on_screen_text empty, start times in order, and the
             output token count when the backend reports it. all_ok = schema valid and every
             check passes, with duration and timeline end within END_TOL_S (1 s) of length_s.
@@ -46,13 +46,19 @@ from datetime import UTC, datetime
 
 import numpy as np
 
-from shared.schemas import GEN_MAX_SCENES, GEN_MIN_SCENES, Script
+from shared.schemas import (
+    GEN_MAX_HASHTAGS,
+    GEN_MAX_SCENES,
+    GEN_MIN_HASHTAGS,
+    GEN_MIN_SCENES,
+    Script,
+)
 from shared.train_format import parse_script
 
 # config brief_builder.max_hook_seconds (a test checks the two agree); callers that have the
 # config pass hook_caps_from_config(cfg) instead.
 DEFAULT_HOOK_CAP_S = {15: 3.0, 30: 3.0, 60: 6.0}
-MIN_HASHTAGS, MAX_HASHTAGS = 2, 5
+MIN_HASHTAGS, MAX_HASHTAGS = GEN_MIN_HASHTAGS, GEN_MAX_HASHTAGS   # the generation schema
 TIME_TOL_S = 0.05  # float slack for "<=" checks on times written with one decimal
 # all_ok also needs the duration and the timeline end within this of length_s
 END_TOL_S = 1.0

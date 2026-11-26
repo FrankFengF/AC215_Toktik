@@ -13,9 +13,9 @@ Purpose : One definition for sft.py, dpo.py, sample.py, merge.py and export_gguf
             - prompts go through the model's chat template with enable_thinking=False, which ends
               in '<|im_start|>assistant\\n<think>\\n\\n</think>\\n\\n', what Ollama renders for
               think:false;
-            - SFT labels are -100 on the prompt and on completion tokens outside
-              shared.train_format.loss_spans (= the hashtag list's contents); every other
-              completion token and the end-of-turn token <|im_end|> carry loss;
+            - SFT labels are -100 on the prompt; every completion token
+              (shared.train_format.loss_spans = the whole target) and the end-of-turn token
+              <|im_end|> carry loss;
             - run ids, run.json, optional W&B, GCS upload, resume from the last checkpoint.
           Sections 1-6 import no torch, so tests/unit/test_trainer_data.py runs in the root env;
           section 7 imports torch / transformers / peft inside each function.

@@ -8,8 +8,7 @@ Purpose : One definition, shared by preference_builder (pairs), the trainer (SFT
               emptied (captions are filled from the voiceover after scoring);
             - spoken_spans: character spans of the spoken text (hook.text, scenes[].voiceover,
               cta.text) inside that string -- what the evaluation normalises by;
-            - loss_spans: what SFT trains on -- the whole target except the hashtag list's
-              contents (decisions.md 2026-11-26);
+            - loss_spans: what SFT trains on -- the whole target (decisions.md 2026-11-26);
             - share_non_spoken: give the rejected script the chosen script's hashtags and shots,
               so a DPO pair differs only in spoken text;
             - composite_pct: the observed composite label of a briefs.jsonl row;
@@ -83,28 +82,19 @@ def spoken_spans(target: str) -> list[tuple[int, int]]:
     return spans
 
 
-HASHTAGS_KEY = '"hashtags":['
-
-
 def loss_spans(target: str) -> list[tuple[int, int]]:
-    """The SFT loss spans: the whole target EXCEPT the contents of the hashtag list.
+    """The SFT loss spans: the whole target. Every character of the JSON carries loss.
 
-    Structure, times, scene ids, every shot, the empty on_screen_text and the spoken text all
-    carry loss; the tags between '"hashtags":[' and the final ']}' do not (5,734 of 5,890 v1
-    rows have one tag, often #fyp), so the model keeps its own tagging and the generation
-    schema bounds the count to 2-5. Two Step 0 runs (2026-11-26) showed why nothing else may
-    be left out: with loss on spoken text only, every untrained string drifted into
-    transcript -- first the voiceover's closing quote was never learned, then on_screen_text
-    (empty in 100% of the data) was filled with transcript until the token limit.
-    `target` must come from render_target (hashtags is the last key, so it ends in ']}').
+    Three Step 0 runs (2026-11-26) showed that any field left out of the loss drifts into
+    transcript: first the voiceover's closing quote (spoken-text-only loss), then
+    on_screen_text, then the hashtag list, whose one real tag per row ended in a '"]}' token
+    the model learned while the 2-5 grammar forbade it. So the real tag is trained too, and the
+    generation schema allows 1-5 tags (decisions.md 2026-11-26).
+    `target` must come from render_target.
     """
-    at = target.rfind(HASHTAGS_KEY)
-    if at < 0 or not target.endswith("]}"):
-        raise ValueError("not a render_target string: no trailing hashtags list")
-    inner_start, inner_end = at + len(HASHTAGS_KEY), len(target) - 2
-    if inner_end <= inner_start:                 # no hashtags: everything carries loss
-        return [(0, len(target))]
-    return [(0, inner_start), (inner_end, len(target))]
+    if json.dumps(json.loads(target), ensure_ascii=False, separators=(",", ":")) != target:
+        raise ValueError("not a render_target string (one line, no spaces between tokens)")
+    return [(0, len(target))]
 
 
 # -----------------------------------------------------------------------------

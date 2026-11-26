@@ -127,7 +127,7 @@ def test_spoken_token_mask_is_any_overlap():
     assert spoken_token_mask(offsets, spans) == [False, True, True, False, True, False]
 
 
-def test_sft_labels_are_the_whole_completion_but_the_hashtags_plus_eot():
+def test_sft_labels_are_the_whole_completion_plus_eot():
     tok = CharTokenizer()
     target = render_target(SCRIPT)
     f = tokenize_sft_row(tok, {"prompt": PROMPT, "completion": target}, max_length=10_000)
@@ -137,8 +137,8 @@ def test_sft_labels_are_the_whole_completion_but_the_hashtags_plus_eot():
     assert f["input_ids"][-1] == EOT and f["labels"][-1] == EOT
     assert all(x == IGNORE for x in f["labels"][:prompt_len])
     trained = "".join(chr(x) for x in f["labels"][:-1] if x != IGNORE)
-    # everything but the tags: structure, times, shots, empty captions and the spoken text
-    assert trained == target.replace('"#skincare"', "")
+    # the whole completion: structure, times, shots, empty captions, spoken text, hashtags
+    assert trained == target
     assert '"on_screen_text":""' in trained and "close up" in trained and "start_s" in trained
 
 

@@ -99,10 +99,10 @@ class Script(BaseModel):
 # Scene count a GENERATED script is held to. Script itself accepts any count >= 1, because
 # brief_builder restructures real videos, which have as many shots as they have.
 GEN_MIN_SCENES, GEN_MAX_SCENES = 2, 5
-# Hashtag count, as both prompts ask. The fine-tuned model is not trained on hashtags (the
-# data has one tag per video), so the grammar is what holds it: a Step 0 model wrote 10 tags,
-# some repeated (decisions.md 2026-11-26).
-GEN_MIN_HASHTAGS, GEN_MAX_HASHTAGS = 2, 5
+# Hashtag count. The data has one tag per video (the dataset keeps one), and the fine-tuned
+# model is trained on it, so the grammar must allow one; 5 caps a runaway list (a Step 0
+# model wrote 10, some repeated). Prompts still ask for 2-5 (decisions.md 2026-11-26).
+GEN_MIN_HASHTAGS, GEN_MAX_HASHTAGS = 1, 5
 
 
 def script_generation_schema() -> dict:

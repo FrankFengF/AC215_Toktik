@@ -241,7 +241,7 @@ def test_format_metrics_each_check_fails_alone():
     cases = {
         "scene_count_ok": [one_scene, six],
         "hook_ok": [variant(**{"hook.end_s": 4.0, "scenes.0.start_s": 4.0})],
-        "hashtags_ok": [variant(hashtags=["#one"]), variant(hashtags=["skincare", "#ok"]),
+        "hashtags_ok": [variant(hashtags=[]), variant(hashtags=["skincare", "#ok"]),
                         variant(hashtags=[f"#t{i}" for i in range(6)]),
                         variant(hashtags=["#", "#ok"])],
         "captions_empty": [variant(**{"scenes.1.on_screen_text": "No filter!"})],
@@ -269,7 +269,7 @@ def test_format_metrics_durations_and_60s_hook_cap():
 
 def test_aggregate_format_rates():
     rows = [format_metrics(render_target(SCRIPT), 30, output_tokens=100),
-            format_metrics(raw(variant(hashtags=["#one"])), 30, output_tokens=120),
+            format_metrics(raw(variant(hashtags=[])), 30, output_tokens=120),
             format_metrics("{oops", 30, output_tokens=1024),
             format_metrics(raw({"hook": 1}), 15, output_tokens=50)]
     a = aggregate_format(rows, [30, 30, 30, 15])
@@ -493,7 +493,7 @@ def _brief_rows(n):
 def test_eval_generate_ollama_end_to_end(tmp_path, monkeypatch):
     briefs = tmp_path / "test.jsonl"
     briefs.write_text("".join(json.dumps(r) + "\n" for r in _brief_rows(4)))
-    outputs = iter([render_target(SCRIPT), "{not json", raw(variant(hashtags=["#x"])),
+    outputs = iter([render_target(SCRIPT), "{not json", raw(variant(hashtags=[])),
                     render_target(SCRIPT)])
     sent = []
 
