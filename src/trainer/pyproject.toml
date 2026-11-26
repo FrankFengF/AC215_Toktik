@@ -35,9 +35,13 @@ dependencies = [
 [project.optional-dependencies]
 # arm-B sampling / generation eval with schema-constrained decoding (Linux + CUDA only)
 vllm = ["vllm==0.34.0"]
-# fast Gated DeltaNet kernels; without them transformers falls back to its PyTorch reference
-# implementation (correct, much slower). causal-conv1d compiles CUDA code if no wheel matches.
-fast = ["flash-linear-attention==0.6.0", "causal-conv1d==1.7.0"]
+# fast Gated DeltaNet kernel (Triton, no compile): transformers swaps it in per function, so it
+# speeds the chunked delta rule -- the expensive part -- on its own. Without it transformers
+# falls back to its PyTorch reference implementation (correct, much slower).
+fast = ["flash-linear-attention==0.6.0"]
+# the short depthwise conv; compiles CUDA code when no wheel matches torch 2.14 (~10 min, may
+# fail), so it is not in `fast` (notebooks install `fast` by default)
+conv = ["causal-conv1d==1.7.0"]
 
 [tool.uv]
 package = false

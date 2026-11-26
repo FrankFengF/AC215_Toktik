@@ -87,11 +87,12 @@ per process:
 `causal_conv1d_fn` is falling back ... because `causal_conv1d` is not installed ...
 ```
 
-The results are the same, only slower. On Colab, uncomment `flash-linear-attention==0.6.0` in
-`requirements-colab.txt` when that warning appears and a step takes long (it is Triton, no
-compile: the main win, for the chunked delta rule). `causal-conv1d==1.7.0` only speeds the short
+The results are the same, only slower. Notebook 07 installs the `fast` extra
+(`flash-linear-attention==0.6.0`, Triton, no compile: the main win, for the chunked delta rule;
+transformers swaps kernels in per function, so it works without causal-conv1d). Step 0 measured
+the bare path: SFT 0.18 steps/s, DPO 0.10 steps/s at batch 16 on an A100. `causal-conv1d==1.7.0` only speeds the short
 depthwise convolution and compiles CUDA code when no prebuilt wheel matches torch 2.14 (~10 min);
-add it only if the profile says the conv matters. Neither changes the merged weights.
+it is the separate `conv` extra; add it only if the profile says the conv matters. Neither changes the merged weights.
 
 ## Pinned versions
 
