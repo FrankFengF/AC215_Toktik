@@ -83,12 +83,20 @@ def test_spoken_spans_skip_empty_voiceover_and_ignore_repeats_in_shots():
     assert t[spans[-1][0] - len('"text":"'):spans[-1][0]] == '"text":"'
 
 
-def test_loss_spans_also_cover_the_closing_quote():
-    # The token that ends a spoken string must carry loss, or the model never learns to stop
-    # talking (Step 0, 2026-11-26: voiceovers ran to the 1024-token limit).
+def test_loss_spans_cover_everything_but_the_hashtag_list():
+    # Step 0, 2026-11-26: every field left out of the loss drifted into transcript (first the
+    # voiceover's closing quote, then on_screen_text). Only the tags themselves stay out.
     t = render_target(SCRIPT)
-    for (a, b), (c, d) in zip(spoken_spans(t), loss_spans(t), strict=True):
-        assert (c, d) == (a, b + 1) and t[d - 1] == '"' and t[c:d - 1] == t[a:b]
+    spans = loss_spans(t)
+    trained = "".join(t[a:b] for a, b in spans)
+    assert trained == t.replace('"#skincare"', "")
+    for must in ('"on_screen_text":""', '"shot":"talking to camera"', '"start_s":12.0', '"id":2',
+                 "Send this to a friend", '"},"estimated_duration_s":30.0,"hashtags":[', "]}"):
+        assert must in trained
+    no_tags = render_target({**SCRIPT, "hashtags": []})
+    assert loss_spans(no_tags) == [(0, len(no_tags))]
+    with pytest.raises(ValueError):
+        loss_spans(json.dumps(SCRIPT))
 
 
 def test_spoken_spans_rejects_a_foreign_string():

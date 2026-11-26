@@ -7,7 +7,9 @@ Purpose : One definition, shared by preference_builder (pairs), the trainer (SFT
               order (the order Ollama's schema-constrained decoding writes), on_screen_text
               emptied (captions are filled from the voiceover after scoring);
             - spoken_spans: character spans of the spoken text (hook.text, scenes[].voiceover,
-              cta.text) inside that string -- the only part SFT trains on;
+              cta.text) inside that string -- what the evaluation normalises by;
+            - loss_spans: what SFT trains on -- the whole target except the hashtag list's
+              contents (decisions.md 2026-11-26);
             - share_non_spoken: give the rejected script the chosen script's hashtags and shots,
               so a DPO pair differs only in spoken text;
             - composite_pct: the observed composite label of a briefs.jsonl row;
@@ -81,15 +83,28 @@ def spoken_spans(target: str) -> list[tuple[int, int]]:
     return spans
 
 
-def loss_spans(target: str) -> list[tuple[int, int]]:
-    """The SFT loss spans: each spoken span extended over its closing quote.
+HASHTAGS_KEY = '"hashtags":['
 
-    The token that ENDS a spoken string must carry loss, or the model is never taught when to
-    stop talking. ASR transcripts rarely end in punctuation, so the closing quote is usually
-    its own token ('","' or '"},"'). With the content-only spans, 73% of those tokens carried
-    no loss on v1, and the Step 0 model (2026-11-26) ran its voiceovers to the token limit.
+
+def loss_spans(target: str) -> list[tuple[int, int]]:
+    """The SFT loss spans: the whole target EXCEPT the contents of the hashtag list.
+
+    Structure, times, scene ids, every shot, the empty on_screen_text and the spoken text all
+    carry loss; the tags between '"hashtags":[' and the final ']}' do not (5,734 of 5,890 v1
+    rows have one tag, often #fyp), so the model keeps its own tagging and the generation
+    schema bounds the count to 2-5. Two Step 0 runs (2026-11-26) showed why nothing else may
+    be left out: with loss on spoken text only, every untrained string drifted into
+    transcript -- first the voiceover's closing quote was never learned, then on_screen_text
+    (empty in 100% of the data) was filled with transcript until the token limit.
+    `target` must come from render_target (hashtags is the last key, so it ends in ']}').
     """
-    return [(a, b + 1) for a, b in spoken_spans(target)]
+    at = target.rfind(HASHTAGS_KEY)
+    if at < 0 or not target.endswith("]}"):
+        raise ValueError("not a render_target string: no trailing hashtags list")
+    inner_start, inner_end = at + len(HASHTAGS_KEY), len(target) - 2
+    if inner_end <= inner_start:                 # no hashtags: everything carries loss
+        return [(0, len(target))]
+    return [(0, inner_start), (inner_end, len(target))]
 
 
 # -----------------------------------------------------------------------------

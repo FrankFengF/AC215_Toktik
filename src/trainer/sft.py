@@ -1,12 +1,13 @@
 """
-sft.py -- supervised fine-tuning of Qwen3.5-2B on the real scripts, with loss on spoken text only.
+sft.py -- supervised fine-tuning of Qwen3.5-2B on the real scripts, with loss on all but the hashtags.
 
 Purpose : Step 2 of docs/ms4/dpo_plan.md. LoRA (config/train_sft.yaml) on the language model's
           linear layers. Each prefs sft row becomes
               chat template(prompt, enable_thinking=False) + completion + <|im_end|>
-          with labels -100 everywhere except the completion tokens that overlap
-          shared.train_format.loss_spans (spoken text + its closing quote) and the
-          end-of-turn token. Rows longer than
+          with labels -100 on the prompt and on the hashtag list's contents
+          (shared.train_format.loss_spans); the rest of the completion -- structure, times,
+          shots, the empty on_screen_text, the spoken text -- and the end-of-turn token
+          carry loss. Rows longer than
           max_length are dropped and counted. The HF Trainer runs it with a padding collator;
           the loss is normalised by the number of label tokens across gradient accumulation.
           Eval loss on sft/val.jsonl. At the end the adapter is merged into the base
@@ -69,7 +70,7 @@ def build_features(tokenizer, rows: list[dict], max_length: int) -> tuple[list[d
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    p = argparse.ArgumentParser(description="SFT with LoRA, loss on spoken text only.")
+    p = argparse.ArgumentParser(description="SFT with LoRA, loss on all but the hashtags.")
     p.add_argument("--config", default="config/train_sft.yaml")
     p.add_argument("--prefs", required=True, help="prefs/<version> dir (local or gs://)")
     p.add_argument("--out", required=True, help="run dir (put it on Drive or use --upload)")

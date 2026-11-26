@@ -15,7 +15,7 @@ depends on it, so it must not hold any of them up.
 | Base model | **`Qwen/Qwen3.5-2B`**, pinned to one HF revision. The same base as the served `qwen3.5:2b-q4_K_M` |
 | Method | **SFT → DPO**, LoRA, on Colab A100. The code lives in the repo (`src/preference_builder/`, `src/trainer/`, `config/train_*.yaml`); the Colab notebooks only check out a commit and call it |
 | Labels | Observed engagement only: the composite `0.2·pct(likes) + 0.3·pct(comments) + 0.5·pct(shares)` of the per-split percentiles brief_builder already writes. **The scorer is not used anywhere in training** |
-| What is trained | Only the spoken text: `hook.text`, `scenes[].voiceover`, `cta.text`, each **with the quote that closes it** (so the model learns when to stop), plus `<\|im_end\|>`. Hashtags, `shot`, times and the rest of the JSON structure carry no loss |
+| What is trained | The whole target JSON **except the hashtag list's contents**: structure, times, scene ids, `shot`, the empty `on_screen_text`, the spoken text and `<\|im_end\|>`. Hashtags keep the base model's habits; the generation schema bounds them to 2–5. (Changed 2026-11-26 after two Step 0 runs: with loss on spoken text only, every untrained field drifted into transcript.) |
 | Prompt | **Prompt v2** (`shared/prompt_template.py`): one fixed goal line on the composite, and `on_screen_text` left empty. The same prompt is used in training and in serving the fine-tuned model |
 | `optimize_for` | Does not change the generator's prompt. It changes only the ranker's weights (`weights_for_metric`) |
 | Captions | On screen, the captions are the voiceover. api_service copies it into `on_screen_text` **after** scoring. The model does not write it |

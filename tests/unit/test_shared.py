@@ -121,3 +121,12 @@ def test_manifest_roundtrip(local_storage, monkeypatch):
     assert back == m
     assert back.git_commit == "abc1234"
     assert back.created_at.endswith("Z")
+
+
+def test_generation_schema_bounds_scenes_and_hashtags():
+    # the grammar is what holds the hashtag count: the fine-tuned model is not trained on them
+    from shared.schemas import script_generation_schema
+
+    props = script_generation_schema()["properties"]
+    assert (props["scenes"]["minItems"], props["scenes"]["maxItems"]) == (2, 5)
+    assert (props["hashtags"]["minItems"], props["hashtags"]["maxItems"]) == (2, 5)
