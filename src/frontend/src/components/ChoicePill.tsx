@@ -16,7 +16,13 @@ interface Props<V extends string | number> {
   onCustom?: () => void; // adds "Describe your own…" at the end of the menu
 }
 
-export default function ChoicePill<V extends string | number>({ label, value, options, onChange, onCustom }: Props<V>) {
+export default function ChoicePill<V extends string | number>({
+  label,
+  value,
+  options,
+  onChange,
+  onCustom,
+}: Props<V>) {
   const current = options.find((o) => o.value === value) ?? options[0];
 
   function pick(chosen: string) {
@@ -32,7 +38,10 @@ export default function ChoicePill<V extends string | number>({ label, value, op
         className="group mx-[3px] inline-flex items-center gap-1.5 rounded-[10px] border-[1.5px] border-transparent bg-pill px-3 align-baseline leading-[1.45] font-semibold transition-colors outline-none hover:bg-pill-hover focus-visible:border-brand focus-visible:shadow-[0_0_0_4px_rgba(185,35,82,.14)] data-[state=open]:border-brand data-[state=open]:shadow-[0_0_0_4px_rgba(185,35,82,.14)]"
       >
         {current.label}
-        <ChevronDownIcon className="size-3 text-brand transition-transform group-data-[state=open]:rotate-180" strokeWidth={2.5} />
+        <ChevronDownIcon
+          className="size-3 text-brand transition-transform group-data-[state=open]:rotate-180"
+          strokeWidth={2.5}
+        />
       </SelectPrimitive.Trigger>
 
       <SelectContent

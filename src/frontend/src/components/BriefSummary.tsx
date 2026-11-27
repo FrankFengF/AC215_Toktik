@@ -8,7 +8,8 @@ export default function BriefSummary({ brief }: { brief: Brief }) {
       A {brief.length_s}-second, {tone} video about <b className="font-semibold">{brief.product}</b>
       {brief.target_audience && (
         <>
-          {" "}for <b className="font-semibold">{brief.target_audience}</b>
+          {" "}
+          for <b className="font-semibold">{brief.target_audience}</b>
         </>
       )}
       , ranked by {brief.optimize_for}.

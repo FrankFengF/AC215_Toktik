@@ -31,11 +31,11 @@ export default function ScriptRows({ script }: { script: Script }) {
 
 function Row({ time, say, children }: { time: string; say: string; children?: ReactNode }) {
   return (
-    <div className="grid grid-cols-[82px_1fr] gap-x-5 border-b border-[#f0f0f2] py-4 max-sm:grid-cols-[64px_1fr] max-sm:gap-x-3">
+    <div className="grid grid-cols-[82px_minmax(0,1fr)] gap-x-5 border-b border-[#f0f0f2] py-4 max-sm:grid-cols-[64px_minmax(0,1fr)] max-sm:gap-x-3">
       <div className="pt-[3px] text-sm text-faint">{time}</div>
       <div>
         <p className="text-[17px] leading-normal [overflow-wrap:anywhere]">{say}</p>
-        {children && <p className="mt-1 text-sm text-[#85858d]">{children}</p>}
+        {children && <p className="mt-1 text-sm text-[#85858d] [overflow-wrap:anywhere]">{children}</p>}
       </div>
     </div>
   );

@@ -59,12 +59,22 @@ export default function App() {
 
       {view === "brief" && <BriefForm brief={brief} onChange={setBrief} onSubmit={run} />}
       {view === "script" && (
-        <ScriptView brief={brief} result={result} selectedId={selectedId} onSelect={setSelectedId}
-          onRegenerate={() => run(brief)} onEditBrief={() => setView("brief")} />
+        <ScriptView
+          brief={brief}
+          result={result}
+          selectedId={selectedId}
+          onSelect={setSelectedId}
+          onRegenerate={() => run(brief)}
+          onEditBrief={() => setView("brief")}
+        />
       )}
       {view === "history" && (
-        <HistoryView entries={history} onOpen={openFromHistory}
-          onClear={() => setHistory(clearHistory())} onNew={() => setView("brief")} />
+        <HistoryView
+          entries={history}
+          onOpen={openFromHistory}
+          onClear={() => setHistory(clearHistory())}
+          onNew={() => setView("brief")}
+        />
       )}
       <Toaster position="bottom-center" />
     </div>

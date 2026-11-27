@@ -33,7 +33,9 @@ test("an unscored result says so on the card", () => {
 });
 
 test("a result opened from History shows the cover without the height animation", () => {
-  const { container } = render(<GrainCard phase="done" startedAt={null} hook={script.hook} score={0.71} animate={false} />);
+  const { container } = render(
+    <GrainCard phase="done" startedAt={null} hook={script.hook} score={0.71} animate={false} />,
+  );
   const card = container.firstElementChild as HTMLElement;
   expect(card).toHaveAttribute("data-animate", "false");
   expect(card.className).not.toMatch(/transition-\[height\]/);

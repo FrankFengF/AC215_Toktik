@@ -9,7 +9,17 @@ import type { LengthS, Tone } from "@/types";
 
 function Length({ onChange }: { onChange: (v: LengthS) => void }) {
   const [v, setV] = useState<LengthS>(30);
-  return <ChoicePill label="Length" value={v} options={LENGTH_OPTIONS} onChange={(x) => { setV(x); onChange(x); }} />;
+  return (
+    <ChoicePill
+      label="Length"
+      value={v}
+      options={LENGTH_OPTIONS}
+      onChange={(x) => {
+        setV(x);
+        onChange(x);
+      }}
+    />
+  );
 }
 
 test("picking an option calls onChange with its value", async () => {
@@ -54,8 +64,14 @@ test("keyboard: Enter opens, arrows move, Enter picks, Escape closes", async () 
 function Tones({ start, onChange }: { start: Tone; onChange: (t: Tone, c: string | null) => void }) {
   const [state, setState] = useState<{ tone: Tone; custom: string | null }>({ tone: start, custom: null });
   return (
-    <ToneField tone={state.tone} toneCustom={state.custom}
-      onChange={(tone, custom) => { setState({ tone, custom }); onChange(tone, custom); }} />
+    <ToneField
+      tone={state.tone}
+      toneCustom={state.custom}
+      onChange={(tone, custom) => {
+        setState({ tone, custom });
+        onChange(tone, custom);
+      }}
+    />
   );
 }
 

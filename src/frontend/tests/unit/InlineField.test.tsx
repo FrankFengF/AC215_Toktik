@@ -8,8 +8,16 @@ function setup(props: Partial<Parameters<typeof InlineField>[0]> = {}) {
   const onCounter = vi.fn();
   const onBlur = vi.fn();
   const utils = render(
-    <InlineField value="" label="Product" placeholder="your product" max={200}
-      onChange={onChange} onCounter={onCounter} onBlur={onBlur} {...props} />,
+    <InlineField
+      value=""
+      label="Product"
+      placeholder="your product"
+      max={200}
+      onChange={onChange}
+      onCounter={onCounter}
+      onBlur={onBlur}
+      {...props}
+    />,
   );
   const field = screen.getByRole("textbox", { name: "Product" });
   return { field, onChange, onCounter, onBlur, ...utils };
@@ -49,7 +57,12 @@ test("pasting multi-line text inserts one line, cut to the limit", () => {
 
 test("typing past the limit keeps only the part that fits", () => {
   const { field } = setup({ value: "x".repeat(198) });
-  const ev = new InputEvent("beforeinput", { inputType: "insertText", data: "abcd", bubbles: true, cancelable: true });
+  const ev = new InputEvent("beforeinput", {
+    inputType: "insertText",
+    data: "abcd",
+    bubbles: true,
+    cancelable: true,
+  });
   field.dispatchEvent(ev);
   expect(ev.defaultPrevented).toBe(true);
   expect(field.textContent).toBe("x".repeat(198) + "ab");
@@ -77,7 +90,9 @@ test("blur collapses whitespace", () => {
 test("a value changed from outside replaces the text", () => {
   const { field, rerender } = setup({ value: "Old" });
   expect(field.textContent).toBe("Old");
-  rerender(<InlineField value="New" label="Product" placeholder="your product" max={200} onChange={() => {}} />);
+  rerender(
+    <InlineField value="New" label="Product" placeholder="your product" max={200} onChange={() => {}} />,
+  );
   expect(field.textContent).toBe("New");
 });
 

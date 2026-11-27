@@ -19,13 +19,15 @@ export default function ScoreFooter({ variant, goal }: { variant: Variant; goal:
             {METRICS.filter((m) => m.key in score.percentiles).map((m) => (
               <span key={m.key}>
                 {m.label}
-                <strong className="ml-1 font-semibold text-ink tabular-nums">{score100(score.percentiles[m.key])}</strong>
+                <strong className="ml-1 font-semibold text-ink tabular-nums">
+                  {score100(score.percentiles[m.key])}
+                </strong>
               </span>
             ))}
           </div>
           <p className="mt-2 text-[13px] leading-relaxed text-faint">
-            Score: {weightsLine(score.weights)} (ranked by {goal}). Each number is a percentile against videos the
-            model was trained on; small gaps are noise.
+            Score: {weightsLine(score.weights)} (ranked by {goal}). Each number is a percentile against videos
+            the model was trained on; small gaps are noise.
           </p>
         </>
       ) : (

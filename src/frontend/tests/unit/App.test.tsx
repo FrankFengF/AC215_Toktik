@@ -11,7 +11,9 @@ const mockedGenerate = vi.mocked(generate);
 
 const withHook = (text: string): GenerateResponse => ({
   ...scoredResponse,
-  variants: scoredResponse.variants.map((v, i) => (i === 0 ? { ...v, script: { ...v.script, hook: { ...v.script.hook, text } } } : v)),
+  variants: scoredResponse.variants.map((v, i) =>
+    i === 0 ? { ...v, script: { ...v.script, hook: { ...v.script.hook, text } } } : v,
+  ),
 });
 
 function deferred<T>() {
@@ -40,10 +42,14 @@ test("the loading state lasts at least 1.5 s", async () => {
   mockedGenerate.mockResolvedValue(withHook("Fast answer"));
   render(<App />);
   fillAndGenerate();
-  await act(async () => { await vi.advanceTimersByTimeAsync(1499); });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1499);
+  });
   expect(screen.getByRole("status")).toBeInTheDocument();
   expect(screen.queryByText("Fast answer")).not.toBeInTheDocument();
-  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1);
+  });
   expect(screen.getByText("Fast answer")).toBeInTheDocument();
 });
 
@@ -69,7 +75,9 @@ test("a finished generation is saved to history", async () => {
   render(<App />); // first load seeds the 5 samples
   expect(loadHistory()).toHaveLength(5);
   fillAndGenerate();
-  await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1500);
+  });
   expect(loadHistory()).toHaveLength(6);
   expect(loadHistory()[0].response.variants[0].script.hook.text).toBe("Saved answer");
 });

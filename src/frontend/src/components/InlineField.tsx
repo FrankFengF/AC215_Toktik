@@ -19,7 +19,17 @@ interface Props {
   className?: string;
 }
 
-export default function InlineField({ value, onChange, label, placeholder, max, onCounter, autoFocus, onBlur, className }: Props) {
+export default function InlineField({
+  value,
+  onChange,
+  label,
+  placeholder,
+  max,
+  onCounter,
+  autoFocus,
+  onBlur,
+  className,
+}: Props) {
   const ref = useRef<HTMLSpanElement>(null);
   // the native listener below is bound once, so it reads the latest props from here
   // (updated after each render; refs must not be written during render)
@@ -75,7 +85,12 @@ export default function InlineField({ value, onChange, label, placeholder, max, 
       onPaste={(e) => {
         e.preventDefault(); // insert plain text ourselves: one line, within the limit
         const el = e.currentTarget;
-        const fitted = fitInsert(el.textContent ?? "", selectedLength(el), e.clipboardData.getData("text/plain"), max);
+        const fitted = fitInsert(
+          el.textContent ?? "",
+          selectedLength(el),
+          e.clipboardData.getData("text/plain"),
+          max,
+        );
         if (fitted) insertAtCaret(el, fitted);
         report(el, latest.current);
       }}
@@ -108,7 +123,10 @@ export default function InlineField({ value, onChange, label, placeholder, max, 
 }
 
 // Tell the parent the current text and, near the limit, the counter label.
-function report(el: HTMLElement, { onChange, onCounter, max }: { onChange: Props["onChange"]; onCounter?: Props["onCounter"]; max: number }) {
+function report(
+  el: HTMLElement,
+  { onChange, onCounter, max }: { onChange: Props["onChange"]; onCounter?: Props["onCounter"]; max: number },
+) {
   if (el.textContent !== "" && el.textContent?.trim() === "") el.textContent = ""; // so :empty shows the placeholder
   const text = el.textContent ?? "";
   onChange(text);

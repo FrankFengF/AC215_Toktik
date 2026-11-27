@@ -22,12 +22,16 @@ export default function VersionList({ variants, selectedId, onSelect }: Props) {
               onClick={() => onSelect(v.id)}
               className={cn(
                 "flex w-full items-center justify-between rounded-lg px-[11px] py-2.5 text-left text-[15px]",
-                on ? "bg-white font-semibold text-ink shadow-[0_0_0_1px_#e4e4e8]" : "text-ink-2 hover:bg-[#f2f2f4]",
+                on
+                  ? "bg-white font-semibold text-ink shadow-[0_0_0_1px_#e4e4e8]"
+                  : "text-ink-2 hover:bg-[#f2f2f4]",
               )}
             >
               <span>Version {v.id}</span>
               {v.score ? (
-                <span className={cn("tabular-nums", on ? "text-brand" : "text-muted-foreground")}>{score100(v.score.score)}</span>
+                <span className={cn("tabular-nums", on ? "text-brand" : "text-muted-foreground")}>
+                  {score100(v.score.score)}
+                </span>
               ) : (
                 <span className="text-[13px] font-normal text-muted-foreground">unscored</span>
               )}

@@ -35,7 +35,9 @@ test("unscored: list and card say unscored, the footer explains, no NaN", () => 
   const list = screen.getByRole("list", { name: "Versions" });
   expect(within(list).getAllByText("unscored")).toHaveLength(2);
   expect(screen.getAllByText("unscored").length).toBeGreaterThanOrEqual(3); // + the card's badge
-  expect(screen.getByText(/Unscored: no scorer model is loaded, or it failed on this request/)).toBeInTheDocument();
+  expect(
+    screen.getByText(/Unscored: no scorer model is loaded, or it failed on this request/),
+  ).toBeInTheDocument();
   expect(document.body.textContent).not.toMatch(/NaN|Score: \(/);
 });
 
@@ -51,15 +53,23 @@ test("the footer shows percentiles and the weights", () => {
 test("the sidebar sums up the brief and names generator and scorer", () => {
   show(done(scoredResponse));
   const aside = screen.getByRole("complementary");
-  expect(aside).toHaveTextContent("A 30-second, playful video about Brewly cold brew kit for college students, ranked by shares.");
+  expect(aside).toHaveTextContent(
+    "A 30-second, playful video about Brewly cold brew kit for college students, ranked by shares.",
+  );
   expect(aside).toHaveTextContent("Written by qwen3.5:2b-q4_K_M and ranked by scorer v1-vertex");
 });
 
 test("an old mock entry shows the sample notice and opens without animation", () => {
   const old = SAMPLE_HISTORY[0].response; // no `candidates`, model "mock"
   const { container } = render(
-    <ScriptView brief={SAMPLE_HISTORY[0].brief} result={done(old, false)} selectedId="A"
-      onSelect={() => {}} onRegenerate={() => {}} onEditBrief={() => {}} />,
+    <ScriptView
+      brief={SAMPLE_HISTORY[0].brief}
+      result={done(old, false)}
+      selectedId="A"
+      onSelect={() => {}}
+      onRegenerate={() => {}}
+      onEditBrief={() => {}}
+    />,
   );
   expect(screen.getByText(/Sample output/)).toBeInTheDocument();
   expect(container.querySelector('[data-animate="false"]')).not.toBeNull();
@@ -96,7 +106,9 @@ test("an error shows the message with Try again and Edit brief", async () => {
 
 test("Copy script says so when the browser blocks the clipboard", async () => {
   const user = userEvent.setup();
-  const writeText = vi.fn().mockRejectedValue(new DOMException("Write permission denied.", "NotAllowedError"));
+  const writeText = vi
+    .fn()
+    .mockRejectedValue(new DOMException("Write permission denied.", "NotAllowedError"));
   Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
   show(done(scoredResponse));
   await user.click(screen.getByRole("button", { name: "Copy script" }));

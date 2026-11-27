@@ -6,7 +6,13 @@ import BriefForm from "@/components/BriefForm";
 import { EMPTY_BRIEF } from "@/lib/brief";
 import type { Brief } from "@/types";
 
-function Form({ start = EMPTY_BRIEF, onSubmit = () => {} }: { start?: Brief; onSubmit?: (b: Brief) => void }) {
+function Form({
+  start = EMPTY_BRIEF,
+  onSubmit = () => {},
+}: {
+  start?: Brief;
+  onSubmit?: (b: Brief) => void;
+}) {
   const [brief, setBrief] = useState(start);
   return <BriefForm brief={brief} onChange={setBrief} onSubmit={onSubmit} />;
 }
@@ -33,8 +39,13 @@ test("the sentence becomes the right Brief", async () => {
   await user.type(screen.getByLabelText(/Anything it must say/), "x");
   await user.click(screen.getByRole("button", { name: "Generate script" }));
   expect(onSubmit).toHaveBeenCalledWith({
-    product: "Brewly", target_audience: "students", length_s: 60, tone: "bold",
-    tone_custom: null, optimize_for: "comments", product_details: "x",
+    product: "Brewly",
+    target_audience: "students",
+    length_s: 60,
+    tone: "bold",
+    tone_custom: null,
+    optimize_for: "comments",
+    product_details: "x",
   });
 });
 

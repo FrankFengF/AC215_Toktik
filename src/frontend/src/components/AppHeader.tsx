@@ -21,11 +21,9 @@ export default function AppHeader({ view, onNew, onHistory }: Props) {
     </button>
   );
   return (
-    <header className="relative z-10 flex items-center justify-between px-8 py-4">
-      <span className="flex items-center gap-2 text-[17px] font-bold tracking-[-0.01em]">
-        <span aria-hidden="true" className="size-5 rounded-[7px_8px_8px_3px] bg-brand" />
-        scriptcue
-      </span>
+    <header className="relative z-10 flex items-center justify-between px-8 py-4 max-sm:px-4">
+      {/* the raspberry mascot + wordmark, cut out of docs/design/brand/ScriptCue.png (see README) */}
+      <img src="/logo.png" alt="ScriptCue" className="h-6 w-auto" />
       <nav className="flex gap-6">
         {link("New script", view !== "history", onNew)}
         {link("History", view === "history", onHistory)}

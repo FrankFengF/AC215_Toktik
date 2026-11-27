@@ -6,8 +6,19 @@ import { fitInsert, normalizeText } from "@/lib/text";
 import { scoredResponse, unscoredResponse } from "../fixtures/responses";
 
 test("cleanBrief trims text and drops tone_custom unless the tone is custom", () => {
-  const b = cleanBrief({ ...EMPTY_BRIEF, product: "  Brewly  ", target_audience: " students ", tone: "bold", tone_custom: "dry" });
-  expect(b).toMatchObject({ product: "Brewly", target_audience: "students", tone: "bold", tone_custom: null });
+  const b = cleanBrief({
+    ...EMPTY_BRIEF,
+    product: "  Brewly  ",
+    target_audience: " students ",
+    tone: "bold",
+    tone_custom: "dry",
+  });
+  expect(b).toMatchObject({
+    product: "Brewly",
+    target_audience: "students",
+    tone: "bold",
+    tone_custom: null,
+  });
   expect(cleanBrief({ ...EMPTY_BRIEF, tone: "custom", tone_custom: " dry " }).tone_custom).toBe("dry");
 });
 
@@ -23,7 +34,9 @@ test("score100 rounds to a whole number", () => {
 });
 
 test("weightsLine lists weights as whole percents, largest first", () => {
-  expect(weightsLine({ likes: 0.1, comments: 0.1, shares: 0.8 })).toBe("80 % shares, 10 % comments, 10 % likes");
+  expect(weightsLine({ likes: 0.1, comments: 0.1, shares: 0.8 })).toBe(
+    "80 % shares, 10 % comments, 10 % likes",
+  );
   expect(weightsLine({})).toBe("");
 });
 

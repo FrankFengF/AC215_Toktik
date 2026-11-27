@@ -35,7 +35,12 @@ export default function BriefForm({ brief, onChange, onSubmit }: Props) {
 
         <p className="text-[30px] leading-[1.9] font-medium tracking-[-0.018em] max-sm:text-[22px]">
           A{" "}
-          <ChoicePill label="Length" value={brief.length_s} options={LENGTH_OPTIONS} onChange={(v) => set("length_s", v)} />{" "}
+          <ChoicePill
+            label="Length"
+            value={brief.length_s}
+            options={LENGTH_OPTIONS}
+            onChange={(v) => set("length_s", v)}
+          />{" "}
           <ToneField
             tone={brief.tone}
             toneCustom={brief.tone_custom}
@@ -60,7 +65,12 @@ export default function BriefForm({ brief, onChange, onSubmit }: Props) {
             onCounter={setCounter}
           />
           , ranked by{" "}
-          <ChoicePill label="Ranked by" value={brief.optimize_for} options={GOAL_OPTIONS} onChange={(v) => set("optimize_for", v)} />
+          <ChoicePill
+            label="Ranked by"
+            value={brief.optimize_for}
+            options={GOAL_OPTIONS}
+            onChange={(v) => set("optimize_for", v)}
+          />
           .
         </p>
         <p className="mt-2.5 text-sm text-muted-foreground">
@@ -82,10 +92,16 @@ export default function BriefForm({ brief, onChange, onSubmit }: Props) {
         </div>
 
         <div className="mt-6 flex flex-wrap items-center gap-4">
-          <Button type="submit" disabled={!ready} className="h-auto rounded-[9px] px-5 py-3 text-[15px] font-medium">
+          <Button
+            type="submit"
+            disabled={!ready}
+            className="h-auto rounded-[9px] px-5 py-3 text-[15px] font-medium"
+          >
             Generate script
           </Button>
-          <span className="text-sm text-muted-foreground">Takes about a minute. You get three versions, best first.</span>
+          <span className="text-sm text-muted-foreground">
+            Takes about a minute. You get three versions, best first.
+          </span>
         </div>
       </form>
     </main>

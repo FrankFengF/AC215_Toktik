@@ -27,9 +27,18 @@ interface Props {
   onEditBrief: () => void;
 }
 
-export default function ScriptView({ brief, result, selectedId, onSelect, onRegenerate, onEditBrief }: Props) {
+export default function ScriptView({
+  brief,
+  result,
+  selectedId,
+  onSelect,
+  onRegenerate,
+  onEditBrief,
+}: Props) {
   const response = result.status === "done" ? result.response : null;
-  const variant = response ? (response.variants.find((v) => v.id === selectedId) ?? response.variants[0]) : null;
+  const variant = response
+    ? (response.variants.find((v) => v.id === selectedId) ?? response.variants[0])
+    : null;
   const animate = result.status !== "done" || result.animate;
 
   async function copy() {
@@ -44,7 +53,7 @@ export default function ScriptView({ brief, result, selectedId, onSelect, onRege
   }
 
   return (
-    <div className="relative z-10 grid flex-1 grid-cols-[270px_1fr] border-t border-line max-[900px]:grid-cols-1">
+    <div className="relative z-10 grid flex-1 grid-cols-[270px_minmax(0,1fr)] border-t border-line max-[900px]:grid-cols-1">
       <aside className="border-r border-line bg-side px-6 py-7 max-[900px]:border-r-0 max-[900px]:border-b">
         <h2 className="mb-2.5 text-[13px] font-semibold text-muted-foreground">Brief</h2>
         <BriefSummary brief={brief} />
@@ -67,7 +76,11 @@ export default function ScriptView({ brief, result, selectedId, onSelect, onRege
               <>
                 <h1 className="text-2xl font-semibold tracking-[-0.015em]">Version {variant.id}</h1>
                 <div className="flex gap-2">
-                  <Button variant="outline" onClick={onRegenerate} className="h-auto rounded-lg bg-white px-3.5 py-2 text-sm">
+                  <Button
+                    variant="outline"
+                    onClick={onRegenerate}
+                    className="h-auto rounded-lg bg-white px-3.5 py-2 text-sm"
+                  >
                     Regenerate
                   </Button>
                   <Button onClick={copy} className="h-auto rounded-lg px-3.5 py-2 text-sm">
@@ -94,9 +107,11 @@ export default function ScriptView({ brief, result, selectedId, onSelect, onRege
             <div className={cn(animate && "animate-in fade-in fill-mode-both delay-300 duration-500")}>
               {response.model === "mock" && (
                 <p className="mt-4 rounded-[10px] border border-dashed border-line px-4 py-3 text-[13px] text-muted-foreground">
-                  <b className="font-semibold text-ink">Sample output.</b> These scripts are filled from templates, not
-                  written by a model (the API runs with MODEL_MODE=mock).{" "}
-                  {variant.score ? "The scores are real: the engagement model ranks them." : "No scorer model is loaded, so they are unscored."}
+                  <b className="font-semibold text-ink">Sample output.</b> These scripts are filled from
+                  templates, not written by a model (the API runs with MODEL_MODE=mock).{" "}
+                  {variant.score
+                    ? "The scores are real: the engagement model ranks them."
+                    : "No scorer model is loaded, so they are unscored."}
                 </p>
               )}
               <ScriptRows script={variant.script} />

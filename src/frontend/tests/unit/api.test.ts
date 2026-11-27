@@ -7,21 +7,23 @@ const res = (status: number, body: unknown) => new Response(JSON.stringify(body)
 afterEach(() => vi.unstubAllGlobals());
 
 test("422 validation lists field and reason", async () => {
-  expect(await errorMessage(res(422, { detail: [{ loc: ["body", "product"], msg: "Field required" }] }))).toBe(
-    "product: Field required",
-  );
+  expect(
+    await errorMessage(res(422, { detail: [{ loc: ["body", "product"], msg: "Field required" }] })),
+  ).toBe("product: Field required");
 });
 
 test("string detail is shown as is (content filter, 429, 502)", async () => {
-  expect(await errorMessage(res(429, { detail: "too many scripts requested from this address; try again in 12 s" }))).toBe(
-    "too many scripts requested from this address; try again in 12 s",
-  );
+  expect(
+    await errorMessage(
+      res(429, { detail: "too many scripts requested from this address; try again in 12 s" }),
+    ),
+  ).toBe("too many scripts requested from this address; try again in 12 s");
 });
 
 test("the planned M4.3 shape is read too", async () => {
-  expect(await errorMessage(res(502, { error: { code: "model_unreachable", message: "model server down" } }))).toBe(
-    "model server down",
-  );
+  expect(
+    await errorMessage(res(502, { error: { code: "model_unreachable", message: "model server down" } })),
+  ).toBe("model server down");
 });
 
 test("anything else falls back to the status", async () => {
