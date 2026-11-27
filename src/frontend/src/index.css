@@ -9,6 +9,10 @@
 @import "@fontsource/schibsted-grotesk/600.css";
 @import "@fontsource/schibsted-grotesk/700.css";
 
+/* shadcn components carry `dark:` styles. Tie them to a `.dark` class the app never sets, so a
+   computer in dark mode still gets the light app (by default Tailwind follows the OS setting). */
+@custom-variant dark (&:is(.dark *));
+
 /* ---- 1. Our palette, as Tailwind colors: text-ink, bg-pill, border-line, text-brand, ... ---- */
 @theme {
   --font-sans: "Schibsted Grotesk", system-ui, sans-serif;

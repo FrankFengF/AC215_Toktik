@@ -1,21 +1,14 @@
 // App shell: holds the brief, the API result and the history, and switches between screens.
 import { useRef, useState } from "react";
 import { generate } from "./api";
+import AppHeader from "./components/AppHeader";
 import BriefForm from "./components/BriefForm";
+import GrainBackground from "./components/GrainBackground";
 import HistoryView from "./components/HistoryView";
 import ScriptView, { type Result } from "./components/ScriptView";
 import { addToHistory, clearHistory, loadHistory, type HistoryEntry } from "./history";
+import { cleanBrief, EMPTY_BRIEF } from "./lib/brief";
 import type { Brief } from "./types";
-
-const EMPTY_BRIEF: Brief = {
-  product: "",
-  product_details: "",
-  target_audience: "",
-  tone: "playful",
-  tone_custom: null,
-  length_s: 30,
-  optimize_for: "shares",
-};
 
 type View = "brief" | "script" | "history";
 
@@ -34,8 +27,7 @@ export default function App() {
     setView("script");
     setResult({ status: "loading" });
     try {
-      // tone_custom only means something for the custom tone
-      const sent = { ...b, tone_custom: b.tone === "custom" ? b.tone_custom : null };
+      const sent = cleanBrief(b); // trimmed; tone_custom only for the custom tone
       const response = await generate(sent);
       if (runId !== latestRun.current) return; // superseded by a newer request
       setResult({ status: "done", response });
@@ -55,27 +47,14 @@ export default function App() {
     setView("script");
   }
 
-  const navLink = (label: string, target: View) => (
-    <button className={view === target || (target === "brief" && view === "script") ? "link active" : "link"}
-      onClick={() => setView(target)}>{label}</button>
-  );
-
   return (
-    <div className="page">
-      <header className="site-header">
-        <div className="brand">
-          <span className="brand-mark">
-            <svg width="12" height="12" viewBox="0 0 14 14"><path d="M3 2l9 5-9 5V2z" fill="#14110f" /></svg>
-          </span>
-          scriptcue
-        </div>
-        <nav className="site-nav">
-          {navLink("New script", "brief")}
-          {navLink(`History (${history.length})`, "history")}
-        </nav>
-      </header>
+    <div className="relative flex min-h-screen flex-col">
+      {/* the grain band: only on the brief screen (spec 5.2) */}
+      <GrainBackground visible={view === "brief"} />
+      <AppHeader view={view} onNew={() => setView("brief")} onHistory={() => setView("history")} />
 
       {view === "brief" && <BriefForm brief={brief} onChange={setBrief} onSubmit={run} />}
+      {/* the two screens below are rebuilt in the next tasks; they still use the old styles */}
       {view === "script" && (
         <ScriptView brief={brief} result={result} selectedId={selectedId} onSelect={setSelectedId}
           onRegenerate={() => run(brief)} onEditBrief={() => setView("brief")} />

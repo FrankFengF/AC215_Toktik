@@ -1,25 +1,15 @@
-// Screen 1: the campaign brief. Every input maps to one field of Brief (types.ts).
-import type { FormEvent, ReactNode } from "react";
-import type { Brief, LengthS, Metric, Tone } from "../types";
-
-const TONES: { value: Tone; label: string }[] = [
-  { value: "playful", label: "Playful" },
-  { value: "informative", label: "Informative" },
-  { value: "emotional", label: "Emotional" },
-  { value: "bold", label: "Bold" },
-  { value: "custom", label: "+ Custom" },
-];
-const LENGTHS: LengthS[] = [15, 30, 60];
-
-const icon = (d: string) => (
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
-    strokeLinecap="round" strokeLinejoin="round"><path d={d} /></svg>
-);
-const METRICS: { value: Metric; label: string; hint: string; icon: ReactNode }[] = [
-  { value: "shares", label: "Shares", hint: "Reach new viewers", icon: icon("M14 4l7 7-7 7M21 11H10a6 6 0 0 0-6 6v3") },
-  { value: "comments", label: "Comments", hint: "Spark conversation", icon: icon("M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z") },
-  { value: "likes", label: "Likes", hint: "Quick approval", icon: icon("M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z") },
-];
+// Screen 1: the brief, written as one sentence the user completes (docs/ms4/frontend_redesign.md 5.4):
+//   "A [30-second] [playful] video about [product] for [audience], ranked by [shares]."
+// Every pink part is editable; the textarea below holds anything the script must say.
+import { useState } from "react";
+import ChoicePill from "@/components/ChoicePill";
+import InlineField from "@/components/InlineField";
+import ToneField from "@/components/ToneField";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import { canGenerate } from "@/lib/brief";
+import { GOAL_OPTIONS, LENGTH_OPTIONS, TEXT_LIMIT } from "@/lib/options";
+import type { Brief } from "@/types";
 
 interface Props {
   brief: Brief;
@@ -29,93 +19,75 @@ interface Props {
 
 export default function BriefForm({ brief, onChange, onSubmit }: Props) {
   const set = <K extends keyof Brief>(key: K, value: Brief[K]) => onChange({ ...brief, [key]: value });
-  const customMissing = brief.tone === "custom" && !brief.tone_custom?.trim();
-
-  function submit(e: FormEvent) {
-    e.preventDefault();
-    if (!brief.product.trim() || customMissing) return; // the inputs show what is missing
-    onSubmit(brief);
-  }
+  const [counter, setCounter] = useState<string | null>(null); // "183 / 200" while a field is near its limit
+  const ready = canGenerate(brief);
 
   return (
-    <main className="brief-main">
-      <section className="brief-section">
-        <div className="field">
-          <div className="eyebrow">01 / BRIEF</div>
-          <h1>Campaign brief</h1>
+    <main className="relative z-10 flex flex-1 items-center justify-center px-8 pb-[9vh] max-sm:px-4">
+      <form
+        className="w-full max-w-[780px]"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (ready) onSubmit(brief);
+        }}
+      >
+        <h1 className="mb-4 text-[15px] font-medium text-ink-2">New script</h1>
+
+        <p className="text-[30px] leading-[1.9] font-medium tracking-[-0.018em] max-sm:text-[22px]">
+          A{" "}
+          <ChoicePill label="Length" value={brief.length_s} options={LENGTH_OPTIONS} onChange={(v) => set("length_s", v)} />{" "}
+          <ToneField
+            tone={brief.tone}
+            toneCustom={brief.tone_custom}
+            onChange={(tone, toneCustom) => onChange({ ...brief, tone, tone_custom: toneCustom })}
+          />{" "}
+          video about{" "}
+          <InlineField
+            value={brief.product}
+            onChange={(v) => set("product", v)}
+            label="Product"
+            placeholder="your product"
+            max={TEXT_LIMIT}
+            onCounter={setCounter}
+          />{" "}
+          for{" "}
+          <InlineField
+            value={brief.target_audience}
+            onChange={(v) => set("target_audience", v)}
+            label="Audience"
+            placeholder="who it's for"
+            max={TEXT_LIMIT}
+            onCounter={setCounter}
+          />
+          , ranked by{" "}
+          <ChoicePill label="Ranked by" value={brief.optimize_for} options={GOAL_OPTIONS} onChange={(v) => set("optimize_for", v)} />
+          .
+        </p>
+        <p className="mt-2.5 text-sm text-muted-foreground">
+          Click a <b className="font-semibold text-ink">pink</b> word to change it.
+          {counter && <span className="ml-2 text-[13px] text-faint">{counter}</span>}
+        </p>
+
+        <div className="mt-6">
+          <label htmlFor="details" className="mb-2 block text-sm text-muted-foreground">
+            Anything it must say? Optional
+          </label>
+          <Textarea
+            id="details"
+            value={brief.product_details}
+            onChange={(e) => set("product_details", e.target.value)}
+            placeholder="Price, a claim you must include, a phrase to avoid…"
+            className="min-h-[72px] rounded-[10px] bg-white px-3.5 py-3 text-[15px] leading-normal md:text-[15px] focus-visible:border-brand focus-visible:ring-4 focus-visible:ring-brand/15"
+          />
         </div>
 
-        <form className="card brief-form" onSubmit={submit}>
-          <div className="grid-2">
-            <div className="field">
-              <label className="label" htmlFor="product">Product</label>
-              <input className="input" id="product" required placeholder="e.g. Glow vitamin C serum"
-                value={brief.product} onChange={(e) => set("product", e.target.value)} />
-            </div>
-            <div className="field">
-              <label className="label" htmlFor="target_audience">Target audience</label>
-              <input className="input" id="target_audience" placeholder="e.g. college students, 18–24"
-                value={brief.target_audience} onChange={(e) => set("target_audience", e.target.value)} />
-            </div>
-          </div>
-
-          <div className="field">
-            <label className="label" htmlFor="product_details">Product details &amp; key message</label>
-            <textarea className="textarea" id="product_details"
-              placeholder="What it is, why it matters, any must-say claims"
-              value={brief.product_details} onChange={(e) => set("product_details", e.target.value)} />
-          </div>
-
-          <div className="row-split">
-            <div className="field grow">
-              <div className="label">Tone</div>
-              <div className="chips">
-                {TONES.map((t) => (
-                  <button key={t.value} type="button" className="chip" aria-pressed={brief.tone === t.value}
-                    onClick={() => set("tone", t.value)}>{t.label}</button>
-                ))}
-              </div>
-            </div>
-            <div className="field">
-              <div className="label">Length</div>
-              <div className="segmented">
-                {LENGTHS.map((l) => (
-                  <button key={l} type="button" aria-pressed={brief.length_s === l}
-                    onClick={() => set("length_s", l)}>{l}s</button>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {brief.tone === "custom" && (
-            <div className="field">
-              <label className="label" htmlFor="tone_custom">Describe the tone</label>
-              <input className="input" id="tone_custom" required placeholder="e.g. deadpan, slightly sarcastic"
-                value={brief.tone_custom ?? ""} onChange={(e) => set("tone_custom", e.target.value)} />
-            </div>
-          )}
-
-          <div className="field">
-            <div className="label">Optimize for</div>
-            <div className="grid-3">
-              {METRICS.map((m) => (
-                <button key={m.value} type="button" className="metric" aria-pressed={brief.optimize_for === m.value}
-                  onClick={() => set("optimize_for", m.value)}>
-                  <span className="metric-icon">{m.icon}</span>
-                  <span className="metric-text">
-                    <span className="metric-title">{m.label}</span>
-                    <span className="metric-hint">{m.hint}</span>
-                  </span>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div>
-            <button type="submit" className="btn-primary">Generate script <span className="mono">→</span></button>
-          </div>
-        </form>
-      </section>
+        <div className="mt-6 flex flex-wrap items-center gap-4">
+          <Button type="submit" disabled={!ready} className="h-auto rounded-[9px] px-5 py-3 text-[15px] font-medium">
+            Generate script
+          </Button>
+          <span className="text-sm text-muted-foreground">Takes about a minute. You get three versions, best first.</span>
+        </div>
+      </form>
     </main>
   );
 }
