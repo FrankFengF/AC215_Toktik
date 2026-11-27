@@ -238,6 +238,13 @@ machine, a placeholder for the zero-shot / fine-tuned model: install Ollama, `ma
 then set `MODEL_MODE=local` and `make app`), or `remote` (the model server on Cloud Run, next section).
 Design, screenshots and the changes from the MS1 mock: [docs/ms2/app_design.md](docs/ms2/app_design.md).
 
+**M4.2 redesign:** the brief is one sentence you complete ("A 30-second, playful video about … for …,
+ranked by shares."), with a grain gradient behind it; while a script is written, a grain card is the
+only thing moving, and when it is done the card freezes into the cover for the hook. Built with
+Tailwind CSS, shadcn/ui and Paper Shaders. Design: [docs/ms4/frontend_redesign.md](docs/ms4/frontend_redesign.md);
+code map: [src/frontend/README.md](src/frontend/README.md); screenshots of every state:
+[docs/ms4/screenshots/](docs/ms4/screenshots/), e.g. [the script page](docs/ms4/screenshots/script.png).
+
 
 ## Cloud training (M3.3)
 

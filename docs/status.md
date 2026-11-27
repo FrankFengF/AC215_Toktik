@@ -212,7 +212,9 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
 ## Milestone 4 — Design & development (due 12/1)
 
 - [ ] M4.1 Design doc
-- [ ] M4.2 Frontend
+- [x] M4.2 Frontend — 2026-11-27: redesign per `docs/ms4/frontend_redesign.md` (plan
+      `docs/ms4/frontend_redesign_plan.md`) on Tailwind + shadcn/ui + Paper Shaders; 59 Vitest tests
+      (`src/frontend/tests/`), ESLint + Prettier; screenshots of every state in `docs/ms4/screenshots/`
 - [ ] M4.3 Backend refactor
 - [ ] M4.4 One-command local start
 - [ ] M4.5 CI (GitHub Actions)
