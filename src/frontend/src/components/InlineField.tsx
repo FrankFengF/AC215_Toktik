@@ -1,0 +1,141 @@
+// An editable phrase inside the brief sentence (docs/ms4/frontend_redesign.md 5.4).
+// It is a contenteditable <span>, not an <input>: it wraps onto the next line like normal words,
+// and its pink background follows each line (box-decoration-break: clone), so long text never
+// makes a box grow taller. One line of meaning: Enter ends editing, pasted line breaks become spaces.
+import { useEffect, useRef } from "react";
+import { COUNTER_FROM } from "@/lib/options";
+import { fitInsert, normalizeText } from "@/lib/text";
+import { cn } from "@/lib/utils";
+
+interface Props {
+  value: string;
+  onChange: (text: string) => void;
+  label: string; // accessible name, e.g. "Product"
+  placeholder: string; // shown in pink-grey while empty
+  max: number; // character limit
+  onCounter?: (label: string | null) => void; // "183 / 200" near the limit, else null
+  autoFocus?: boolean;
+  onBlur?: (text: string) => void;
+  className?: string;
+}
+
+export default function InlineField({ value, onChange, label, placeholder, max, onCounter, autoFocus, onBlur, className }: Props) {
+  const ref = useRef<HTMLSpanElement>(null);
+  // the native listener below is bound once, so it reads the latest props from here
+  const latest = useRef({ onChange, onCounter, max });
+  latest.current = { onChange, onCounter, max };
+
+  // The span is uncontrolled: React never re-renders its text while the user types (that would
+  // move the caret). Text is written only when `value` changes from outside (e.g. opening History).
+  useEffect(() => {
+    const el = ref.current;
+    if (el && el.textContent !== value) el.textContent = value;
+  }, [value]);
+
+  useEffect(() => {
+    if (autoFocus) ref.current?.focus();
+  }, [autoFocus]);
+
+  // Typing past the limit: keep the part that fits. This must be the DOM `beforeinput` event
+  // (React's onBeforeInput is a different, synthetic event), so it is added by hand.
+  useEffect(() => {
+    const el = ref.current!;
+    const handler = (e: InputEvent) => {
+      if (e.inputType === "insertParagraph" || e.inputType === "insertLineBreak") {
+        e.preventDefault(); // no new lines
+        return;
+      }
+      if (!e.inputType.startsWith("insert") || e.inputType === "insertFromPaste") return; // paste: onPaste
+      const data = e.data ?? "";
+      const fitted = fitInsert(el.textContent ?? "", selectedLength(el), data, latest.current.max);
+      if (fitted.length < data.length) {
+        e.preventDefault();
+        if (fitted) insertAtCaret(el, fitted);
+        report(el, latest.current);
+      }
+    };
+    el.addEventListener("beforeinput", handler);
+    return () => el.removeEventListener("beforeinput", handler);
+  }, []);
+
+  return (
+    <span
+      ref={ref}
+      role="textbox"
+      aria-label={label}
+      contentEditable="plaintext-only"
+      suppressContentEditableWarning
+      tabIndex={0}
+      spellCheck={false}
+      data-placeholder={placeholder}
+      onInput={(e) => report(e.currentTarget, latest.current)}
+      onPaste={(e) => {
+        e.preventDefault(); // insert plain text ourselves: one line, within the limit
+        const el = e.currentTarget;
+        const fitted = fitInsert(el.textContent ?? "", selectedLength(el), e.clipboardData.getData("text/plain"), max);
+        if (fitted) insertAtCaret(el, fitted);
+        report(el, latest.current);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          e.currentTarget.blur();
+        }
+      }}
+      onBlur={(e) => {
+        const text = normalizeText(e.currentTarget.textContent ?? "");
+        e.currentTarget.textContent = text;
+        onChange(text);
+        onCounter?.(null);
+        onBlur?.(text);
+      }}
+      className={cn(
+        "rounded-[10px] bg-pill px-[.4em] py-[.12em] font-semibold caret-brand outline-none transition-[background-color,box-shadow]",
+        "[box-decoration-break:clone] [-webkit-box-decoration-break:clone] [overflow-wrap:anywhere]",
+        "hover:bg-pill-hover",
+        // empty: white with a dashed pink outline and the placeholder
+        "empty:bg-white empty:outline-[1.5px] empty:outline-dashed empty:outline-pill-dash",
+        "empty:before:font-medium empty:before:text-pill-placeholder empty:before:content-[attr(data-placeholder)]",
+        // focused: white with a raspberry outline and ring on every line
+        "focus:bg-white focus:outline-none focus:shadow-[0_0_0_1.5px_var(--color-brand),0_0_0_5px_rgba(185,35,82,.14)]",
+        className,
+      )}
+    />
+  );
+}
+
+// Tell the parent the current text and, near the limit, the counter label.
+function report(el: HTMLElement, { onChange, onCounter, max }: { onChange: Props["onChange"]; onCounter?: Props["onCounter"]; max: number }) {
+  if (el.textContent !== "" && el.textContent?.trim() === "") el.textContent = ""; // so :empty shows the placeholder
+  const text = el.textContent ?? "";
+  onChange(text);
+  onCounter?.(text.length >= max - COUNTER_FROM ? `${text.length} / ${max}` : null);
+}
+
+// How many characters of this field are selected (they get replaced by what is typed or pasted).
+function selectedLength(el: HTMLElement): number {
+  const sel = window.getSelection();
+  return sel && sel.rangeCount > 0 && el.contains(sel.anchorNode) ? sel.toString().length : 0;
+}
+
+// Put text at the caret (or at the end if the caret is elsewhere) and move the caret after it.
+// Uses the Selection/Range API; document.execCommand is deprecated.
+function insertAtCaret(el: HTMLElement, text: string) {
+  const sel = window.getSelection();
+  let range: Range;
+  if (sel && sel.rangeCount > 0 && el.contains(sel.getRangeAt(0).commonAncestorContainer)) {
+    range = sel.getRangeAt(0);
+  } else {
+    range = document.createRange();
+    range.selectNodeContents(el);
+    range.collapse(false);
+  }
+  range.deleteContents();
+  const node = document.createTextNode(text);
+  range.insertNode(node);
+  range.setStartAfter(node);
+  range.collapse(true);
+  sel?.removeAllRanges();
+  sel?.addRange(range);
+  el.normalize(); // merge adjacent text nodes
+}

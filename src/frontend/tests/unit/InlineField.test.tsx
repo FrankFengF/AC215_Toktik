@@ -1,0 +1,88 @@
+// InlineField: the editable span in the brief sentence (docs/ms4/frontend_redesign.md 5.4).
+// jsdom cannot type into contenteditable, so these tests fire the DOM events a browser fires.
+import { createEvent, fireEvent, render, screen } from "@testing-library/react";
+import InlineField from "@/components/InlineField";
+
+function setup(props: Partial<Parameters<typeof InlineField>[0]> = {}) {
+  const onChange = vi.fn();
+  const onCounter = vi.fn();
+  const onBlur = vi.fn();
+  const utils = render(
+    <InlineField value="" label="Product" placeholder="your product" max={200}
+      onChange={onChange} onCounter={onCounter} onBlur={onBlur} {...props} />,
+  );
+  const field = screen.getByRole("textbox", { name: "Product" });
+  return { field, onChange, onCounter, onBlur, ...utils };
+}
+
+// what a browser does when the user types: the text changes, then an `input` event fires
+function typeText(field: HTMLElement, text: string) {
+  field.textContent = (field.textContent ?? "") + text;
+  fireEvent.input(field);
+}
+
+test("typing reports text up", () => {
+  const { field, onChange } = setup();
+  typeText(field, "Brewly");
+  expect(onChange).toHaveBeenLastCalledWith("Brewly");
+});
+
+test("Enter ends editing instead of adding a line", () => {
+  const { field } = setup({ value: "abc" });
+  field.focus();
+  expect(document.activeElement).toBe(field);
+  const notCancelled = fireEvent.keyDown(field, { key: "Enter" });
+  expect(notCancelled).toBe(false); // default (new line) prevented
+  expect(field.textContent).toBe("abc");
+  expect(document.activeElement).not.toBe(field);
+});
+
+test("pasting multi-line text inserts one line, cut to the limit", () => {
+  const { field, onChange } = setup({ max: 10 });
+  const paste = createEvent.paste(field);
+  Object.defineProperty(paste, "clipboardData", { value: { getData: () => "first line\nsecond line" } });
+  fireEvent(field, paste);
+  expect(paste.defaultPrevented).toBe(true);
+  expect(field.textContent).toBe("first line");
+  expect(onChange).toHaveBeenLastCalledWith("first line");
+});
+
+test("typing past the limit keeps only the part that fits", () => {
+  const { field } = setup({ value: "x".repeat(198) });
+  const ev = new InputEvent("beforeinput", { inputType: "insertText", data: "abcd", bubbles: true, cancelable: true });
+  field.dispatchEvent(ev);
+  expect(ev.defaultPrevented).toBe(true);
+  expect(field.textContent).toBe("x".repeat(198) + "ab");
+});
+
+test("the counter shows only near the limit", () => {
+  const near = setup({ value: "x".repeat(179) });
+  typeText(near.field, "y");
+  expect(near.onCounter).toHaveBeenLastCalledWith("180 / 200");
+  near.unmount();
+
+  const far = setup({ value: "x".repeat(150) });
+  typeText(far.field, "y");
+  expect(far.onCounter).toHaveBeenLastCalledWith(null);
+});
+
+test("blur collapses whitespace", () => {
+  const { field, onChange, onBlur } = setup({ value: "a  b " });
+  fireEvent.blur(field);
+  expect(field.textContent).toBe("a b");
+  expect(onChange).toHaveBeenLastCalledWith("a b");
+  expect(onBlur).toHaveBeenLastCalledWith("a b");
+});
+
+test("a value changed from outside replaces the text", () => {
+  const { field, rerender } = setup({ value: "Old" });
+  expect(field.textContent).toBe("Old");
+  rerender(<InlineField value="New" label="Product" placeholder="your product" max={200} onChange={() => {}} />);
+  expect(field.textContent).toBe("New");
+});
+
+test("it is labelled and shows its placeholder when empty", () => {
+  const { field } = setup();
+  expect(field).toHaveAttribute("data-placeholder", "your product");
+  expect(field).toHaveAttribute("contenteditable", "plaintext-only");
+});
