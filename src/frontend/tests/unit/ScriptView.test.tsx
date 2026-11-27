@@ -114,3 +114,22 @@ test("Copy script says so when the browser blocks the clipboard", async () => {
   await user.click(screen.getByRole("button", { name: "Copy script" }));
   expect(await screen.findByText(/Couldn't copy: the browser blocked the clipboard/)).toBeInTheDocument();
 });
+
+test("screen readers are told when the script is ready", () => {
+  show(done(scoredResponse));
+  expect(screen.getByRole("status")).toHaveTextContent("Script ready. 3 versions, best first.");
+});
+
+test("how to read the score is in readable grey (AA contrast), not the faint meta grey", () => {
+  show(done(scoredResponse));
+  const explain = screen.getByText(/Each number is a percentile/);
+  expect(explain.className).toMatch(/text-muted-foreground/);
+  expect(explain.className).not.toMatch(/text-faint/);
+});
+
+test("the unscored reason is in readable grey too", () => {
+  show(done(unscoredResponse));
+  const reason = screen.getByText(/Unscored: no scorer model is loaded/);
+  expect(reason.className).toMatch(/text-muted-foreground/);
+  expect(reason.className).not.toMatch(/text-faint/);
+});

@@ -25,13 +25,13 @@ export default function ScoreFooter({ variant, goal }: { variant: Variant; goal:
               </span>
             ))}
           </div>
-          <p className="mt-2 text-[13px] leading-relaxed text-faint">
+          <p className="mt-2 text-[13px] leading-relaxed text-muted-foreground">
             Score: {weightsLine(score.weights)} (ranked by {goal}). Each number is a percentile against videos
             the model was trained on; small gaps are noise.
           </p>
         </>
       ) : (
-        <p className="text-[13px] text-faint">
+        <p className="text-[13px] text-muted-foreground">
           Unscored: no scorer model is loaded, or it failed on this request (see the API log).
         </p>
       )}

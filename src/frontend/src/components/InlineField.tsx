@@ -54,6 +54,9 @@ export default function InlineField({
   useEffect(() => {
     const el = ref.current!;
     const handler = (e: InputEvent) => {
+      // Chinese / Japanese input methods: composition cannot be cancelled, so leave it alone
+      // (cutting here would insert the text twice); blur cuts anything over the limit instead.
+      if (e.isComposing) return;
       if (e.inputType === "insertParagraph" || e.inputType === "insertLineBreak") {
         e.preventDefault(); // no new lines
         return;
@@ -95,13 +98,15 @@ export default function InlineField({
         report(el, latest.current);
       }}
       onKeyDown={(e) => {
-        if (e.key === "Enter") {
+        // Enter ends editing, except while an input method is composing: there it picks the text
+        if (e.key === "Enter" && !e.nativeEvent.isComposing) {
           e.preventDefault();
           e.currentTarget.blur();
         }
       }}
       onBlur={(e) => {
-        const text = normalizeText(e.currentTarget.textContent ?? "");
+        // one line, and never over the limit (dropped or composed text can get past the checks above)
+        const text = normalizeText(e.currentTarget.textContent ?? "").slice(0, max);
         e.currentTarget.textContent = text;
         onChange(text);
         onCounter?.(null);

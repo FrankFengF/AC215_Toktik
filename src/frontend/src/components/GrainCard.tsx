@@ -58,7 +58,8 @@ export default function GrainCard({ phase, startedAt, hook, score, animate }: Pr
       data-animate={String(animate)}
       className={cn(
         "relative overflow-hidden rounded-[18px] shadow-[0_0_0_1px_#f0e3e8]",
-        animate && "transition-[height] duration-[750ms] ease-[cubic-bezier(.2,.8,.2,1)]",
+        animate &&
+          "transition-[height] duration-[750ms] ease-[cubic-bezier(.2,.8,.2,1)] motion-reduce:transition-none",
       )}
     >
       <div className="absolute inset-0">
@@ -84,7 +85,7 @@ export default function GrainCard({ phase, startedAt, hook, score, animate }: Pr
       <div
         className={cn(
           "absolute inset-0 bg-[linear-gradient(90deg,rgba(255,255,255,.94)_0%,rgba(255,255,255,.86)_48%,rgba(255,255,255,.15)_82%,rgba(255,255,255,0)_100%)]",
-          animate && "transition-opacity duration-700",
+          animate && "transition-opacity duration-700 motion-reduce:transition-none",
           phase === "done" ? "opacity-100" : "opacity-0",
         )}
       />
@@ -95,7 +96,10 @@ export default function GrainCard({ phase, startedAt, hook, score, animate }: Pr
           className="absolute bottom-4 left-[18px] z-[2] flex items-center gap-3 rounded-[10px] bg-white/85 px-3.5 py-2 text-[15px] text-ink-2 backdrop-blur-md"
         >
           <span>Writing three versions and keeping the best…</span>
-          <time className="text-muted-foreground tabular-nums">{elapsed || "0:00"}</time>
+          {/* the clock is for eyes only: inside a live region it would be read out every second */}
+          <time aria-hidden="true" className="text-muted-foreground tabular-nums">
+            {elapsed || "0:00"}
+          </time>
         </div>
       )}
 
@@ -105,7 +109,8 @@ export default function GrainCard({ phase, startedAt, hook, score, animate }: Pr
             ref={coverRef}
             className={cn(
               "relative z-[2] max-w-[68%] px-[30px] pt-[26px] pb-[28px] max-sm:max-w-full max-sm:pt-[86px]",
-              animate && "animate-in fade-in fill-mode-both delay-300 duration-500",
+              animate &&
+                "animate-in fade-in fill-mode-both delay-300 duration-500 motion-reduce:animate-none",
             )}
           >
             <div className="text-sm font-medium text-brand">
@@ -118,7 +123,8 @@ export default function GrainCard({ phase, startedAt, hook, score, animate }: Pr
           <div
             className={cn(
               "absolute top-[18px] right-[18px] z-[2] rounded-xl bg-white/90 px-3.5 py-2.5 text-right backdrop-blur-md",
-              animate && "animate-in fade-in fill-mode-both delay-500 duration-500",
+              animate &&
+                "animate-in fade-in fill-mode-both delay-500 duration-500 motion-reduce:animate-none",
             )}
           >
             {score === null ? (

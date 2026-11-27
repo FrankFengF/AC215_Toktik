@@ -101,3 +101,33 @@ test("it is labelled and shows its placeholder when empty", () => {
   expect(field).toHaveAttribute("data-placeholder", "your product");
   expect(field).toHaveAttribute("contenteditable", "plaintext-only");
 });
+
+test("Enter while composing (Chinese/Japanese input) commits the composition, it does not end editing", () => {
+  const { field } = setup({ value: "abc" });
+  field.focus();
+  const notCancelled = fireEvent.keyDown(field, { key: "Enter", isComposing: true });
+  expect(notCancelled).toBe(true); // the input method needs this Enter
+  expect(document.activeElement).toBe(field);
+});
+
+test("composition input near the limit is left to the browser", () => {
+  const { field } = setup({ value: "x".repeat(199) });
+  const ev = new InputEvent("beforeinput", {
+    inputType: "insertCompositionText",
+    data: "ab",
+    isComposing: true,
+    bubbles: true,
+    cancelable: true,
+  });
+  field.dispatchEvent(ev);
+  expect(ev.defaultPrevented).toBe(false); // composition cannot be cancelled; inserting too would duplicate it
+  expect(field.textContent).toBe("x".repeat(199));
+});
+
+test("blur cuts text that got past the limit (dropped or composed text)", () => {
+  const { field, onChange } = setup({ max: 10 });
+  field.textContent = "0123456789abcde"; // e.g. a drag-and-drop the limit did not see
+  fireEvent.blur(field);
+  expect(field.textContent).toBe("0123456789");
+  expect(onChange).toHaveBeenLastCalledWith("0123456789");
+});

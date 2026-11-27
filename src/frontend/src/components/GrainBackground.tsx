@@ -23,7 +23,7 @@ export default function GrainBackground({ visible }: { visible: boolean }) {
     <div
       aria-hidden="true"
       className={cn(
-        "pointer-events-none fixed inset-x-0 top-0 z-0 h-[46vh] transition-opacity duration-500",
+        "pointer-events-none fixed inset-x-0 top-0 z-0 h-[46vh] transition-opacity duration-500 motion-reduce:transition-none",
         visible ? "opacity-100" : "opacity-0",
       )}
     >

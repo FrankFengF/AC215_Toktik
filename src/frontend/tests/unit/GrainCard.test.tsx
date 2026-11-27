@@ -10,9 +10,9 @@ test("loading shows the status chip and a running timer", () => {
   vi.useFakeTimers();
   render(<GrainCard phase="loading" startedAt={Date.now()} hook={null} score={null} animate />);
   expect(screen.getByRole("status")).toHaveTextContent("Writing three versions and keeping the best…");
-  expect(screen.getByRole("status")).toHaveTextContent("0:00");
+  expect(screen.getByText("0:00")).toBeInTheDocument();
   act(() => vi.advanceTimersByTime(2000));
-  expect(screen.getByRole("status")).toHaveTextContent("0:02");
+  expect(screen.getByText("0:02")).toBeInTheDocument();
   expect(screen.getByTestId("mesh")).toHaveAttribute("data-speed", "1.1");
 });
 
@@ -39,4 +39,11 @@ test("a result opened from History shows the cover without the height animation"
   const card = container.firstElementChild as HTMLElement;
   expect(card).toHaveAttribute("data-animate", "false");
   expect(card.className).not.toMatch(/transition-\[height\]/);
+});
+
+test("screen readers hear the status once, not the timer every second", () => {
+  render(<GrainCard phase="loading" startedAt={Date.now()} hook={null} score={null} animate />);
+  const time = screen.getByText("0:00");
+  expect(time).toHaveAttribute("aria-hidden", "true"); // the clock is for eyes only
+  expect(screen.getByRole("status")).toHaveTextContent("Writing three versions and keeping the best…");
 });

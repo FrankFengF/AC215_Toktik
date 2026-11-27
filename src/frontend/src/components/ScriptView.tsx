@@ -103,8 +103,21 @@ export default function ScriptView({
             />
           )}
 
+          {/* screen readers: the loading chip announced the wait; this announces the result */}
+          {response && (
+            <p role="status" className="sr-only">
+              Script ready. {response.variants.length}{" "}
+              {response.variants.length === 1 ? "version" : "versions"}, best first.
+            </p>
+          )}
+
           {variant && response && (
-            <div className={cn(animate && "animate-in fade-in fill-mode-both delay-300 duration-500")}>
+            <div
+              className={cn(
+                animate &&
+                  "animate-in fade-in fill-mode-both delay-300 duration-500 motion-reduce:animate-none",
+              )}
+            >
               {response.model === "mock" && (
                 <p className="mt-4 rounded-[10px] border border-dashed border-line px-4 py-3 text-[13px] text-muted-foreground">
                   <b className="font-semibold text-ink">Sample output.</b> These scripts are filled from
