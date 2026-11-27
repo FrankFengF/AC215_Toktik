@@ -1,6 +1,9 @@
-// Screen 3: past generations saved in this browser. Click one to reopen its result.
-import { capitalize } from "../format";
-import type { HistoryEntry } from "../history";
+// Screen 3: past scripts saved in this browser (docs/ms4/frontend_redesign.md 5.7).
+// Clicking a row reopens its result without calling the API.
+import EmptyState from "@/components/EmptyState";
+import { Button } from "@/components/ui/button";
+import type { HistoryEntry } from "@/history";
+import { score100 } from "@/lib/score";
 
 interface Props {
   entries: HistoryEntry[];
@@ -10,55 +13,72 @@ interface Props {
 }
 
 const fmtDate = (iso: string) =>
-  new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
 export default function HistoryView({ entries, onOpen, onClear, onNew }: Props) {
   return (
-    <main className="brief-main">
-      <section className="brief-section">
-        <div className="history-head">
-          <div className="field">
-            <div className="eyebrow">03 / HISTORY</div>
-            <h1>History</h1>
-            <div className="muted small">Saved in this browser only · last 20 generations</div>
+    <main className="relative z-10 flex flex-1 justify-center px-8 pt-10 pb-16 max-sm:px-4">
+      <div className="w-full max-w-[780px]">
+        <div className="mb-6 flex items-end justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-semibold tracking-[-0.015em]">History</h1>
+            <p className="mt-1 text-sm text-muted-foreground">Saved in this browser only. Last 20 scripts.</p>
           </div>
-          {entries.length > 0 && <button className="btn" onClick={onClear}>Clear history</button>}
+          {entries.length > 0 && (
+            <Button variant="outline" onClick={onClear} className="h-auto rounded-lg bg-white px-3.5 py-2 text-sm">
+              Clear history
+            </Button>
+          )}
         </div>
 
         {entries.length === 0 ? (
-          <div className="card state">
-            <span>No scripts yet.</span>
-            <button className="btn" onClick={onNew}>New script</button>
-          </div>
+          <EmptyState message="No scripts yet." actionLabel="New script" onAction={onNew} />
         ) : (
-          <div className="card history-list">
-            {entries.map((e) => {
-              const best = e.response.variants[0];
-              const b = e.brief;
-              return (
-                <button key={e.id} className="history-row" onClick={() => onOpen(e)}>
-                  <span className="history-main">
-                    <span className="history-product">
-                      {b.product}
-                      {e.sample && <span className="tag sample">sample</span>}
-                    </span>
-                    <span className="muted small">
-                      {[b.target_audience, b.tone === "custom" ? b.tone_custom : capitalize(b.tone),
-                        `${b.length_s}s`, `for ${b.optimize_for}`].filter(Boolean).join(" · ")}
-                    </span>
-                  </span>
-                  <span className="history-hook">“{best.script.hook.text}”</span>
-                  <span className="history-meta mono">
-                    <span>{best.score ? `best ${best.score.score.toFixed(2)}` : "unscored"}</span>
-                    <span>{e.response.model}</span>
-                    <span>{fmtDate(e.created_at)}</span>
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+          <ul className="overflow-hidden rounded-[14px] border border-line bg-white">
+            {entries.map((e) => (
+              <li key={e.id} className="border-b border-line last:border-b-0">
+                <Row entry={e} onOpen={onOpen} />
+              </li>
+            ))}
+          </ul>
         )}
-      </section>
+      </div>
     </main>
+  );
+}
+
+function Row({ entry, onOpen }: { entry: HistoryEntry; onOpen: (e: HistoryEntry) => void }) {
+  const b = entry.brief;
+  const best = entry.response.variants[0]; // variants come back best first
+  const tone = b.tone === "custom" ? b.tone_custom : b.tone;
+  // "30-second, playful, for college students, ranked by shares"
+  const options = [`${b.length_s}-second`, tone, b.target_audience && `for ${b.target_audience}`, `ranked by ${b.optimize_for}`]
+    .filter(Boolean)
+    .join(", ");
+  return (
+    <button
+      type="button"
+      onClick={() => onOpen(entry)}
+      className="grid w-full grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_auto] items-center gap-6 px-5 py-4 text-left hover:bg-side max-[900px]:grid-cols-1 max-[900px]:gap-1.5"
+    >
+      <span className="min-w-0">
+        <span className="flex items-center gap-2 font-semibold [overflow-wrap:anywhere]">
+          {b.product}
+          {entry.sample && (
+            <span className="rounded-md border border-line px-1.5 py-px text-[11px] font-normal text-muted-foreground">sample</span>
+          )}
+        </span>
+        <span className="mt-0.5 block text-[13px] text-muted-foreground [overflow-wrap:anywhere]">{options}</span>
+      </span>
+      <span className="min-w-0 text-[15px] text-ink-2 [overflow-wrap:anywhere]">“{best.script.hook.text}”</span>
+      <span className="text-right text-[13px] text-faint max-[900px]:text-left">
+        {best.score ? (
+          <span className="block text-[15px] font-semibold text-ink tabular-nums">{score100(best.score.score)}</span>
+        ) : (
+          <span className="block">unscored</span>
+        )}
+        {fmtDate(entry.created_at)}
+      </span>
+    </button>
   );
 }
