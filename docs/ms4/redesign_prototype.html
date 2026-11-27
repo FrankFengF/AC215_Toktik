@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="en">
+<!-- Visual reference for docs/ms4/frontend_redesign.md. A throwaway sketch, not app code. Open in Chrome. -->
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ScriptCue redesign prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&display=swap">
+<script type="importmap">
+{ "imports": {
+  "react": "https://esm.sh/react@19.2.9",
+  "react/": "https://esm.sh/react@19.2.9/",
+  "react-dom/client": "https://esm.sh/react-dom@19.2.9/client?external=react",
+  "@paper-design/shaders-react": "https://esm.sh/@paper-design/shaders-react@0.0.82?external=react,react-dom"
+} }
+</script>
+<style>
+  :root { --ink: #1D1D1F; --ink-2: #44444B; --muted: #6B6B73; --faint: #9A9AA2; --line: #ECECEF; --accent: #B92352; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; }
+  body { font-family: "Schibsted Grotesk", system-ui, sans-serif; color: var(--ink); background: #fff; font-size: 15px; -webkit-font-smoothing: antialiased; }
+  button, input, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+
+  /* ---- grain gradient band at the top of the page, fading into white ---- */
+  .band { position: fixed; inset: 0 0 auto 0; height: 46vh; z-index: 0; pointer-events: none; transition: opacity .8s ease; }
+  .band > div { width: 100%; height: 100%; }
+  .band::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to bottom, rgba(255,255,255,0) 0%, rgba(255,255,255,.35) 45%, #fff 92%); }
+  body.on-result .band { opacity: .55; }
+  .app { position: relative; z-index: 1; min-height: 100vh; display: flex; flex-direction: column; }
+
+  .top { display: flex; align-items: center; justify-content: space-between; padding: 16px 32px; }
+  .logo { display: flex; align-items: center; gap: 9px; font-weight: 700; font-size: 17px; letter-spacing: -.01em; }
+  .mk { width: 24px; height: 22px; background: var(--accent); border-radius: 10px 12px 11px 3px; position: relative; }
+  .mk::before, .mk::after { content: ""; position: absolute; top: 7px; width: 3px; height: 8px; background: #fff; border-radius: 1px; transform: skewX(-14deg); }
+  .mk::before { left: 8px; } .mk::after { left: 13px; }
+  .nav { display: flex; gap: 24px; font-size: 14px; }
+  .nav button { background: none; border: 0; padding: 0; color: var(--ink-2); }
+  .nav button.on { color: var(--ink); font-weight: 600; }
+
+  /* ---- brief ---- */
+  .brief { flex: 1; display: flex; align-items: center; justify-content: center; padding: 0 32px 9vh; transition: opacity .45s ease, transform .45s ease; }
+  .brief[hidden] { display: none; }
+  .brief.leaving { opacity: 0; transform: translateY(-14px); pointer-events: none; }
+  .brief-in { width: min(780px, 100%); }
+  .brief h1 { font-size: 15px; font-weight: 500; color: var(--ink-2); margin: 0 0 16px; }
+  .sentence { font-size: 30px; line-height: 1.9; font-weight: 500; letter-spacing: -.018em; margin: 0; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; vertical-align: baseline; background: #FBEEF2; border: 1.5px solid transparent; border-radius: 10px; padding: 0 12px; margin: 0 3px; line-height: 1.45; font-weight: 600; transition: background .15s, border-color .15s, box-shadow .15s; }
+  .pill:hover { background: #F7E0E8; }
+  .pick-btn { all: unset; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-weight: 600; }
+  .pill.pick:has(.pick-btn:focus-visible), .pill.open { border-color: var(--accent); box-shadow: 0 0 0 4px rgba(185,35,82,.14); }
+  .pill svg { flex: none; color: var(--accent); transition: transform .15s; }
+  .pill.open svg { transform: rotate(180deg); }
+  .fill { background: #FBEEF2; border-radius: 10px; padding: .12em .4em; margin: 0 .1em; font-weight: 600; outline: none; cursor: text;
+          -webkit-box-decoration-break: clone; box-decoration-break: clone; caret-color: var(--accent); transition: background .15s, box-shadow .15s; overflow-wrap: anywhere; }
+  .fill:hover { background: #F7E0E8; }
+  .fill:focus { background: #fff; box-shadow: 0 0 0 1.5px var(--accent), 0 0 0 5px rgba(185,35,82,.14); }
+  .fill:empty::before { content: attr(data-placeholder); color: #C58AA0; font-weight: 500; }
+  .fill.empty { background: #fff; box-shadow: inset 0 0 0 1.5px #E3A6BB; }
+  .fill.empty:focus { box-shadow: 0 0 0 1.5px var(--accent), 0 0 0 5px rgba(185,35,82,.14); }
+  .help { font-size: 14px; color: var(--muted); margin: 10px 0 0; }
+  .help b { font-weight: 600; color: var(--ink); }
+  .count { font-size: 13px; color: var(--faint); margin-left: 8px; }
+  .details { margin-top: 26px; }
+  .details label { display: block; font-size: 14px; color: var(--muted); margin-bottom: 8px; }
+  .details textarea { width: 100%; min-height: 72px; resize: vertical; border: 1px solid #E1E1E6; border-radius: 10px; background: #fff; padding: 12px 14px; font-size: 15px; line-height: 1.5; outline: none; }
+  .details textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 4px rgba(185,35,82,.14); }
+  .go { display: flex; align-items: center; gap: 18px; margin-top: 24px; }
+  .btn-pri { background: var(--ink); color: #fff; border: 0; border-radius: 9px; padding: 12px 20px; font-weight: 500; font-size: 15px; }
+  .btn-pri:hover { background: #000; }
+  .btn-pri:disabled { opacity: .35; cursor: default; }
+  .hint { color: var(--muted); font-size: 14px; }
+
+  /* menus */
+  .menu { position: fixed; z-index: 50; min-width: 250px; padding: 6px; background: #fff; border: 1px solid #ECECEF; border-radius: 12px; box-shadow: 0 18px 40px rgba(29,29,31,.13), 0 2px 6px rgba(29,29,31,.06);
+          font-size: 15px; opacity: 0; transform: translateY(-4px); transition: opacity .12s ease, transform .12s ease; pointer-events: none; }
+  .menu.show { opacity: 1; transform: none; pointer-events: auto; }
+  .opt { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 9px 12px; border-radius: 8px; cursor: pointer; }
+  .opt .l { display: block; font-weight: 500; } .opt .d { display: block; font-size: 13px; color: var(--muted); margin-top: 1px; }
+  .opt.active { background: #FBEEF2; } .opt[aria-selected="true"] .l { font-weight: 600; }
+  .opt .ck { color: var(--accent); visibility: hidden; flex: none; } .opt[aria-selected="true"] .ck { visibility: visible; }
+  .menu .sep { height: 1px; background: #F0F0F2; margin: 6px; }
+
+  /* ---- result: one column; the loading card becomes the hook's still cover ---- */
+  body.on-result .band { opacity: 0; }                       /* no page grain while generating or reading */
+  .band { transition: opacity .5s ease; }
+  .result { flex: 1; display: grid; grid-template-columns: 270px 1fr; border-top: 1px solid var(--line); }
+  .result[hidden] { display: none; }
+  .side { background: #FAFAFB; border-right: 1px solid var(--line); padding: 28px 24px; }
+  .side h4 { font-size: 13px; font-weight: 600; color: var(--muted); margin: 0 0 10px; }
+  .side .sent { font-size: 15px; line-height: 1.55; margin: 0 0 8px; } .side .sent b { font-weight: 600; }
+  .side .edit { background: none; border: 0; padding: 0; color: var(--accent); font-size: 14px; margin-bottom: 30px; }
+  .var { display: flex; justify-content: space-between; width: 100%; background: none; border: 0; text-align: left; padding: 10px 11px; border-radius: 8px; font-size: 15px; color: var(--ink-2); }
+  .var em { font-style: normal; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .var:hover:not(.on) { background: #F2F2F4; }
+  .var.on { background: #fff; box-shadow: 0 0 0 1px #E4E4E8; color: var(--ink); font-weight: 600; } .var.on em { color: var(--accent); }
+  .meta { margin-top: 26px; font-size: 13px; color: var(--faint); line-height: 1.6; }
+  .main { padding: 30px 52px 56px; }
+  .sheet { max-width: 780px; }
+  .head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; min-height: 40px; }
+  .head h2 { font-size: 24px; font-weight: 600; letter-spacing: -.015em; margin: 0; }
+  .btns { display: flex; gap: 8px; }
+  .btn { padding: 8px 14px; border-radius: 8px; border: 1px solid #E1E1E6; background: #fff; font-size: 14px; }
+  .btn.dark { background: var(--ink); color: #fff; border-color: var(--ink); }
+
+  .card { position: relative; height: 360px; border-radius: 18px; overflow: hidden; box-shadow: 0 0 0 1px #F0E3E8; transition: height .75s cubic-bezier(.2,.8,.2,1); }
+  #card-shader { position: absolute; inset: 0; }
+  .veil { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(255,255,255,.94) 0%, rgba(255,255,255,.86) 48%, rgba(255,255,255,.15) 82%, rgba(255,255,255,0) 100%); opacity: 0; transition: opacity .7s ease; }
+  .card.done .veil { opacity: 1; }
+  .chip { position: absolute; left: 18px; bottom: 16px; z-index: 2; display: flex; align-items: center; gap: 12px; padding: 9px 14px; border-radius: 10px; background: rgba(255,255,255,.86); backdrop-filter: blur(6px); font-size: 15px; color: var(--ink-2); transition: opacity .3s ease; }
+  .chip time { font-variant-numeric: tabular-nums; color: var(--muted); }
+  .card.done .chip { opacity: 0; pointer-events: none; }
+  .cover { position: relative; z-index: 2; padding: 26px 30px 28px; max-width: 68%; opacity: 0; transition: opacity .6s ease .35s; }
+  .card.done .cover { opacity: 1; }
+  .cover .k { font-size: 14px; color: var(--accent); font-weight: 500; }
+  .cover .hook { font-size: 27px; line-height: 1.3; font-weight: 600; letter-spacing: -.016em; margin-top: 6px; }
+  .score-badge { position: absolute; z-index: 2; right: 18px; top: 18px; padding: 10px 14px; border-radius: 12px; background: rgba(255,255,255,.88); backdrop-filter: blur(6px); text-align: right; opacity: 0; transition: opacity .6s ease .45s; }
+  .card.done .score-badge { opacity: 1; }
+  .score-badge strong { display: block; font-size: 26px; font-weight: 600; letter-spacing: -.02em; color: var(--accent); font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .score-badge span { font-size: 12px; color: var(--muted); }
+
+  .rows { margin-top: 8px; transition: opacity .6s ease .25s; }
+  .result.pending .rows, .result.pending .head > *, .result.pending .side .vars { opacity: 0; visibility: hidden; }
+  .row { display: grid; grid-template-columns: 82px 1fr; gap: 0 20px; padding: 16px 0; border-bottom: 1px solid #F0F0F2; }
+  .t { color: var(--faint); font-size: 14px; padding-top: 3px; }
+  .say { font-size: 17px; line-height: 1.5; }
+  .note { font-size: 14px; color: #85858D; margin-top: 5px; } .note b { font-weight: 500; color: #5E5E66; }
+  .card.gone { height: 0 !important; box-shadow: none; margin: 0; }
+  .row.hookrow { display: none; }
+  body.plain .row.hookrow { display: grid; }
+  .row.hookrow .say { font-size: 23px; font-weight: 600; letter-spacing: -.012em; line-height: 1.35; } .row.hookrow .t { color: var(--accent); }
+  .metrics { display: flex; flex-wrap: wrap; gap: 8px 28px; margin-top: 20px; padding-top: 2px; font-size: 14px; color: var(--muted); }
+  .metrics strong { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; margin-left: 4px; }
+  body:not(.plain) .metrics .lead-score { display: none; }
+  .metrics .meta { flex-basis: 100%; color: var(--faint); font-size: 13px; }
+
+  /* prototype-only switch for the loading style */
+  .proto { position: fixed; right: 16px; bottom: 14px; z-index: 60; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--faint); background: rgba(255,255,255,.9); padding: 6px 8px; border-radius: 10px; box-shadow: 0 0 0 1px #ECECEF; }
+  .proto button { border: 1px solid #E1E1E6; background: #fff; border-radius: 7px; padding: 4px 8px; font-size: 12px; color: var(--ink-2); }
+  .proto button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .proto a { color: var(--accent); }
+</style>
+</head>
+<body>
+<div class="band" id="band"></div>
+<div class="app">
+  <header class="top">
+    <div class="logo"><span class="mk"></span>scriptcue</div>
+    <nav class="nav"><button class="on" id="nav-new">New script</button><button>History</button></nav>
+  </header>
+
+  <section class="brief" id="brief">
+    <div class="brief-in">
+      <h1>New script</h1>
+      <p class="sentence">
+        A <span class="pill pick" data-name="length" data-value="30-second"></span>
+        <span class="pill pick" data-name="tone" data-value="playful"></span>
+        video about <span class="fill" id="product" contenteditable="plaintext-only" role="textbox" aria-label="Product" data-placeholder="your product" data-max="200" spellcheck="false">Brewly cold brew kit</span>
+        for <span class="fill" id="audience" contenteditable="plaintext-only" role="textbox" aria-label="Audience" data-placeholder="who it's for" data-max="200" spellcheck="false">college students</span>,
+        ranked by <span class="pill pick" data-name="goal" data-value="shares"></span>.
+      </p>
+      <p class="help">Click a <b>pink</b> word to change it.</p>
+      <div class="details">
+        <label for="details">Anything it must say? Optional</label>
+        <textarea id="details">Smooth cold brew overnight in any mason jar. $24, pays for itself in a week of skipped café coffees. Must say: no machine needed.</textarea>
+      </div>
+      <div class="go">
+        <button class="btn-pri" id="generate">Generate script</button>
+        <span class="hint">Takes about a minute. You get three versions, best first.</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="result pending" id="result" hidden>
+    <aside class="side">
+      <h4>Brief</h4>
+      <p class="sent">A 30-second, playful video about <b>Brewly cold brew kit</b> for <b>college students</b>, ranked by shares.</p>
+      <button class="edit" id="edit">Edit brief</button>
+      <div class="vars">
+        <h4>Versions</h4>
+        <button class="var on">Version A <em>71</em></button>
+        <button class="var">Version B <em>56</em></button>
+        <button class="var">Version C <em>46</em></button>
+        <p class="meta">Written by qwen3.5:2b-q4_K_M and ranked by scorer v1-vertex, in 84 s.</p>
+      </div>
+    </aside>
+    <div class="main"><div class="sheet">
+      <div class="head">
+        <h2>Version A</h2>
+        <div class="btns"><button class="btn">Regenerate</button><button class="btn dark">Copy script</button></div>
+      </div>
+
+      <div class="card" id="card">
+        <div id="card-shader"></div>
+        <div class="veil"></div>
+        <div class="chip" role="status"><span>Writing three versions and keeping the best…</span><time id="elapsed">0:00</time></div>
+        <div class="cover" id="cover">
+          <div class="k">Hook <span style="color:var(--faint);margin-left:8px">0:00–0:03</span></div>
+          <div class="hook">I stopped buying $6 cold brew. Here's what I do instead.</div>
+        </div>
+        <div class="score-badge"><strong>71</strong><span>engagement score</span></div>
+      </div>
+
+      <div class="rows">
+        <div class="row hookrow"><div class="t">0:00–0:03</div><div><div class="say">I stopped buying $6 cold brew. Here's what I do instead.</div></div></div>
+        <div class="row"><div class="t">0:03–0:11</div><div><div class="say">This is the whole kit. Grounds, a filter bag, and any jar you already own.</div><div class="note"><b>Shot</b> Overhead, mason jar on a dorm desk &nbsp; <b>On screen</b> No machine needed</div></div></div>
+        <div class="row"><div class="t">0:11–0:19</div><div><div class="say">Fill it, drop the bag in, and put it in the fridge before bed.</div><div class="note"><b>Shot</b> Hands pour water and cap the jar &nbsp; <b>On screen</b> 2 minutes tonight</div></div></div>
+        <div class="row"><div class="t">0:19–0:26</div><div><div class="say">Morning: smooth cold brew for the whole week, for less than one café coffee.</div><div class="note"><b>Shot</b> Pour over ice, morning light &nbsp; <b>On screen</b> $24 for 7 days</div></div></div>
+        <div class="row"><div class="t">0:26–0:30</div><div><div class="say">Send this to the roommate who's always broke by Thursday.</div><div class="note">#coldbrew #collegelife #dormhacks</div></div></div>
+        <div class="metrics"><span class="lead-score">Engagement score<strong style="color:var(--accent)">71</strong></span><span>Shares<strong>79</strong></span><span>Comments<strong>41</strong></span><span>Likes<strong>34</strong></span>
+          <span class="meta">Scores rank the versions against videos the model was trained on; small gaps are noise.</span></div>
+      </div>
+    </div></div>
+  </section>
+</div>
+
+<div class="proto">Prototype: the wait is shortened to 8 s. <a href="#" id="long">Long example</a></div>
+
+<script type="module">
+import { createElement as h } from "react";
+import { createRoot } from "react-dom/client";
+import { MeshGradient } from "@paper-design/shaders-react";
+
+// ---- 1. background: Paper Shaders MeshGradient with grain, in the logo's pinks ----
+const bandRoot = createRoot(document.getElementById("band"));
+function renderBand(speed) {
+  bandRoot.render(h(MeshGradient, {
+    colors: ["#ffffff", "#f5c4d4", "#fff4f7", "#e48aa8", "#f2e2f2"],
+    distortion: 0.85, swirl: 0.2, grainMixer: 0.3, grainOverlay: 0.28,
+    speed, style: { width: "100%", height: "100%" },
+  }));
+}
+const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+renderBand(reduce ? 0 : 0.25);
+
+// ---- 2. the card: a moving grain swirl while generating, frozen (speed 0) once the script is in ----
+const cardRoot = createRoot(document.getElementById("card-shader"));
+const renderCard = (speed) => cardRoot.render(h(MeshGradient, {
+  colors: ["#fff6f9", "#eea0b8", "#b92352", "#f8dbe4"], distortion: 1, swirl: 0.8, grainMixer: 0.35, grainOverlay: 0.5,
+  speed, style: { width: "100%", height: "100%" } }));
+
+// ---- 3. menus for length / tone / goal ----
+const CHEV = '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const CHECK = '<svg class="ck" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const OPTIONS = {
+  length: [["15-second", "One idea, fast"], ["30-second", "Hook, two or three scenes, a call to action"], ["60-second", "Room for a short story"]],
+  tone: [["playful", "Light and funny"], ["informative", "Clear facts, calm pace"], ["emotional", "Personal and heartfelt"], ["bold", "Direct and punchy"]],
+  goal: [["shares", "Reach new viewers"], ["comments", "Spark conversation"], ["likes", "Quick approval"]],
+};
+const LABELS = { length: "Length", tone: "Tone", goal: "Ranked by" };
+const menu = Object.assign(document.createElement("div"), { className: "menu" });
+menu.setAttribute("role", "listbox"); document.body.append(menu);
+let current = null, activeIdx = 0;
+function makePick(pill, name, value) {
+  pill.className = "pill pick"; pill.dataset.name = name; pill.dataset.value = value;
+  pill.innerHTML = `<button type="button" class="pick-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="${LABELS[name]}: ${value}"><span>${value}</span>${CHEV}</button>`;
+  const b = pill.querySelector("button");
+  b.addEventListener("click", () => { if (current === pill) closeMenu(); else { closeMenu(false); openMenu(pill); } });
+  b.addEventListener("keydown", e => { if ((e.key === "ArrowDown" || e.key === "ArrowUp") && current !== pill) { e.preventDefault(); openMenu(pill); } });
+}
+function openMenu(pill) {
+  current = pill;
+  const name = pill.dataset.name, opts = OPTIONS[name], val = pill.dataset.value;
+  menu.innerHTML = opts.map((o, i) => `<div class="opt" role="option" data-i="${i}" aria-selected="${o[0] === val}"><span><span class="l">${o[0]}</span><span class="d">${o[1]}</span></span>${CHECK}</div>`).join("")
+    + (name === "tone" ? `<div class="sep"></div><div class="opt" role="option" data-i="${opts.length}"><span><span class="l">Describe your own…</span><span class="d">Type the tone in your words</span></span>${CHECK}</div>` : "");
+  activeIdx = Math.max(0, opts.findIndex(o => o[0] === val)); highlight();
+  const r = pill.getBoundingClientRect(); menu.style.left = r.left + "px"; menu.style.top = r.bottom + 8 + "px";
+  menu.classList.add("show"); pill.classList.add("open"); pill.querySelector("button").setAttribute("aria-expanded", "true");
+}
+function highlight() { menu.querySelectorAll(".opt").forEach((o, i) => o.classList.toggle("active", i === activeIdx)); }
+function closeMenu(focusBack = true) {
+  if (!current) return;
+  menu.classList.remove("show"); current.classList.remove("open");
+  const b = current.querySelector("button"); if (b) { b.setAttribute("aria-expanded", "false"); if (focusBack) b.focus(); }
+  current = null;
+}
+function choose(i) {
+  const pill = current, name = pill.dataset.name, opts = OPTIONS[name];
+  if (i >= opts.length) { closeMenu(false); toCustomTone(pill); return; }
+  makePick(pill, name, opts[i][0]); current = pill; closeMenu();
+}
+function toCustomTone(pill) {
+  const before = pill.dataset.value, span = document.createElement("span");
+  Object.assign(span, { className: "fill", contentEditable: "plaintext-only", spellcheck: false });
+  span.setAttribute("role", "textbox"); span.setAttribute("aria-label", "Tone, in your words");
+  span.dataset.placeholder = "describe the tone"; span.dataset.max = "80";
+  pill.replaceWith(span); setupFill(span); span.focus();
+  span.addEventListener("blur", () => { if (!span.textContent.trim()) { const p = document.createElement("span"); span.replaceWith(p); makePick(p, "tone", before); } });
+}
+menu.addEventListener("mousemove", e => { const o = e.target.closest(".opt"); if (o) { activeIdx = +o.dataset.i; highlight(); } });
+menu.addEventListener("click", e => { const o = e.target.closest(".opt"); if (o) choose(+o.dataset.i); });
+document.addEventListener("keydown", e => {
+  if (!current) return;
+  const n = menu.querySelectorAll(".opt").length;
+  if (e.key === "ArrowDown") { e.preventDefault(); activeIdx = (activeIdx + 1) % n; highlight(); }
+  else if (e.key === "ArrowUp") { e.preventDefault(); activeIdx = (activeIdx - 1 + n) % n; highlight(); }
+  else if (e.key === "Enter") { e.preventDefault(); choose(activeIdx); }
+  else if (e.key === "Escape") { e.preventDefault(); closeMenu(); }
+  else if (e.key === "Tab") closeMenu(false);
+});
+document.addEventListener("mousedown", e => { if (current && !menu.contains(e.target) && !current.contains(e.target)) closeMenu(false); });
+addEventListener("scroll", () => closeMenu(false), true);
+document.querySelectorAll(".pill.pick").forEach(p => makePick(p, p.dataset.name, p.dataset.value));
+
+// ---- 4. inline text fields that wrap with the sentence (limit 200, counter from 180) ----
+const genBtn = document.getElementById("generate"), help = document.querySelector(".help");
+const selLen = el => { const s = getSelection(); return s.rangeCount && el.contains(s.anchorNode) ? s.toString().length : 0; };
+function setupFill(el, onChange) {
+  const max = +el.dataset.max || 200;
+  el.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); el.blur(); } });
+  el.addEventListener("beforeinput", e => {
+    if (!e.inputType.startsWith("insert") || e.inputType === "insertFromPaste") return;
+    const room = max - el.textContent.length + selLen(el), data = e.data || "";
+    if (data.length > room) { e.preventDefault(); if (room > 0) document.execCommand("insertText", false, data.slice(0, room)); }
+  });
+  el.addEventListener("paste", e => {
+    e.preventDefault();
+    const room = max - el.textContent.length + selLen(el);
+    document.execCommand("insertText", false, e.clipboardData.getData("text/plain").replace(/\s+/g, " ").slice(0, Math.max(room, 0)));
+  });
+  el.addEventListener("input", () => { if (!el.textContent.trim()) el.textContent = ""; onChange && onChange(); counter(el, max); });
+  el.addEventListener("blur", () => { el.textContent = el.textContent.replace(/\s+/g, " ").trim(); onChange && onChange(); counter(el, max, true); });
+}
+function counter(el, max, hide) {
+  let c = help.querySelector(".count"); const n = el.textContent.length;
+  if (hide || n < max - 20) { if (c) c.remove(); return; }
+  if (!c) { c = document.createElement("span"); c.className = "count"; help.append(c); }
+  c.textContent = `${n} / ${max}`;
+}
+const product = document.getElementById("product"), audience = document.getElementById("audience");
+const syncProduct = () => { const has = product.textContent.trim() !== ""; product.classList.toggle("empty", !has); genBtn.disabled = !has; };
+setupFill(product, syncProduct); setupFill(audience); syncProduct();
+document.getElementById("long").addEventListener("click", e => { e.preventDefault();
+  product.textContent = "Brewly cold brew starter kit with two reusable filter bags and a 32 oz glass jar";
+  audience.textContent = "college students who commute, study late and are tired of paying $6 for coffee every morning"; syncProduct(); });
+
+// ---- 5. screens: brief -> generating (only the card moves) -> script (everything still) ----
+const brief = document.getElementById("brief"), result = document.getElementById("result");
+const card = document.getElementById("card"), cover = document.getElementById("cover"), elapsed = document.getElementById("elapsed");
+let timer = null, doneTimer = null;
+genBtn.addEventListener("click", () => {
+  brief.classList.add("leaving");
+  setTimeout(() => {
+    brief.hidden = true; result.hidden = false; result.classList.add("pending");
+    document.body.classList.add("on-result");
+    renderBand(0);                                       // page grain fades out and stops
+    card.classList.remove("done", "gone"); card.style.height = "360px";
+    renderCard(reduce ? 0 : 1.1);
+    const t0 = Date.now(); elapsed.textContent = "0:00";
+    timer = setInterval(() => { const s = Math.floor((Date.now() - t0) / 1000); elapsed.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; }, 250);
+    doneTimer = setTimeout(done, 8000);                  // the real app waits for the API instead
+  }, 380);
+});
+let after = "cover";
+function settle() {
+  if (after === "cover") { card.classList.remove("gone"); card.classList.add("done"); card.style.height = cover.offsetHeight + "px"; }
+  else { card.classList.add("gone"); }
+}
+function done() {
+  clearInterval(timer);
+  renderCard(0);                                         // freeze the grain where it is: nothing moves while reading
+  settle();                                              // A: shrink to the hook's still cover; B: fold away
+  result.classList.remove("pending");
+}
+function back() {
+  clearInterval(timer); clearTimeout(doneTimer);
+  result.hidden = true; brief.hidden = false; document.body.classList.remove("on-result");
+  requestAnimationFrame(() => brief.classList.remove("leaving")); renderBand(reduce ? 0 : 0.25);
+}
+document.getElementById("edit").addEventListener("click", back);
+document.getElementById("nav-new").addEventListener("click", back);
+document.querySelectorAll(".var").forEach(t => t.addEventListener("click", () => {
+  document.querySelectorAll(".var").forEach(x => x.classList.toggle("on", x === t));
+  document.querySelector(".head h2").textContent = t.firstChild.textContent.trim();
+}));
+</script>
+</body>
+</html>
