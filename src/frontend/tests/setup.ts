@@ -21,3 +21,9 @@ Object.defineProperty(window, "matchMedia", {
     removeEventListener() {},
   }),
 });
+
+// 3. Radix menus (shadcn Select) call pointer-capture and scrollIntoView, which jsdom lacks.
+Element.prototype.hasPointerCapture = () => false;
+Element.prototype.setPointerCapture = () => {};
+Element.prototype.releasePointerCapture = () => {};
+Element.prototype.scrollIntoView = () => {};
