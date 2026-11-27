@@ -2,7 +2,7 @@
 // It is a contenteditable <span>, not an <input>: it wraps onto the next line like normal words,
 // and its pink background follows each line (box-decoration-break: clone), so long text never
 // makes a box grow taller. One line of meaning: Enter ends editing, pasted line breaks become spaces.
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { COUNTER_FROM } from "@/lib/options";
 import { fitInsert, normalizeText } from "@/lib/text";
 import { cn } from "@/lib/utils";
@@ -22,8 +22,11 @@ interface Props {
 export default function InlineField({ value, onChange, label, placeholder, max, onCounter, autoFocus, onBlur, className }: Props) {
   const ref = useRef<HTMLSpanElement>(null);
   // the native listener below is bound once, so it reads the latest props from here
+  // (updated after each render; refs must not be written during render)
   const latest = useRef({ onChange, onCounter, max });
-  latest.current = { onChange, onCounter, max };
+  useLayoutEffect(() => {
+    latest.current = { onChange, onCounter, max };
+  });
 
   // The span is uncontrolled: React never re-renders its text while the user types (that would
   // move the caret). Text is written only when `value` changes from outside (e.g. opening History).
