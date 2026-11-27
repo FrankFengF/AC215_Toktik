@@ -9,6 +9,9 @@ vi.mock("@paper-design/shaders-react", () => ({
   MeshGradient: (props: { speed?: number }) =>
     createElement("div", { "data-testid": "mesh", "data-speed": String(props.speed) }),
 }));
+// jsdom has no WebGL either, so by default tests act as if the browser had WebGL2
+// (tests of the fallback mock "@/lib/env" themselves).
+vi.mock("@/lib/env", () => ({ hasWebGL2: () => true }));
 
 // 2. jsdom has no matchMedia; components ask it for prefers-reduced-motion.
 //    Tests that need "reduce" override window.matchMedia themselves.
