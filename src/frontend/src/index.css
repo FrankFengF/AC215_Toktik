@@ -1,0 +1,94 @@
+/* ScriptCue styles: Tailwind v4 + the design tokens of docs/ms4/frontend_redesign.md (section 5.1).
+   Components use Tailwind classes; this file only defines tokens, the font and a few base rules. */
+
+@import "tailwindcss";
+@import "tw-animate-css"; /* enter/exit animations used by shadcn's menus and tooltips */
+@import "shadcn/tailwind.css";
+@import "@fontsource/schibsted-grotesk/400.css";
+@import "@fontsource/schibsted-grotesk/500.css";
+@import "@fontsource/schibsted-grotesk/600.css";
+@import "@fontsource/schibsted-grotesk/700.css";
+
+/* ---- 1. Our palette, as Tailwind colors: text-ink, bg-pill, border-line, text-brand, ... ---- */
+@theme {
+  --font-sans: "Schibsted Grotesk", system-ui, sans-serif;
+
+  --color-ink: #1d1d1f; /* text, primary button */
+  --color-ink-2: #44444b; /* secondary text */
+  --color-faint: #9a9aa2; /* timecodes, meta */
+  --color-line: #ececef; /* dividers */
+  --color-brand: #b92352; /* the logo's raspberry: focus, hook timecode, lead score */
+  --color-pill: #fbeef2; /* editable parts of the brief, menu highlight */
+  --color-pill-hover: #f7e0e8;
+  --color-pill-placeholder: #c58aa0;
+  --color-pill-dash: #e3a6bb;
+  --color-side: #fafafb; /* script page sidebar */
+}
+
+/* ---- 2. shadcn/ui's semantic colors, mapped onto the palette above ----
+   shadcn components read these names (bg-accent = highlighted menu item, text-muted-foreground, ...).
+   The app is light only, so there is no dark theme. */
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.2);
+}
+
+:root {
+  --background: #ffffff;
+  --foreground: #1d1d1f; /* ink */
+  --popover: #ffffff;
+  --popover-foreground: #1d1d1f;
+  --primary: #1d1d1f; /* dark buttons */
+  --primary-foreground: #ffffff;
+  --secondary: #f4f4f6;
+  --secondary-foreground: #1d1d1f;
+  --muted: #f4f4f6;
+  --muted-foreground: #6b6b73; /* labels, hints */
+  --accent: #fbeef2; /* pill pink: hovered / keyboard-active menu item */
+  --accent-foreground: #1d1d1f;
+  --destructive: #b42318;
+  --border: #ececef; /* line */
+  --input: #e1e1e6;
+  --ring: #b92352; /* brand */
+  --radius: 0.625rem; /* 10px: pills; menus use rounded-xl (12px) */
+}
+
+/* ---- 3. Base ---- */
+@layer base {
+  * {
+    @apply border-border;
+  }
+  html {
+    @apply font-sans;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+  }
+  /* one visible focus style everywhere: raspberry outline */
+  :focus-visible {
+    outline: 2px solid var(--color-brand);
+    outline-offset: 2px;
+  }
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+}
