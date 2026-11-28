@@ -1,0 +1,47 @@
+# deps for the M4 trainer (src/trainer/*.py: SFT, DPO, arm-B sampling, merge, GGUF export, eval).
+# Runs on a Colab A100, not in a container: requirements-colab.txt is the pip line for Colab and
+# pins the same versions. Every pin is exact so a rerun from a commit is the same software.
+#
+# Why these versions (PyPI, 2026-11-25):
+#   transformers 5.22.2  maps model_type qwen3_5 -> Qwen3_5ForConditionalGeneration and has the
+#                        Gated DeltaNet fallback logic; vllm 0.34.0 requires transformers <5.23.
+#   torch 2.14.0         the exact torch vllm 0.34.0 is built against, so one env runs both.
+#   peft 0.22.0          LoRA with a regex target_modules; disable_adapter() for the DPO reference.
+# Smoke-tested on CPU (macOS) with these pins and trl-internal-testing/tiny-Qwen3_5ForConditional-
+# Generation-NoThink: SFT, resume, DPO, merge, HF sampling, llama.cpp conversion.
+
+[project]
+name = "scriptcue-trainer"
+version = "0.1.0"
+requires-python = ">=3.11,<3.13"     # Colab runs 3.12; the repo root env is 3.11
+dependencies = [
+    "torch==2.14.0",
+    "transformers==5.22.2",
+    "tokenizers==0.23.3",
+    "huggingface-hub==2.4.0",
+    "safetensors==0.8.0",
+    "accelerate==1.16.0",
+    "peft==0.22.0",
+    "wandb==0.31.2",
+    # shared/ (schemas, io_utils, config); io_utils imports pandas at module level
+    "pydantic==2.14.1",
+    "pyyaml==6.0.3",
+    "fsspec==2026.9.0",
+    "gcsfs==2026.10.0",
+    "pandas==3.0.6",
+    "numpy==2.4.6",
+]
+
+[project.optional-dependencies]
+# arm-B sampling / generation eval with schema-constrained decoding (Linux + CUDA only)
+vllm = ["vllm==0.34.0"]
+# fast Gated DeltaNet kernel (Triton, no compile): transformers swaps it in per function, so it
+# speeds the chunked delta rule -- the expensive part -- on its own. Without it transformers
+# falls back to its PyTorch reference implementation (correct, much slower).
+fast = ["flash-linear-attention==0.6.0"]
+# the short depthwise conv; compiles CUDA code when no wheel matches torch 2.14 (~10 min, may
+# fail), so it is not in `fast` (notebooks install `fast` by default)
+conv = ["causal-conv1d==1.7.0"]
+
+[tool.uv]
+package = false

@@ -20,6 +20,7 @@ flattering one), and state what the run does **not** establish.
 | 2026-11-03 | Kaiyuan | M2.9 v5 two accuracies | processed/v1 | `bcd6f95` + notebook 05 | 6 rungs (metadata → fine-tuned DistilBERT) × {raw, resid}, retrained; early stop on inner train split; random-pair + within-creator, val + test | selected TF-IDF+MiniLM ridge (resid): rand-pair 0.626 / 0.612, wc-pair 0.520 / 0.602 (val / test) | **selection: rand-pair primary, wc above chance**; §9 |
 | 2026-10-31 | Kaiyuan | M3 CTA-excluded ranking | processed/v1 | `76cce1c`, re-run at `8869a5d` (hook + CTA rendered as transcript) | deployed model, `score_script(exclude_cta=True)`, test split, seed 42 | CTA lever 0 (was +0.144); re-rank correct 0.56–0.61 kept | **proposed for `/v1/generate` ranking, not switched**; rendering correction applied on the branch only; §10 |
 | 2026-10-31 | Kaiyuan | M3 CTA / format ablation | processed/v1 | `(this change)` | deployed model, test split, seed 42; CTA strip vs matched random strip, v1 retrain on stripped text, n-gram attribution, format split | CTA strip −0.003 [−0.009, +0.002]; no-on-screen pairs 0.583, both-on-screen 0.509 ~ (55 pairs) | **CTAs are not v1's ranking skill**; §11 |
+| 2026-11-28 | Kaiyuan | M4 SFT → DPO | briefs/v1 → prefs/v1 | `87dfca7` + notebook 07 | Qwen3.5-2B LoRA r16; SFT 2 ep, lr 1e-4; DPO arms A / B × β {0.05, 0.1, 0.3}, lr 2e-5, ref = SFT; A100 | SFT 98.8% valid through Ollama (not pairwise); DPO pair acc 1.00 on test, but 0.05 [0.01, 0.11] on val with the shot mismatch moved to chosen | **SFT ships; DPO is a negative result (shortcut + likelihood displacement)**; §12 |
 
 Shared by both runs: modeling subset `require_transcript` + `min_transcript_words: 15`
 (34,525 → 8,919 rows), splits 7,270 / 810 / 839 train / val / test
@@ -1044,6 +1045,185 @@ Reproduce:
 ```
 make scorer-cta-ablation          # or: uv run --project src/scorer python src/scorer/cta_ablation.py
 ```
+
+---
+
+## 12. M4 — SFT → DPO on Qwen3.5-2B: SFT ships, DPO is a negative result
+
+Notebook 07 trains the script generator on one Colab A100 in two stages. SFT teaches brief → script.
+DPO then trains on engagement pairs: six configs (arms A and B × β 0.05 / 0.1 / 0.3), each a LoRA on the
+SFT model. §5.3 picks a config by val pair accuracy, gated by a swapped-prompt control. The tiers are
+in `docs/ms4/dpo_plan.md`. The selected DPO model broke generation, and the notebook's §9 shows that its
+pair accuracy comes from how the pairs were built. SFT is the model that ships.
+
+Data: `briefs/v1` (5,890 rows) → `prefs/v1` (preference_builder `d21778b`):
+- SFT: 4,549 train / 555 val rows.
+- Arm A: 1,001 / 79 / 59 train / val / test pairs, creator-disjoint. Both sides are real videos; chosen
+  is the one with higher observed engagement, and the prompt is the chosen video's brief.
+- Arm B: 1,703 pairs. Chosen is real; rejected is an SFT sample for the same brief (vLLM, T 0.7).
+- Both arms are validated on arm A's 79 val pairs (43 creators).
+- Generation eval: 80 test briefs, one per test creator.
+
+In both arms, `shared.train_format.share_non_spoken` copies the chosen script's shots and hashtags into
+the rejected script (the rejected keeps its own times), so that the two sides differ only in spoken text.
+This is the defect behind the results below.
+
+Hyperparameters (defaults; only β searched):
+- LoRA r 16, α 32, dropout 0.05 on every attention, linear-attention and MLP projection (186 modules);
+  max length 1,024.
+- SFT: 2 epochs, lr 1e-4, effective batch 16, cosine schedule, loss on the whole target.
+- DPO: 2 epochs, lr 2e-5, effective batch 16, warmup 0.1, reference model = SFT.
+
+Hardware / cost: Colab A100. SFT 35 min; each arm-A DPO config 17 min; the rerun of §7–9 that exports
+SFT and runs the failure analysis ≈ 40 min. W&B project `scriptcue-generator`.
+
+### Results
+
+**1. On pairs, the selected DPO model looks perfect.** DPO rows are implicit-reward accuracy. Zero-shot
+and SFT rows use mean log-likelihood of the spoken tokens.
+
+| | val (79) | test (59) | test, swapped prompt |
+|---|---|---|---|
+| zero-shot | 0.63 [0.52, 0.75] | 0.61 ~ [0.49, 0.73] | — |
+| SFT | 0.72 [0.57, 0.85] | 0.66 [0.54, 0.78] | — |
+| **DPO A β 0.05 (selected)** | 0.99 [0.96, 1.00] | **1.00** | 0.93 [0.86, 0.98] |
+| DPO A β 0.1 / 0.3 | 0.99 / 0.97 | — | — |
+| DPO B β 0.05 / 0.1 / 0.3 | 0.85 / 0.84 / 0.76 | — | — |
+
+The arm-A configs reach 0.92–0.95 on val with the swapped prompt, and 0.91–0.94 already at the first eval
+(step 10).
+
+**2. In generation, the same model breaks** (80 test briefs). vLLM is schema-guided, T 0.7, with no
+repetition penalty. Ollama runs the Q4_K_M GGUF with the official Qwen3.5 Modelfile parameters, including
+`presence_penalty 1.5`.
+
+| | valid | truncated | truncated inside `on_screen_text` | captions written (of valid) | loops (a 4-gram ≥ 4×) | output tokens |
+|---|---|---|---|---|---|---|
+| real scripts | 1.00 | 0 | 0 | 0 | 0.075 | — |
+| SFT, vLLM | 0.988 | 0.013 | 0 | 0 | 0.325 | 282 |
+| DPO, vLLM | **0.638** | **0.350** | **0.338** | 0.235 | **0.688** | 549 |
+| SFT, Ollama | 0.988 | 0 | 0 | 0 | 0.088 | 272 |
+| DPO, Ollama | 0.800 | 0.075 | 0.075 | 0.625 | 0.163 | 354 |
+
+**3. Likelihood displacement.** Val log-probabilities, summed over the target, at the start and end of
+DPO. At the start every config equals the SFT model.
+
+| config | chosen | rejected | acc, first eval → end |
+|---|---|---|---|
+| A β 0.05 | −502 → **−717** | −572 → −1,048 | 0.94 → 0.99 |
+| A β 0.1 | −502 → −608 | −572 → −815 | 0.92 → 0.99 |
+| A β 0.3 | −502 → −531 | −572 → −661 | 0.91 → 0.97 |
+| B β 0.05 | −502 → −707 | −572 → −871 | 0.63 → 0.84 |
+| B β 0.1 | −502 → −620 | −572 → −738 | 0.66 → 0.81 |
+| B β 0.3 | −502 → −540 | −572 → −625 | 0.65 → 0.76 |
+
+**4. Shot control** (notebook §9.3–9.4). The same 79 val pairs, rebuilt from `briefs/v1` in three ways.
+The rebuild of the as-built file was checked first and matches it exactly.
+
+| pairs | DPO A β 0.05: acc [95%] | mean margin | SFT: acc [95%] |
+|---|---|---|---|
+| as built: both sides carry the chosen video's shots, so only the rejected side mismatches | 0.99 [0.96, 1.00] | +12.0 | 0.72 [0.57, 0.85] |
+| own shots: each side keeps its own, so neither mismatches | 0.80 [0.68, 0.90] | +3.0 | 0.59 ~ [0.45, 0.72] |
+| both sides carry the rejected video's shots, so only the chosen side mismatches | **0.05** [0.01, 0.11] | −8.4 | 0.44 ~ [0.30, 0.57] |
+
+**5. The shipped SFT model.** The export is a Q4_K_M GGUF of 1.31 GB, with the template and parameters
+copied from the official `qwen3.5:2b-q4_K_M`. Same 80 briefs, schema-constrained, T 0.7.
+
+| | SFT, Ollama | SFT, vLLM | zero-shot, vLLM | real scripts |
+|---|---|---|---|---|
+| valid (JSON + schema) | **0.988** | 0.988 | 0.963 | 1.00 |
+| all format checks | 0.975 | 0.988 | 0.175 | — |
+| \|duration error\| | 0.0 s | 0.0 s | 2.2 s | — |
+| captions left empty | 1.00 | 1.00 | 0.35 | 1.00 |
+| loops | 0.088 | 0.325 | — | 0.075 |
+| distinct-2 | 0.60 | 0.46 | 0.81 | 0.755 |
+| scorer (CTA blanked) | 0.620 (0.623) | 0.607 (0.621) | 0.587 (0.577) | 0.548 (0.556) |
+
+Through Ollama on the A100, SFT decodes 126 tok/s with 0 truncations. Its prompt template matches the
+training template on 80 of 80 briefs. The one invalid output gives the CTA an end time before its start.
+
+### Reading
+
+1. **DPO learned to detect a voiceover that does not fit its shots, not engagement.**
+   - In every training pair, the rejected side has the chosen script's shots under its own voiceover. So
+     the rule "the side whose shots fit its words wins" separates every pair.
+   - Moving the mismatch to the chosen side flips the selected model from 0.99 to 0.05.
+   - SFT never trained on the pairs and moves much less (0.72 → 0.44). Some of its as-built 0.72 is the
+     same coherence cue, so the zero-shot and SFT accuracies in Results 1 are also optimistic.
+   - The cue is learnable within 10 steps. The swapped-prompt control changes the brief but not the shots,
+     so it could not detect this.
+2. **Generation broke through likelihood displacement.**
+   - Once the shortcut separates the pairs, the loss keeps widening the margin by pushing both sides down.
+     The chosen log-probability fell in all six configs, and more at lower β.
+   - The freed probability goes to text that neither side contains. The selected model starts writing
+     `on_screen_text`, which is empty in every target and never written by SFT or by real scripts, and
+     loops inside it: 27 of its 28 vLLM truncations end in that field.
+   - This matches likelihood displacement (Razin et al., 2024), which is worst when the two responses are
+     similar. `share_non_spoken` makes them identical outside the spoken text.
+   - Under Ollama, the presence penalty hides most of the loops (7.5% truncated), but the model still
+     writes captions in 62.5% of valid outputs and fails the schema 12.5% of the time.
+3. **The 0.80 left under own shots does not show an engagement preference.** The prompt is the chosen
+   video's own brief, so the chosen script agrees with it and the rejected one does not. A model that
+   learned "agrees with its context" would score above 0.5 here for that reason alone. The check that
+   tells the two apart, own shots under the swapped prompt, was not run.
+4. **Arm B has the same defect.** Its rejected samples also carry the chosen script's shots, and it is
+   validated on arm A's val pairs, so its 0.76–0.85 should be read the same way. Its chosen
+   log-probability fell too. Its generations were not measured.
+5. **SFT is usable, and it ships.**
+   - Through the serving path it is 98.8% valid and follows the format: scene counts within range for every
+     length, exact durations, captions left for the app to fill.
+   - It decodes about as fast as the official tag did in notebook 06 (126 vs 119 tok/s).
+   - Its repetition comes from the sampling settings. Without a repetition penalty (vLLM), 32.5% of
+     outputs loop. With the serving Modelfile's presence penalty of 1.5, 8.8% do, close to real scripts'
+     7.5%.
+   - It is still less varied than real scripts (distinct-2 0.60 vs 0.755).
+   - The scorer ranks it above zero-shot (0.607 vs 0.587 on the same backend) and above real scripts
+     (0.548). The scorer is a weak, gameable proxy that training never used (§4, §9: random-pair 0.612 on
+     test), so this does not show that the scripts engage better.
+
+### What this does not show
+
+- **SFT quality beyond format.** There is no human or pairwise-judge evaluation (tier C's judge was not
+  run), and the scorer is only a proxy.
+- **Serving speed on Cloud Run.** The Ollama numbers are on the Colab A100 GPU. Cloud Run CPU is the
+  setting of §5, and this GGUF was not measured there.
+- **That DPO cannot work on this data.** Only one pair construction and one loss were tried. The shortcut
+  and the displacement are properties of this construction.
+- **Whether a real preference remains.** The residual 0.80 under own shots is unresolved (Reading 3).
+- **Precision.** One seed, 79 val pairs (intervals about ±0.1), and 80 generation briefs.
+- **A clean held-out test from here on.** The test pairs were used once, for `dpo-A-b0.05` on
+  2026-11-28, so any later test number on them is a second look.
+- **Tier A in `verdict.json`.** Tier A shows as failed only because its manual check was not ticked: the
+  read-through of 10 preference pairs (`SPOT_CHECK_OK`). That check is about the DPO data. Every check on
+  the shipped SFT model passes.
+
+### Follow-up work (not done)
+
+1. Before DPO is tried again:
+   - Build pairs in which each side keeps its own shots and hashtags, and limit the DPO loss to spoken
+     tokens.
+   - Keep §9.3's shot control as a standing check, and add the own-shots-under-swapped-prompt row.
+2. Add an SFT term on the chosen side (TRL `rpo_alpha`), and stop when the chosen log-probability falls.
+3. Select checkpoints by valid generations, not by pair accuracy alone.
+4. Measure the SFT GGUF on Cloud Run CPU with §5's harness before `/v1/generate` switches to it.
+
+### Status
+
+**SFT is exported for serving but not yet switched into `model_server`.**
+- Model: `sft-20261128-0334-87dfca7`.
+- GGUF: `gs://scriptcue-ac215/models/export/export-20261128-1938-87dfca7/model-q4_K_M.gguf` (sha256
+  `f963523c95ad6367ae5bc44ede9e245e9b2d8c286e45ec2d47c7bbf7979aca1f`), with its `Modelfile` alongside.
+- Ollama tag in the notebook: `scriptcue-sft`.
+
+**DPO is a negative result.** `dpo-A-b0.05-20261128-0427-87dfca7` and its GGUF
+(`models/export/export-20261128-0747-87dfca7/`) are kept for the record and must not be served.
+
+Run: `notebooks/07_sft_dpo_colab.ipynb` on a Colab A100, code `87dfca7`. Outputs are in
+`gs://scriptcue-ac215/runs/m4-20261127/`: `verdict.json` (its `shipped` block), `dpo_failure.json` and
+`dpo_failure/`.
+
+Reproduce: open notebook 07 with `GIT_REF = "87dfca7"`, `RUN_TAG = "m4-20261127"`, `SHIP = "sft"`.
+Finished steps are skipped.
 
 ---
 

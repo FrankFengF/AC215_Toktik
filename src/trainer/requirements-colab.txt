@@ -1,0 +1,35 @@
+# Colab A100 runtime for src/trainer (same pins as src/trainer/pyproject.toml).
+#   pip install -q -r src/trainer/requirements-colab.txt
+# Then restart the runtime once if pip replaced torch (Colab ships its own build).
+# numpy / pandas are left to Colab's preinstalled versions on purpose: google-colab pins them,
+# and shared/io_utils.py only needs `import pandas`.
+
+torch==2.14.0
+transformers==5.22.2
+tokenizers==0.23.3
+huggingface-hub==2.4.0
+safetensors==0.8.0
+accelerate==1.16.0
+peft==0.22.0
+wandb==0.31.2
+pydantic==2.14.1
+pyyaml==6.0.3
+fsspec==2026.9.0
+gcsfs==2026.10.0
+
+# --- optional: fast Gated DeltaNet kernels (see README "Fast linear-attention kernels") -------
+# Enable when the log shows "`chunk_gated_delta_rule` is falling back to its reference PyTorch
+# implementation because `flash-linear-attention` is not installed" (and the same for
+# `causal_conv1d_fn`). flash-linear-attention is Triton (no compile); causal-conv1d builds CUDA
+# code when no prebuilt wheel matches torch 2.14 + the CUDA version (~10 min).
+# flash-linear-attention==0.6.0
+# causal-conv1d==1.7.0
+
+# --- optional: vLLM for trainer.sample / eval_generate --backend vllm --------------------------
+# vllm 0.34.0 pins torch==2.14.0 and transformers<5.23, i.e. exactly the versions above.
+# vllm==0.34.0
+
+# --- GGUF export: do NOT `pip install -r llama.cpp/requirements*.txt` here, it pins
+# torch==2.11.0 and transformers==4.57.6. convert_hf_to_gguf.py imports its own gguf-py from the
+# checkout, whose deps (numpy, tqdm, pyyaml, requests) Colab already has; the Qwen3.5 BPE
+# tokenizer needs no sentencepiece (checked with llama.cpp 9c003a9).
