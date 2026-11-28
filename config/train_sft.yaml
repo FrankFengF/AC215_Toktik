@@ -1,0 +1,38 @@
+# =============================================================================
+# M4 SFT run config (src/trainer/sft.py). Decisions: docs/decisions.md 2026-11-25,
+# docs/ms4/dpo_plan.md section 4. The base model, its pinned revision and the prompt
+# version come from config/pipeline.yaml `trainer:` (never repeated here).
+# Every value below is recorded in the run's run.json and W&B config.
+# =============================================================================
+stage: sft
+seed: 42
+# Prompt ~330 tokens + script p90 ~460 + <|im_end|>. Longer rows are DROPPED (counted in
+# run.json data.train.dropped_too_long), never truncated: a cut JSON teaches stopping mid-object.
+max_length: 1024
+
+lora:
+  r: 16
+  alpha: 32
+  dropout: 0.05
+  # target modules: trainer.common.LORA_TARGET_REGEX (language-model linear layers only,
+  # never the vision tower); written into run.json at load time.
+
+train:
+  epochs: 2                       # 1 if val loss rises in epoch 2: merge <out>/adapter-epoch1
+  # Effective batch 16 = 4 x 4 on one A100: 4,549 rows -> ~285 steps/epoch, ~570 in all.
+  # 4 sequences of <= 1024 tokens keep the fp32 logits of a 248k vocabulary at ~4 GB.
+  per_device_batch_size: 4
+  per_device_eval_batch_size: 8
+  grad_accum: 4
+  lr: 1.0e-4                      # not 2e-4: ~570 steps on noisy ASR transcripts invite memorisation
+  scheduler: cosine
+  warmup_ratio: 0.03              # passed as TrainingArguments.warmup_steps (< 1 = fraction)
+  weight_decay: 0.0
+  max_grad_norm: 1.0
+  optim: adamw_torch
+  gradient_checkpointing: true    # non-reentrant
+  logging_steps: 10
+  eval_steps: 50                  # eval loss on sft/val.jsonl (555 rows)
+  eval_on_start: true             # step-0 val loss = the zero-shot baseline of the same loss
+  save_steps: 50                  # Colab disconnects: resume loses at most 50 steps
+  save_total_limit: 3             # LoRA + optimizer state ~0.2 GB each; mirrored to GCS on --upload

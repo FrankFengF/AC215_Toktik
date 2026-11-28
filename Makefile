@@ -5,6 +5,7 @@
 #   make scorer-reward-probe what the scorer may be used for      -> data/scorer/v1/reward_probe.json
 #   make briefs            M2.7 brief_builder with Gemini (COSTS MONEY) -> data/briefs/v1/
 #   make briefs-mock       same stage, no API and no credentials
+#   make prefs             M2.8 preference_builder: briefs/v1 -> prefs/v1 (SFT rows, DPO pairs)
 #   make app               api_service (:9000) + frontend (:3000), open http://localhost:3000
 #   make down              stop the app
 #   make run               pipeline-sample, then app scored by scorer/sample/
@@ -26,7 +27,7 @@ export GIT_COMMIT := $(shell git rev-parse --short HEAD)
 # Own "sample" version so it never overwrites v1; local only.
 SAMPLE_ENV := -e SAMPLE_N=500 -e DATA_VERSION=sample -e STORAGE_MODE=local
 
-.PHONY: pipeline pipeline-sample upload scorer-permutation scorer-reward-probe briefs briefs-mock app down run local-model test lint vertex-pipeline vertex-pipeline-sample model-server-image model-server push-model push-api push-web deploy-setup deploy-model deploy-api deploy-web deploy test-deployed monitoring-setup
+.PHONY: pipeline pipeline-sample upload scorer-permutation scorer-reward-probe briefs briefs-mock prefs app down run local-model test lint vertex-pipeline vertex-pipeline-sample model-server-image model-server push-model push-api push-web deploy-setup deploy-model deploy-api deploy-web deploy test-deployed monitoring-setup
 
 .env:
 	cp .env.example .env
@@ -84,6 +85,14 @@ briefs: .env
 briefs-mock: .env
 	docker compose build brief_builder
 	BRIEF_BUILDER_MODE=mock docker compose run --rm brief_builder
+
+# M2.8 preference_builder: briefs/<preference_builder.briefs_version> -> prefs/<PREFS_VERSION, v1>
+# (SFT rows, arm-A DPO pairs, arm-B chosen rows, eval briefs). No API and no cost. Reads and
+# writes where .env says. Refuses a mock briefs run: with STORAGE_MODE=local, run
+# `uv run dvc pull data/briefs/v1.dvc` first.
+prefs: .env
+	docker compose build preference_builder
+	docker compose run --rm preference_builder
 
 # Scores variants with data/scorer/<SCORER_VERSION, default DATA_VERSION>/model.joblib
 # if it exists (make pipeline).

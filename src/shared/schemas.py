@@ -99,10 +99,15 @@ class Script(BaseModel):
 # Scene count a GENERATED script is held to. Script itself accepts any count >= 1, because
 # brief_builder restructures real videos, which have as many shots as they have.
 GEN_MIN_SCENES, GEN_MAX_SCENES = 2, 5
+# Hashtag count. The data has one tag per video (the dataset keeps one), and the fine-tuned
+# model is trained on it, so the grammar must allow one; 5 caps a runaway list (a Step 0
+# model wrote 10, some repeated). Prompts still ask for 2-5 (decisions.md 2026-11-26).
+GEN_MIN_HASHTAGS, GEN_MAX_HASHTAGS = 1, 5
 
 
 def script_generation_schema() -> dict:
-    """JSON schema a generator's decoding is constrained to: Script with a bounded scene count.
+    """JSON schema a generator's decoding is constrained to: Script with bounded scene and
+    hashtag counts.
 
     Ollama turns the `format` schema into a grammar, so the model cannot write 1 or 9 scenes
     (the prompt alone did not hold it: 1 to 6 scenes in a 6-sample test, 2026-11-10).
@@ -110,6 +115,8 @@ def script_generation_schema() -> dict:
     schema = Script.model_json_schema()
     schema["properties"]["scenes"]["minItems"] = GEN_MIN_SCENES
     schema["properties"]["scenes"]["maxItems"] = GEN_MAX_SCENES
+    schema["properties"]["hashtags"]["minItems"] = GEN_MIN_HASHTAGS
+    schema["properties"]["hashtags"]["maxItems"] = GEN_MAX_HASHTAGS
     return schema
 
 
@@ -195,29 +202,48 @@ class BriefRecord(BaseModel):
 # -----------------------------------------------------------------------------
 # 5. PreferencePair -- one DPO training row (TRL standard prompt/chosen/rejected)
 # -----------------------------------------------------------------------------
+# M4 recipe (decisions.md 2026-11-25, docs/ms4/dpo_plan.md section 3). Supersedes the
+# per-metric, cluster-based pair of the original plan, which was never built.
 class PreferenceMeta(BaseModel):
-    metric: Metric
-    cluster_id: int
+    model_config = ConfigDict(extra="forbid")
+
+    # A: real vs real (the prompt is the chosen row's brief). B: a top real script vs an SFT
+    # sample for the same brief (rejected_vid is None).
+    arm: Literal["A", "B"]
+    label: Literal["composite"] = "composite"   # 0.2/0.3/0.5 of observed per-split pct
+    split: Literal["train", "val", "test"]
     chosen_vid: str
-    rejected_vid: str
-    chosen_pct: float = Field(ge=0, le=1)
-    rejected_pct: float = Field(ge=0, le=1)
-    brief_sim: float = Field(ge=-1, le=1)
-    # Observed scores and their gap, in SD of the split (shared/observed_score.py).
-    # The percentiles above cannot express "how much better", which is what a pair
-    # filter and a margin-aware DPO variant need (docs/decisions.md 2026-10-23).
-    chosen_z: float
-    rejected_z: float
-    margin: float                            # chosen_z - rejected_z, always > 0
-    # within_creator pairs cancel the creator effect exactly (ICC 0.66-0.75) and are
-    # preferred; cross_creator pairs additionally need a margin and creator support.
-    pair_tier: Literal["within_creator", "cross_creator"]
+    rejected_vid: str | None = None
+    chosen_creator: str
+    rejected_creator: str | None = None
+    # Observed composite (shared.train_format.composite_pct), in [0, 1]. None for a model sample.
+    chosen_score: float = Field(ge=0, le=1)
+    rejected_score: float | None = Field(default=None, ge=0, le=1)
+    margin: float | None = None                 # chosen_score - rejected_score, > 0 for arm A
+    brief_sim: float | None = Field(default=None, ge=-1, le=1)   # TF-IDF cosine, cross-creator
+    length_s: LengthS
+    # within_creator cancels the creator effect exactly (ICC 0.66-0.75); cross_creator needs a
+    # larger margin and brief similarity; same_brief is arm B.
+    pair_tier: Literal["within_creator", "cross_creator", "same_brief"]
+    sampler: str | None = None                  # arm B: which SFT run wrote the rejected script
+    prompt_version: str = "v2"
 
 
 class PreferencePair(BaseModel):
-    prompt: str    # brief rendered with shared prompt template
-    chosen: str    # Script JSON string from the high-engagement video
-    rejected: str  # Script JSON string from the low-engagement video
+    """One DPO row in TRL's conversational prompt / chosen / rejected format.
+
+    prompt is shared.prompt_template.render_messages(brief) (system + user); chosen and
+    rejected are shared.train_format.render_target strings that differ only in spoken text.
+    prompt_swapped renders the REJECTED row's brief: the evaluation's control for "the model
+    learned to prefer the script that matches its own brief" (arm A only).
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    prompt: list[dict]
+    chosen: str
+    rejected: str
+    prompt_swapped: list[dict] | None = None
     meta: PreferenceMeta
 
 

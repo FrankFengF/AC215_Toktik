@@ -1,0 +1,37 @@
+# =============================================================================
+# M4 DPO run config (src/trainer/dpo.py). Decisions: docs/decisions.md 2026-11-25,
+# docs/ms4/dpo_plan.md section 4. Init = the SFT merged model (--sft); a NEW LoRA on the same
+# targets; reference = the same model with the adapter disabled. The base model and prompt
+# version are taken from the SFT run's run.json / config/pipeline.yaml `trainer:`.
+# =============================================================================
+stage: dpo
+seed: 42
+max_length: 1024                  # prompt + the longer response; longer pairs are dropped
+beta: 0.1                         # default; the sweep passes --beta 0.05 / 0.1 / 0.3
+
+lora:
+  r: 16
+  alpha: 32
+  dropout: 0.05
+
+train:
+  # 1-2 epochs (plan): 2, with val reward accuracy logged every eval_steps and the epoch-1
+  # adapter kept in <out>/adapter-epoch1, so 1 epoch needs no rerun.
+  epochs: 2
+  # Effective batch 16 pairs = 4 x 4 (8 sequences per forward: chosen + rejected).
+  # Arm A train has 1,001 pairs -> ~63 steps/epoch.
+  per_device_batch_size: 4
+  per_device_eval_batch_size: 8
+  grad_accum: 4
+  lr: 2.0e-5
+  scheduler: cosine
+  warmup_ratio: 0.1               # few steps in all; a short ramp keeps the first updates small
+  weight_decay: 0.0
+  max_grad_norm: 1.0
+  optim: adamw_torch
+  gradient_checkpointing: true
+  logging_steps: 5
+  eval_steps: 10                  # held-out arm-A val pairs (79): rewards/* with eval_ prefix
+  eval_on_start: true             # step 0: policy == reference, so every reward must be 0
+  save_steps: 20
+  save_total_limit: 3

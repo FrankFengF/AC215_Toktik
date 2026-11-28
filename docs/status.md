@@ -224,18 +224,36 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
 - [ ] M4.6 Tests (coverage ≥ 50%)
 - [ ] M4.7 Testing doc, `milestone4` branch, slides
 - [ ] **M4 model track: SFT → DPO** (Kaiyuan; carries over M2.8 preference_builder and M3.2 trainer).
+      2026-11-28: trained and evaluated; **SFT ships, DPO is a negative result** (experiments.md §12,
+      decisions.md 2026-11-28). Serving the SFT model is the open item (last box).
       Plan, pair recipe and success criteria: `docs/ms4/dpo_plan.md`; decisions.md 2026-11-25.
       Base `Qwen/Qwen3.5-2B`, LoRA on Colab A100, observed labels only (no scorer in training).
       Not one of the four MS4 requirements and must not hold them up
-  - [ ] Step 0: smoke test + export gate (50 LoRA steps → merge → GGUF q4_K_M → Ollama with the
-        `Script` schema; chat template and linear-attention checks)
-  - [ ] `src/preference_builder/` → `prefs/v1/` (arm A pairs, arm B chosen rows), manifest, stats, unit tests
-  - [ ] SFT (spoken-text-only loss, LR 1e-4) → `models/sft/<run_id>/`, W&B
-  - [ ] SFT samples for arm B; DPO arms A / B × β {0.05, 0.1, 0.3} → `models/dpo/<run_id>/`, W&B
-  - [ ] Evaluation: held-out reward accuracy + swapped-prompt control (val, then test once);
-        zero-shot / SFT / DPO generation table on 80 test briefs
-  - [ ] Export GGUF; write-up in `docs/experiments.md`. To serve it: prompt v2 and the caption
-        fill after scoring in api_service
+  - [x] Step 0: smoke test + export gate (50 LoRA steps → merge → GGUF q4_K_M → Ollama with the
+        `Script` schema; chat template and linear-attention checks) — 2026-11-27: passed on the 4th run
+        (`runs/step0-20261127a`, `87dfca7`), 20/20 valid, 125 vs 119 tok/s for the official tag
+  - [x] `src/preference_builder/` → `prefs/v1/` (arm A pairs, arm B chosen rows), manifest, stats, unit tests
+        — 2026-11-25: built on briefs/v1, arm A 1,001 / 79 / 59 pairs, arm B 1,820 chosen rows, SFT
+        4,549 / 555 rows, 80 eval briefs; `make prefs`; published to `gs://scriptcue-ac215/prefs/v1/`
+        by notebook 06
+  - [x] Trainer and evaluation code (`src/trainer/`, `config/train_{sft,dpo}.yaml`) and the Colab
+        notebooks `notebooks/06_dpo_step0_gate.ipynb`, `notebooks/07_sft_dpo_colab.ipynb` — 2026-11-25;
+        smoke-tested on CPU with a tiny random model of the real class; run on the 2B in notebooks 06 / 07
+  - [x] SFT (loss on the whole target, LR 1e-4, 2 epochs) → `models/sft/sft-20261128-0334-87dfca7/`,
+        W&B `scriptcue-generator` — 2026-11-28
+  - [x] SFT samples for arm B (1,704); DPO arms A / B × β {0.05, 0.1, 0.3} → `models/dpo/`, W&B —
+        2026-11-28; **negative result**: the pair accuracy is a shot/voiceover-mismatch shortcut and
+        generation broke (likelihood displacement)
+  - [x] Evaluation: held-out reward accuracy + swapped-prompt control (val, then test once, for
+        `dpo-A-b0.05`); zero-shot / SFT / DPO generation table on 80 test briefs; shot control
+        (notebook 07 §9) — 2026-11-28
+  - [x] Export GGUF and write-up — 2026-11-28: SFT →
+        `gs://scriptcue-ac215/models/export/export-20261128-1938-87dfca7/` (`model-q4_K_M.gguf` +
+        `Modelfile`), 98.75% valid through Ollama; `docs/experiments.md` §12
+  - [ ] Serve the SFT model: model_server builds from that GGUF (`ollama create`) instead of
+        `ollama pull`, `serving.model` → its tag, api_service switches to prompt v2
+        (`shared.prompt_template`) and copies each scene's voiceover into `on_screen_text` after
+        scoring; measure speed on Cloud Run CPU (experiments.md §5) before switching traffic
 
 ## Milestone 5 — Deployment & final delivery (due 12/11, Showcase 12/10)
 
