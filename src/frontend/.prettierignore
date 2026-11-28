@@ -1,0 +1,5 @@
+dist
+package-lock.json
+node_modules
+# copied from shadcn/ui: keep them as generated
+src/components/ui

@@ -211,8 +211,13 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
 
 ## Milestone 4 — Design & development (due 12/1)
 
-- [ ] M4.1 Design doc
-- [ ] M4.2 Frontend
+- [x] M4.1 Design doc — 2026-11-27: `docs/design/design_doc.md` (UI from the MS1 wireframe to the M4.2
+      redesign, user flow with screenshots, loading / error / empty states, solution and technical
+      architecture, design patterns, data flow, sequence diagram, API contract, code organization, known
+      gaps). Diagrams are Mermaid in the file, PNG exports in `docs/design/img/diagrams/`
+- [x] M4.2 Frontend — 2026-11-27: redesign per `docs/ms4/frontend_redesign.md` (plan
+      `docs/ms4/frontend_redesign_plan.md`) on Tailwind + shadcn/ui + Paper Shaders; 69 Vitest tests
+      (`src/frontend/tests/`), ESLint + Prettier; screenshots of every state in `docs/ms4/screenshots/`
 - [ ] M4.3 Backend refactor
 - [ ] M4.4 One-command local start
 - [ ] M4.5 CI (GitHub Actions)

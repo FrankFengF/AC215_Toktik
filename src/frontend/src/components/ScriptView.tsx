@@ -1,12 +1,22 @@
-// Screen 2: the generated script -- loading, error, or the variants returned by the API.
-import { useState } from "react";
-import { capitalize, fmtLatency, fmtSpan, fmtTime, scriptToText } from "../format";
-import type { Brief, GenerateResponse, Script, Variant } from "../types";
+// Screen 2: generating, then the script (docs/ms4/frontend_redesign.md 5.5, 5.6, 5.8).
+// Left: the brief and the versions. Right: the grain card (moving while generating, then frozen into
+// the hook's cover), the rest of the script, and the scores. An error replaces the card.
+import { toast } from "sonner";
+import BriefSummary from "@/components/BriefSummary";
+import ErrorState from "@/components/ErrorState";
+import GrainCard from "@/components/GrainCard";
+import ScoreFooter from "@/components/ScoreFooter";
+import ScriptRows from "@/components/ScriptRows";
+import VersionList from "@/components/VersionList";
+import { Button } from "@/components/ui/button";
+import { fmtLatency, scriptToText } from "@/format";
+import { cn } from "@/lib/utils";
+import type { Brief, GenerateResponse } from "@/types";
 
 export type Result =
-  | { status: "loading" }
+  | { status: "loading"; startedAt: number } // startedAt: ms, for the timer
   | { status: "error"; message: string }
-  | { status: "done"; response: GenerateResponse };
+  | { status: "done"; response: GenerateResponse; animate: boolean }; // animate: false when opened from History
 
 interface Props {
   brief: Brief;
@@ -17,164 +27,118 @@ interface Props {
   onEditBrief: () => void;
 }
 
-export default function ScriptView({ brief, result, selectedId, onSelect, onRegenerate, onEditBrief }: Props) {
+export default function ScriptView({
+  brief,
+  result,
+  selectedId,
+  onSelect,
+  onRegenerate,
+  onEditBrief,
+}: Props) {
   const response = result.status === "done" ? result.response : null;
-  const variant = response?.variants.find((v) => v.id === selectedId) ?? response?.variants[0];
+  const variant = response
+    ? (response.variants.find((v) => v.id === selectedId) ?? response.variants[0])
+    : null;
+  const animate = result.status !== "done" || result.animate;
 
-  return (
-    <>
-      {/* ---- title, brief summary, variant picker ---- */}
-      <div className="script-head">
-        <div className="script-head-left">
-          <button className="eyebrow link" onClick={onEditBrief}>← 02 / SCRIPT · EDIT BRIEF</button>
-          <h1>Generated script</h1>
-          <div className="tags">
-            <span className="tag">{brief.product}</span>
-            {brief.target_audience && <span className="tag">{brief.target_audience}</span>}
-            <span className="tag">{brief.tone === "custom" ? brief.tone_custom : capitalize(brief.tone)}</span>
-            <span className="tag mono">{brief.length_s}s</span>
-            <span className="tag accent">Optimizing for {brief.optimize_for}</span>
-          </div>
-        </div>
-        {response && (
-          <div className="variants">
-            {response.variants.map((v) => (
-              <button key={v.id} className="variant" aria-pressed={v.id === variant?.id} onClick={() => onSelect(v.id)}>
-                <span className="variant-name">Variant {v.id}</span>
-                <span className="variant-score">{v.score ? `score ${v.score.score.toFixed(2)}` : "unscored"}</span>
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-
-      <main className="script-main">
-        <div className="toolbar">
-          <button className="btn" onClick={onRegenerate} disabled={result.status === "loading"}>↻ Regenerate</button>
-          {response && (
-            <span className="meta">
-              model: {response.model} · scorer: {response.scorer ?? "none"}
-              {response.candidates ? ` · best ${response.variants.length} of ${response.candidates}` : ""}
-              {" · "}{fmtLatency(response.latency_ms)}
-            </span>
-          )}
-          {variant && <CopyButton script={variant.script} />}
-        </div>
-
-        {result.status === "loading" && (
-          <div className="card state">
-            Writing candidate scripts and keeping the best… This can take up to ~2 minutes, longer
-            if the model server was asleep.
-          </div>
-        )}
-        {result.status === "error" && (
-          <div className="card state error">
-            <span>{result.message}</span>
-            <button className="btn" onClick={onRegenerate}>Try again</button>
-          </div>
-        )}
-        {response?.model === "mock" && (
-          <div className="notice">
-            <strong>Sample output</strong> — these scripts are filled from templates, not written by a
-            model (the API runs with MODEL_MODE=mock).{" "}
-            {response.scorer
-              ? "The scores are real: our reward model ranks them."
-              : "No scorer model is loaded, so they are unscored."}
-          </div>
-        )}
-        {variant && <ScriptBody variant={variant} metric={brief.optimize_for} />}
-      </main>
-    </>
-  );
-}
-
-function CopyButton({ script }: { script: Script }) {
-  const [copied, setCopied] = useState(false);
   async function copy() {
-    await navigator.clipboard.writeText(scriptToText(script));
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+    if (!variant) return;
+    try {
+      await navigator.clipboard.writeText(scriptToText(variant.script));
+      toast("Copied");
+    } catch {
+      // some browsers (or embedded views) deny clipboard access; say so instead of failing silently
+      toast("Couldn't copy: the browser blocked the clipboard. Select the text and copy it instead.");
+    }
   }
-  return <button className="btn-primary small" onClick={copy}>{copied ? "Copied ✓" : "Copy script"}</button>;
-}
-
-function ScriptBody({ variant, metric }: { variant: Variant; metric: string }) {
-  const { script, score } = variant;
-  const total = script.estimated_duration_s;
-  // timeline = hook, each scene, CTA; widths proportional to their duration
-  const segments = [
-    { key: "hook", label: "Hook", span: script.hook },
-    ...script.scenes.map((s) => ({ key: `s${s.id}`, label: `Scene ${s.id}`, span: s })),
-    { key: "cta", label: "CTA", span: script.cta },
-  ];
-  // the selected part: highlighted on the timeline and in the hook card / scene row / CTA card
-  const [active, setActive] = useState("hook");
-  const on = (key: string) => (active === key ? " active" : "");
 
   return (
-    <>
-      <div className={`card hook-card${on("hook")}`}>
-        <div className="hook-meta"><span className="badge">HOOK</span><span className="muted">{fmtSpan(script.hook)}</span></div>
-        <div className="hook-text">{script.hook.text}</div>
-      </div>
+    <div className="relative z-10 grid flex-1 grid-cols-[270px_minmax(0,1fr)] border-t border-line max-[900px]:grid-cols-1">
+      <aside className="border-r border-line bg-side px-6 py-7 max-[900px]:border-r-0 max-[900px]:border-b">
+        <h2 className="mb-2.5 text-[13px] font-semibold text-muted-foreground">Brief</h2>
+        <BriefSummary brief={brief} />
+        <button type="button" onClick={onEditBrief} className="mb-7 text-sm text-brand hover:underline">
+          Edit brief
+        </button>
+        {response && (
+          <>
+            <h2 className="mb-2.5 text-[13px] font-semibold text-muted-foreground">Versions</h2>
+            <VersionList variants={response.variants} selectedId={variant?.id ?? ""} onSelect={onSelect} />
+            <p className="mt-6 text-[13px] leading-relaxed text-faint">{metaLine(response)}</p>
+          </>
+        )}
+      </aside>
 
-      <div className="timeline">
-        <div className="timeline-bar">
-          {segments.map((seg) => (
-            <button key={seg.key} className={`timeline-seg${on(seg.key)}`} aria-pressed={active === seg.key}
-              onClick={() => setActive(seg.key)}
-              style={{ flexGrow: Math.max(seg.span.end_s - seg.span.start_s, 0.5) }}>{seg.label}</button>
-          ))}
-        </div>
-        <div className="timeline-axis">
-          {[0, 1 / 3, 2 / 3].map((f) => <span key={f}>{fmtTime(total * f)}</span>)}
-          <span>~{fmtTime(total)}</span>
-        </div>
-      </div>
-
-      <div className="card scene-table">
-        <div className="scene-row head"><span>SCENE</span><span>SHOT</span><span>VOICEOVER</span><span>ON-SCREEN</span></div>
-        {script.scenes.map((s) => (
-          <div key={s.id} className={`scene-row clickable${on(`s${s.id}`)}`} onClick={() => setActive(`s${s.id}`)}>
-            <div className="scene-id"><span className="n">{String(s.id).padStart(2, "0")}</span><span className="t">{fmtSpan(s)}</span></div>
-            <span>{s.shot}</span>
-            <span className="vo">{s.voiceover}</span>
-            <span>{s.on_screen_text && <span className="ost">{s.on_screen_text}</span>}</span>
-          </div>
-        ))}
-      </div>
-
-      <div className="footer-row">
-        <div className={`card cta-card${on("cta")}`}>
-          <div className="cta-line"><span className="cta-label">CTA</span><span className="cta-text">{script.cta.text}</span></div>
-          {script.hashtags.length > 0 && <div className="hashtags">{script.hashtags.join(" ")}</div>}
-        </div>
-        <div className="card stat-card score">
-          <div className="stat-label"><span>ENGAGEMENT SCORE</span><span>for {metric}</span></div>
-          {score ? (
-            <>
-              <span className="stat-value">{score.score.toFixed(2)}</span>
-              <div className="meter"><div className="meter-fill" style={{ width: `${score.score * 100}%` }} /></div>
-              {Object.entries(score.percentiles).map(([m, p]) => (
-                <div key={m} className="pct-row">
-                  <span>{m}</span>
-                  <div className="meter thin"><div className="meter-fill" style={{ width: `${p * 100}%` }} /></div>
-                  <span>{p.toFixed(2)}</span>
+      <main className="px-[52px] pt-[30px] pb-14 max-sm:px-4">
+        <div className="max-w-[780px]">
+          <div className="mb-[18px] flex min-h-10 flex-wrap items-center justify-between gap-3">
+            {variant && (
+              <>
+                <h1 className="text-2xl font-semibold tracking-[-0.015em]">Version {variant.id}</h1>
+                <div className="flex gap-2">
+                  <Button
+                    variant="outline"
+                    onClick={onRegenerate}
+                    className="h-auto rounded-lg bg-white px-3.5 py-2 text-sm"
+                  >
+                    Regenerate
+                  </Button>
+                  <Button onClick={copy} className="h-auto rounded-lg px-3.5 py-2 text-sm">
+                    Copy script
+                  </Button>
                 </div>
-              ))}
-            </>
+              </>
+            )}
+          </div>
+
+          {result.status === "error" ? (
+            <ErrorState message={result.message} onRetry={onRegenerate} onEditBrief={onEditBrief} />
           ) : (
-            <>
-              <span className="stat-value">—</span>
-              <span className="muted small">Unscored: no scorer model (run make pipeline) or it failed (see API log)</span>
-            </>
+            <GrainCard
+              phase={result.status === "loading" ? "loading" : "done"}
+              startedAt={result.status === "loading" ? result.startedAt : null}
+              hook={variant?.script.hook ?? null}
+              score={variant?.score?.score ?? null}
+              animate={animate}
+            />
+          )}
+
+          {/* screen readers: the loading chip announced the wait; this announces the result */}
+          {response && (
+            <p role="status" className="sr-only">
+              Script ready. {response.variants.length}{" "}
+              {response.variants.length === 1 ? "version" : "versions"}, best first.
+            </p>
+          )}
+
+          {variant && response && (
+            <div
+              className={cn(
+                animate &&
+                  "animate-in fade-in fill-mode-both delay-300 duration-500 motion-reduce:animate-none",
+              )}
+            >
+              {response.model === "mock" && (
+                <p className="mt-4 rounded-[10px] border border-dashed border-line px-4 py-3 text-[13px] text-muted-foreground">
+                  <b className="font-semibold text-ink">Sample output.</b> These scripts are filled from
+                  templates, not written by a model (the API runs with MODEL_MODE=mock).{" "}
+                  {variant.score
+                    ? "The scores are real: the engagement model ranks them."
+                    : "No scorer model is loaded, so they are unscored."}
+                </p>
+              )}
+              <ScriptRows script={variant.script} />
+              <ScoreFooter variant={variant} goal={brief.optimize_for} />
+            </div>
           )}
         </div>
-        <div className="card stat-card runtime">
-          <span className="stat-label">RUNTIME</span>
-          <span className="stat-value">{Math.round(total)}s</span>
-        </div>
-      </div>
-    </>
+      </main>
+    </div>
   );
+}
+
+// "Written by qwen3.5:2b-q4_K_M and ranked by scorer v1-vertex, in 84.0 s."
+function metaLine(r: GenerateResponse): string {
+  const ranked = r.scorer ? `and ranked by scorer ${r.scorer}` : "and not ranked (no scorer)";
+  return `Written by ${r.model} ${ranked}, in ${fmtLatency(r.latency_ms)}.`;
 }
