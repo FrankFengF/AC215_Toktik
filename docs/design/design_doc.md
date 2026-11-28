@@ -1,8 +1,8 @@
 # ScriptCue application design (M4.1)
 
 Owner: Nate. Status: draft for team review (2026-11-27). Describes the app **as built** on
-`feat/M4.2-frontend-redesign` (PR #41, the M4.2 frontend redesign on top of `main` at `7adabb1`);
-parts that are planned but not built are marked *planned*.
+`main`, including the M4.2 frontend redesign (PR #41, merged and deployed to Cloud Run
+`scriptcue-web`); parts that are planned but not built are marked *planned*.
 
 This document is the Milestone 4 "Application Design Document". It pulls together the design
 notes written along the way. Those notes stay the detailed references:
@@ -535,7 +535,6 @@ npm install && npm run dev` (http://localhost:5173), `npm test`, `npm run lint`.
 | The deployed API (`a64bf21`) predates the content filter | Next `make deploy-api` |
 | No CI yet; no browser end-to-end tests | Plan M4.5–M4.6: GitHub Actions running what already exists (ruff, pytest with coverage, ESLint, Prettier, Vitest, image builds), then Playwright system tests |
 | Frontend polish left from the M4.2 review: no fade from the brief to the script page, custom tone has no counter, undo after paste is unreliable, Safari / Firefox not checked by hand | Listed in PR #41; small follow-ups |
-| The redesigned frontend is not deployed yet | `make push-web deploy-web` after PR #41 merges |
 
 ---
 
