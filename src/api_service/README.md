@@ -14,8 +14,9 @@ the field. `/v1/generate` also answers 422 when a free-text field of the brief (
 `product_details`, `target_audience`, `tone_custom`) hits a blocking category of the content
 filter (`shared/content_filter.py`, policy in config `content_filter:`), before the rate limit
 and any model work. The request log records the category (`content_blocked`), never the text.
-Everyday swearing is not refused (count-only). The filter is in the code on `main`; the deployed
-API (`a64bf21`) predates it and gets it with the next `make deploy-api`.
+Everyday swearing is not refused (count-only). The filter is live since revision
+`scriptcue-api-00007` (`f8027c2`, 2026-11-28). It screens the brief only: the generated scripts
+are not checked.
 
 - `model_client.py`: where scripts come from. `MODEL_MODE=mock` (default) returns sample output:
   templates filled from the brief (tone, length and optimize-for each change it); `local` asks an
