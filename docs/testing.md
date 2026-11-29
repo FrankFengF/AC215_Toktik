@@ -54,11 +54,14 @@ pipeline's evaluate gate and `docs/experiments.md`.
 
 The requirement is at least 50% on the API and backend.
 
-| Scope | Coverage |
-|---|---|
-| `api_service` | 99% |
-| `preprocess`, `scorer`, `api_service`, `shared` | 87% |
-| All backend packages (adds `workflow`, `brief_builder`, `preference_builder`, `trainer`, `data_ingestion`) | 74% |
+| Scope | Coverage | Reported by |
+|---|---|---|
+| `api_service` (the API) | 99% | `api.yml` |
+| Pipeline packages: `data_ingestion`, `preprocess`, `scorer`, `brief_builder`, `preference_builder`, `trainer`, `workflow`, `shared` | 71% | `pipeline.yml` |
+| `preprocess`, `scorer`, `api_service`, `shared` (`make coverage`, locally) | 87% | — |
+
+The CI numbers are from the first CI runs on `feat/M4.5-ci` (`2ab02d4`); each run's job summary
+has the current table per file.
 
 The lowest-covered files are research scripts and the GPU training scripts, which run on
 Colab or a cluster rather than in tests: `trainer/sft.py` and `trainer/dpo.py` (0%),

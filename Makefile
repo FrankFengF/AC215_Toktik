@@ -132,7 +132,7 @@ system-up: .env
 	docker compose build preprocess scorer
 	docker compose run --rm $(SYSTEM_ENV) preprocess
 	docker compose run --rm $(SYSTEM_ENV) scorer --no-bootstrap --no-wandb
-	SCORER_VERSION=$(SYSTEM_VERSION) docker compose --profile app up -d --build
+	SCORER_VERSION=$(SYSTEM_VERSION) docker compose --profile app up -d --build api_service frontend
 	@echo "waiting for the API to load scorer/$(SYSTEM_VERSION) ..."
 	@for i in $$(seq 1 90); do \
 		curl -sf http://localhost:9000/health | grep -q '"scorer":"$(SYSTEM_VERSION)"' && exit 0; \
