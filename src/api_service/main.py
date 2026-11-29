@@ -6,7 +6,9 @@ Purpose: HTTP API the frontend calls. Interactive docs (OpenAPI) at /docs.
            GET  /v1/models     generator, variant count, scorer and code version of this deploy
            POST /v1/generate   Brief -> serving.n_candidates scripts, scored; the best
                                serving.n_variants returned, best first
-                               (429 past serving.generate_per_ip_per_min per client IP)
+                               (429 past serving.generate_per_ip_per_min per client IP;
+                               422 if the brief, or every script written, hits the
+                               content filter's api scope)
            POST /v1/score      one Script + optimize_for -> its engagement score (503 unscored)
          Every /v1/* request writes one JSON log line (request_log.py, docs/monitoring.md).
 Inputs:  JSON Brief / ScoreRequest (shared.schemas); env MODEL_MODE (+ OLLAMA_URL /
@@ -35,7 +37,14 @@ from api_service.rate_limit import RateLimiter, client_ip
 from shared.config import load_config
 from shared.content_filter import ContentFilter
 from shared.manifest import current_git_commit
-from shared.schemas import Brief, GenerateResponse, ModelsResponse, ScoreRequest, ScoreResponse
+from shared.schemas import (
+    Brief,
+    GenerateResponse,
+    ModelsResponse,
+    ScoreRequest,
+    ScoreResponse,
+    Script,
+)
 
 
 # ---- 1. startup: load the scorer and ready the generator, once ---------------
@@ -76,19 +85,32 @@ DEFAULT_GENERATE_PER_MIN = 10
 
 
 def _load_content_filter() -> ContentFilter:
-    """config content_filter: policy; a missing config falls back to the defaults in
-    shared/content_filter.py (the term lists ship with the code)."""
+    """config content_filter: policy with its stricter `api:` scope on top (profanity and
+    suggestive words block here, unlike in the data pipeline); a missing config falls back
+    to the defaults in shared/content_filter.py (the term lists ship with the code)."""
     try:
         cfg = load_config()
     except OSError:
         cfg = None
-    return ContentFilter.from_config(cfg)
+    return ContentFilter.from_config(cfg, scope="api")
 
 
 def brief_blocked(cf: ContentFilter, brief: Brief) -> list[str]:
     """Blocking categories hit by any free-text field of the brief (empty = fine)."""
     found = set()
     for text in (brief.product, brief.product_details, brief.target_audience, brief.tone_custom):
+        found.update(cf.blocked(text))
+    return sorted(found)
+
+
+def script_blocked(cf: ContentFilter, script: Script) -> list[str]:
+    """Blocking categories hit by any text the model wrote: hook, every scene's shot,
+    voiceover and on-screen text, the CTA and the hashtags (empty = fine to show)."""
+    texts = [script.hook.text, script.cta.text, *script.hashtags]
+    for scene in script.scenes:
+        texts += [scene.shot, scene.voiceover, scene.on_screen_text]
+    found = set()
+    for text in texts:
         found.update(cf.blocked(text))
     return sorted(found)
 
@@ -187,13 +209,15 @@ def models():
     501: {"description": "MODEL_MODE is not a known generator"},
     502: {"description": "The model is unreachable or wrote no valid script"},
     429: {"description": "Too many generate calls from this IP; see the Retry-After header"},
-    422: {"description": "Invalid brief, or a brief the content filter refuses"}})
+    422: {"description": "Invalid brief, a brief the content filter refuses, or every "
+                         "script written for it hit the filter"}})
 def generate(brief: Brief, request: Request):  # body validated against Brief -> 422 if bad
     """Write serving.n_candidates scripts, return the best serving.n_variants, best first.
 
     501: unknown MODEL_MODE. 502: the model is unreachable or wrote no valid script.
-    429: over serving.generate_per_ip_per_min. Without a scorer the variants come back
-    unscored (`score` and `scorer` null)."""
+    429: over serving.generate_per_ip_per_min. 422: the brief, or every script the model
+    wrote, hits the content filter (scripts that hit are dropped before ranking). Without a
+    scorer the variants come back unscored (`score` and `scorer` null)."""
     log = _log_fields(request)  # the brief's options only, never its free text
     log.update(model=model_client.model_name(), tone=brief.tone, length_s=brief.length_s,
                optimize_for=brief.optimize_for, candidates_requested=app.state.n_candidates)
@@ -222,8 +246,23 @@ def generate(brief: Brief, request: Request):  # body validated against Brief ->
         code = 501 if isinstance(e, model_client.ModelNotAvailable) else 502  # 502: unreachable / no valid output
         raise HTTPException(status_code=code, detail=str(e)) from e
     model_ms = _ms_since(t0)
+    # Screen what the model wrote with the same filter: a brief that passed can still lead
+    # a small model to swear or turn sexual. Scripts that hit are dropped before ranking;
+    # the log records how many and the categories, never the words.
+    kept, hit = [], set()
+    for script in scripts:
+        found = script_blocked(cf, script)
+        hit.update(found)
+        if not found:
+            kept.append(script)
+    log.update(candidates_blocked=len(scripts) - len(kept), blocked_categories=sorted(hit))
+    if not kept:
+        log.update(stats, model_ms=model_ms, candidates_valid=len(scripts))
+        raise HTTPException(status_code=422, detail=(
+            f"every script written for this brief contained {', '.join(sorted(hit))} content, "
+            "so none can be shown. Try again, or rephrase the brief."))
     t_score = time.perf_counter()
-    variants = scoring.build_variants(scripts, brief, app.state.scorer, keep=app.state.n_variants)
+    variants = scoring.build_variants(kept, brief, app.state.scorer, keep=app.state.n_variants)
     scored = variants[0].score is not None  # False without a model or if scoring failed
     log.update(stats, model_ms=model_ms, score_ms=_ms_since(t_score),
                candidates_valid=len(scripts), variants=len(variants), scored=scored,
@@ -235,7 +274,7 @@ def generate(brief: Brief, request: Request):  # body validated against Brief ->
         variants=variants,
         model=model_client.model_name(),
         scorer=app.state.scorer_version if scored else None,
-        candidates=len(scripts),
+        candidates=len(kept),
         latency_ms=round((time.perf_counter() - t0) * 1000),
     )
 

@@ -10,13 +10,22 @@ FastAPI service the frontend calls. Port 9000; interactive docs at `http://local
 | `POST /v1/score` | `ScoreRequest`: `script` (a `Script`) + `optimize_for` (default `shares`) | `ScoreResponse`: the same `VariantScore` `/v1/generate` attaches to that script, plus `scorer` and `latency_ms`. 503 without a usable scorer |
 
 All request and response models are in `shared/schemas.py`; invalid bodies get a 422 that names
-the field. `/v1/generate` also answers 422 when a free-text field of the brief (`product`,
-`product_details`, `target_audience`, `tone_custom`) hits a blocking category of the content
-filter (`shared/content_filter.py`, policy in config `content_filter:`), before the rate limit
-and any model work. The request log records the category (`content_blocked`), never the text.
-Everyday swearing is not refused (count-only). The filter is live since revision
-`scriptcue-api-00007` (`f8027c2`, 2026-11-28). It screens the brief only: the generated scripts
-are not checked.
+the field. The API checks text with the content filter's stricter `api` scope
+(`shared/content_filter.py`, config `content_filter.api`): on top of the data pipeline's blocking
+categories it blocks swearing and suggestive words, which brief_builder only counts or ignores.
+
+- **The brief.** A free-text field (`product`, `product_details`, `target_audience`,
+  `tone_custom`) that hits it gets a 422, before the rate limit and any model work.
+- **What the model writes.** Every candidate script is checked (hook, each scene's shot,
+  voiceover and on-screen text, CTA, hashtags). Scripts that hit are dropped before ranking, so a
+  response can have fewer than 3 versions; if all are dropped, the answer is a 422 that names the
+  categories and asks to try again or rephrase. The system prompt also asks for brand-safe
+  language, so fewer get dropped.
+
+The request log records categories only, never the text: `content_blocked` for a brief,
+`candidates_blocked` and `blocked_categories` for scripts. The brief check is live since revision
+`scriptcue-api-00007` (`f8027c2`, 2026-11-28); the stricter scope and the script check go live
+with the next `make deploy-api`.
 
 - `model_client.py`: where scripts come from. `MODEL_MODE=mock` (default) returns sample output:
   templates filled from the brief (tone, length and optimize-for each change it); `local` asks an

@@ -90,6 +90,12 @@ content_filter:
   count_only: [profanity]
   # Masked in the caption and transcript sent to the LLM ([EMAIL], [URL], ...).
   redact: [email, phone, url, handle]
+  # api_service overrides block / count_only: it checks what a user types AND every script
+  # the model writes, for a brand, so swearing and suggestive words block there too. A
+  # brief that hits gets a 422; a script that hits is dropped (422 if all are).
+  api:
+    block: [sexual, suggestive, hate, extremism, self_harm, hard_drugs, profanity]
+    count_only: []
 
 # ---- M2.7 brief_builder ------------------------------------------------------
 # Reads processed/<version>/modeling.parquet through shared/subset.py, then applies

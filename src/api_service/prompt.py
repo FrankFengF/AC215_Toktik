@@ -32,7 +32,8 @@ Rules:
   voiceover = what is said, on_screen_text = a short caption overlay.
 - cta: the call to action, in the last few seconds.
 - All times are seconds from the start; estimated_duration_s must match the requested length.
-- hashtags: 2 to 5, each starting with #."""
+- hashtags: 2 to 5, each starting with #.
+- Keep it brand-safe whatever the tone: no swearing, sexual content, slurs or drugs."""
 
 # How each metric changes what a "good" script is (Brief.optimize_for).
 METRIC_GOALS = {

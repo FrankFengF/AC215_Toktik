@@ -88,6 +88,29 @@ def test_shipped_terms_and_repo_config_load():
         assert real.blocked(text) == [], text
 
 
+
+def test_api_scope_blocks_swearing_and_suggestive_terms():
+    # api_service is stricter than the data pipeline: a brand script must not swear
+    api = ContentFilter.from_config(load_config(), scope="api")
+    assert set(api.blocked("it's not just sex, it's fucking hell")) == {"suggestive", "profanity"}
+    assert api.blocked("#sexgoals #intensecouple") == ["suggestive"]
+    assert api.blocked("damn good coffee") == ["profanity"]
+    assert api.count_only == []
+    # whole words only, and the pipeline's harmless cases stay harmless
+    for text in ["unisex hoodie", "Sussex tea", "Essex", "nude lipstick shade",
+                 "this serum kills acne", "cocktail hour", "scrapbook ideas"]:
+        assert api.blocked(text) == [], text
+
+
+def test_api_scope_leaves_the_data_pipeline_policy_unchanged():
+    base = ContentFilter.from_config(load_config())
+    assert base.blocked("fucking hell") == [] and base.categories("fucking hell") == ["profanity"]
+    assert base.categories("#sexgoals") == []  # the API-only list is not loaded here
+
+
+def test_api_scope_without_a_config_falls_back_to_the_strict_defaults():
+    assert ContentFilter.from_config(None, scope="api").blocked("this is shit") == ["profanity"]
+
 # ---- 4. brief_builder: screen before sampling -------------------------------------
 def test_screen_content_skips_blocked_rows_and_masks_the_rest(cf):
     df = pd.DataFrame({

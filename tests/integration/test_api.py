@@ -12,7 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from api_service import model_client, scoring
-from api_service.main import app
+from api_service.main import _load_content_filter, app, script_blocked
 from shared.schemas import Brief, Script
 
 BRIEF = {
@@ -75,10 +75,74 @@ def test_generate_refuses_briefs_the_content_filter_blocks(client, patch, catego
     assert category in r.json()["detail"]
 
 
-def test_generate_allows_everyday_swearing_and_marketing_words(client):
-    # profanity is count-only; "kills" / "nude" are ordinary beauty-marketing words
-    brief = {**BRIEF, "product_details": "Damn good serum that kills dullness. Nude shade."}
+def test_generate_refuses_briefs_with_swearing(client):
+    # the API blocks profanity, which the data pipeline only counts (config content_filter.api)
+    r = client.post("/v1/generate", json={**BRIEF, "product": "fucking hell", "target_audience": "fuck"})
+    assert r.status_code == 422
+    assert "profanity" in r.json()["detail"]
+
+
+def test_generate_allows_marketing_words_that_contain_a_term(client):
+    # "kills" / "nude" are ordinary beauty-marketing words; "unisex" contains "sex"
+    brief = {**BRIEF, "product_details": "Serum that kills dullness. Nude shade, unisex."}
     assert client.post("/v1/generate", json=brief).status_code == 200
+
+
+# ---- 1b. what the model writes is screened too -------------------------------
+MOCK_SCRIPT = model_client.generate(Brief(**BRIEF))[0]
+
+
+def scripts_with(*voiceovers):
+    """Mock scripts for BRIEF, each with the first scene's voiceover replaced."""
+    out = []
+    for vo in voiceovers:
+        s = MOCK_SCRIPT.model_copy(deep=True)
+        s.scenes[0].voiceover = vo
+        out.append(s)
+    return out
+
+
+def fake_generate(scripts):
+    """model_client.generate stand-in that returns these scripts."""
+    return lambda brief, n=None, stats=None: [s.model_copy(deep=True) for s in scripts]
+
+
+@pytest.mark.parametrize("field", ["hook", "shot", "voiceover", "on_screen_text", "cta", "hashtags"])
+def test_every_text_field_of_a_script_is_screened(field):
+    s = MOCK_SCRIPT.model_copy(deep=True)
+    if field == "hook":
+        s.hook.text = "Bored of normal sex?"
+    elif field == "cta":
+        s.cta.text = "Bored of normal sex?"
+    elif field == "hashtags":
+        s.hashtags = ["#serum", "#sexgoals"]
+    else:
+        setattr(s.scenes[-1], field, "Bored of normal sex?")
+    assert script_blocked(_load_content_filter(), s) == ["suggestive"]
+    assert script_blocked(_load_content_filter(), MOCK_SCRIPT) == []
+
+
+def test_generate_drops_scripts_the_filter_blocks(client, monkeypatch):
+    monkeypatch.setattr(model_client, "generate", fake_generate(
+        scripts_with("Two drops a day.", "It's fucking hell.", "Glow all week.")))
+    r = client.post("/v1/generate", json=BRIEF)
+    assert r.status_code == 200
+    body = r.json()
+    # unscored, so generation order is kept; the blocked one is gone
+    assert [v["script"]["scenes"][0]["voiceover"] for v in body["variants"]] == [
+        "Two drops a day.", "Glow all week."]
+    assert [v["id"] for v in body["variants"]] == ["A", "B"]
+    assert body["candidates"] == 2
+
+
+def test_generate_is_422_when_every_script_is_blocked(client, monkeypatch):
+    monkeypatch.setattr(model_client, "generate", fake_generate(
+        scripts_with("What the fuck.", "Watch my porn.", "Holy shit.")))
+    r = client.post("/v1/generate", json=BRIEF)
+    assert r.status_code == 422
+    detail = r.json()["detail"]
+    assert "profanity" in detail and "sexual" in detail and "rephrase" in detail
+    assert "fuck" not in detail and "porn" not in detail  # categories only, never the words
 
 
 def test_unknown_model_mode_is_501(client, monkeypatch):

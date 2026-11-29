@@ -48,9 +48,12 @@ fine-tuned on (SFT). Two changes since MS2:
   blocking category (sexual, hate, extremism, self-harm, hard drugs) is skipped and never
   sent to Gemini or any other generator, and emails, phone numbers, URLs and @handles are
   masked in what is sent. Skipped videos are listed in `briefs/<version>/filtered.jsonl`
-  (category only, never the words). The same filter makes `POST /v1/generate` refuse such a
-  brief with a 422 (deployed since API revision `scriptcue-api-00007`, `f8027c2`, 2026-11-28). It
-  screens the brief only, not the generated scripts, and lets swearing through (count-only). On v1 it would skip 193 of 8,919 modeling rows, so
+  (category only, never the words). `POST /v1/generate` uses a stricter scope of the same
+  filter (config `content_filter.api`): it also refuses swearing and suggestive words ("sex",
+  "nsfw", ...), and it screens every script the model writes, dropping those that hit (422 if
+  all do). The brief check is live since API revision `scriptcue-api-00007` (`f8027c2`,
+  2026-11-28); the stricter scope and the script check go live with the next
+  `make deploy-api`. On v1 it would skip 193 of 8,919 modeling rows, so
   the next brief run writes `briefs/v2`. Details: [src/brief_builder/README.md](src/brief_builder/README.md#content-filter-what-is-screened-before-anything-is-sent-to-the-llm),
   [docs/decisions.md](docs/decisions.md) (2026-11-11); tests:
   [tests/unit/test_content_filter.py](tests/unit/test_content_filter.py).
