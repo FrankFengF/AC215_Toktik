@@ -7,7 +7,8 @@ Purpose: load the M2.9 scorer once if its model file exists, then score each
          variants (score = None), so `make app` runs on a fresh clone with no data.
 Inputs:  scorer/<SCORER_VERSION>/model.joblib via shared.io_utils
          (SCORER_VERSION defaults to DATA_VERSION, i.e. v1)
-Outputs: list[shared.schemas.Variant], best score first
+Outputs: list[shared.schemas.Variant], best score first, with captions copied from the
+         voiceover into empty on_screen_text after scoring
 Run:     not a script; used by api_service/main.py
 """
 
@@ -65,6 +66,29 @@ def warm_up(scorer) -> float | None:
     return round(time.perf_counter() - t0, 1)
 
 
+def add_captions(script: Script) -> Script:
+    """Copy each scene's voiceover into an empty on_screen_text (captions).
+
+    Prompt v2 tells the model to leave on_screen_text empty (shared/prompt_template.py), so
+    the app adds captions itself, after scoring. Captions the model did write are kept.
+    """
+    scenes = [s if s.on_screen_text or not s.voiceover
+              else s.model_copy(update={"on_screen_text": s.voiceover})
+              for s in script.scenes]
+    return script.model_copy(update={"scenes": scenes})
+
+
+def without_auto_captions(script: Script) -> Script:
+    """Undo add_captions before scoring: drop captions that only repeat the voiceover.
+
+    /v1/generate scores scripts before captions are added. A user who sends a returned
+    variant to /v1/score then gets the same score, because the copied captions are ignored.
+    """
+    scenes = [s.model_copy(update={"on_screen_text": ""}) if s.on_screen_text == s.voiceover
+              else s for s in script.scenes]
+    return script.model_copy(update={"scenes": scenes})
+
+
 def score_variants(scripts: list[Script], optimize_for: str, scorer) -> list[VariantScore] | None:
     """One VariantScore per script, weighted towards `optimize_for`, or None if scoring fails.
 
@@ -77,7 +101,7 @@ def score_variants(scripts: list[Script], optimize_for: str, scorer) -> list[Var
         weights = weights_for_metric(optimize_for, scorer.metric_names)
         scores = []
         for script in scripts:
-            out = scorer.score_script(script, weights)
+            out = scorer.score_script(without_auto_captions(script), weights)
             scores.append(VariantScore(score=out["score"], percentiles=out["percentiles"],
                                        weights=weights))
         return scores
@@ -101,5 +125,6 @@ def build_variants(scripts: list[Script], brief: Brief, scorer=None,
         order = sorted(range(len(scripts)), key=lambda i: scores[i].score, reverse=True)
 
     labels = string.ascii_uppercase
-    return [Variant(id=labels[rank], script=scripts[i], score=scores[i])
+    # captions are added after scoring, so they never change a score
+    return [Variant(id=labels[rank], script=add_captions(scripts[i]), score=scores[i])
             for rank, i in enumerate(order[:keep])]

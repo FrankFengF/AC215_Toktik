@@ -28,12 +28,13 @@ The request log records categories only, never the text: `content_blocked` for a
 with the next `make deploy-api`.
 
 - `model_client.py`: where scripts come from. `MODEL_MODE=mock` (default) returns sample output:
-  templates filled from the brief (tone, length and optimize-for each change it); `local` asks an
-  untrained LLM served by Ollama on the host (`OLLAMA_URL`, `OLLAMA_MODEL`, default
-  `qwen2.5:1.5b`); `remote` asks the zero-shot model on Cloud Run (`src/model_server/`, model
-  `serving.model`), sending a Google ID token for `MODEL_SERVER_URL` and retrying Cloud Run's
-  429 / 500 / 503 twice. local and remote share everything else: prompt in `prompt.py` until the
-  shared template lands; variants in parallel; one-line JSON constrained to the `Script` schema
+  templates filled from the brief (tone, length and optimize-for each change it); `local` asks
+  Ollama on the host (`OLLAMA_URL`, `OLLAMA_MODEL`, default `serving.model`: the SFT model, which
+  `make local-model` creates from its GGUF); `remote` asks the model_server on Cloud Run
+  (`src/model_server/`, model `serving.model`), sending a Google ID token for `MODEL_SERVER_URL`
+  and retrying Cloud Run's 429 / 500 / 503 twice. local and remote share everything else: the
+  prompt of `serving.prompt_version` (v2 = `shared/prompt_template.py`, the SFT model's training
+  prompt; v1 = `prompt.py`, zero-shot); variants in parallel; one-line JSON constrained to the `Script` schema
   with 2–5 scenes; one retry per variant. At startup `prepare()` checks the backend and the model
   and loads it into memory (in the background for remote, so a sleeping model server does not
   delay startup); `/health` reports `model_ready` / `model_detail`. An unreachable backend or no

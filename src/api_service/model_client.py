@@ -5,13 +5,14 @@ Purpose: generate(brief, n) returns up to n candidate Scripts; prepare() readies
          backend once at API startup. MODEL_MODE picks the backend:
            mock   (default) sample output: templates filled from the brief -- no model
            local  an LLM served by Ollama on this machine (OLLAMA_URL, OLLAMA_MODEL,
-                  default qwen2.5:1.5b)
+                  default serving.model, the SFT model; `make local-model` creates it)
            remote model_server on Cloud Run (MODEL_SERVER_URL): the same Ollama API,
                   model serving.model from config, every call carries a Google ID token
          local and remote share all generation code; only where / how to call differs.
 Inputs:  shared.schemas.Brief; env MODEL_MODE, OLLAMA_URL, OLLAMA_MODEL, MODEL_SERVER_URL;
          config baseline.temperature / baseline.max_new_tokens,
-         serving.model / serving.num_thread (CPU only) / serving.request_timeout_s (remote)
+         serving.model / serving.prompt_version / serving.num_thread (CPU only) /
+         serving.request_timeout_s (remote)
 Outputs: list[shared.schemas.Script]
 Run:     not a script; used by api_service/main.py
 """
@@ -26,7 +27,8 @@ import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
-from api_service.prompt import render_messages
+from api_service import prompt as prompt_v1
+from shared import prompt_template as prompt_v2
 from shared.config import load_config
 from shared.schemas import Brief, Scene, Script, TimedText, script_generation_schema
 
@@ -192,8 +194,8 @@ def ollama_url():
 
 
 def ollama_model():
-    # default = 4-bit Qwen2.5-1.5B-Instruct, the base model in config baseline.base_model
-    return os.getenv("OLLAMA_MODEL", "qwen2.5:1.5b").strip()
+    # default = serving.model, the model the deployment serves (`make local-model` creates it)
+    return os.getenv("OLLAMA_MODEL", "").strip() or _serving()["model"]
 
 
 def model_server_url():
@@ -214,6 +216,22 @@ def backend_model():
     return _serving()["model"] if model_mode() == "remote" else ollama_model()
 
 
+PROMPTS = {"v1": prompt_v1, "v2": prompt_v2}
+
+
+def render_messages(brief: Brief) -> list[dict]:
+    """The chat messages for serving.prompt_version.
+
+    v2 (shared/prompt_template.py) is the prompt the SFT model was trained on, and a
+    fine-tuned model must be served on its training prompt. v1 (api_service/prompt.py) is
+    the zero-shot prompt, kept so a rollback to the zero-shot model is a config change.
+    """
+    version = str(_serving().get("prompt_version", "v1"))
+    if version not in PROMPTS:
+        raise ModelError(f"unknown serving.prompt_version {version!r}; expected v1 or v2")
+    return PROMPTS[version].render_messages(brief)
+
+
 def _prepare_ollama() -> dict:
     """Backend up? Model there? Then load it into memory so request 1 is not slow.
 
@@ -224,7 +242,7 @@ def _prepare_ollama() -> dict:
         name = backend_model()
         if name not in listed and f"{name}:latest" not in listed:
             fix = ("rebuild it with `make deploy-model`" if model_mode() == "remote"
-                   else f"run `make local-model` (ollama pull {name})")
+                   else f"run `make local-model` (creates or pulls {name})")
             return {"ready": False, "detail": f"{name} is not on the backend; {fix}"}
         # a request with an empty prompt only loads the model
         _ollama("/api/generate", {"model": name, "prompt": "", **_keep_alive()})
@@ -235,7 +253,7 @@ def _prepare_ollama() -> dict:
 
 def _ollama_scripts(brief: Brief, n: int, stats: dict) -> list[Script]:
     cfg = load_config()["baseline"]
-    messages = render_messages(brief)  # api_service/prompt.py (until the shared template lands)
+    messages = render_messages(brief)
     usage = []  # (output tokens, decode ns) per model call; list.append is thread-safe
 
     def one_variant(i):
