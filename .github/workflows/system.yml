@@ -7,7 +7,7 @@ name: system
 
 on:
   push:
-    branches: [main, milestone4]
+    branches: [main, milestone4, feat/M4.5-ci]  # TEMP: feat/M4.5-ci, to test before a PR
   pull_request:
   workflow_dispatch:
 
