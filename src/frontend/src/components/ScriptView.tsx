@@ -70,7 +70,8 @@ export default function ScriptView({
       </aside>
 
       <main className="px-[52px] pt-[30px] pb-14 max-sm:px-4">
-        <div className="max-w-[780px]">
+        {/* at most 780 px for line length, centred in whatever width the sidebar leaves */}
+        <div className="mx-auto max-w-[780px]">
           <div className="mb-[18px] flex min-h-10 flex-wrap items-center justify-between gap-3">
             {variant && (
               <>

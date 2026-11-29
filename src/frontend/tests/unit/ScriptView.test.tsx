@@ -133,3 +133,10 @@ test("the unscored reason is in readable grey too", () => {
   expect(reason.className).toMatch(/text-muted-foreground/);
   expect(reason.className).not.toMatch(/text-faint/);
 });
+
+test("on a wide screen the script column is centred beside the sidebar, still at most 780 px", () => {
+  show(done(scoredResponse));
+  const column = screen.getByRole("main").firstElementChild as HTMLElement;
+  expect(column.className).toMatch(/max-w-\[780px\]/); // readable line length
+  expect(column.className).toMatch(/mx-auto/); // the spare width splits on both sides
+});

@@ -139,7 +139,8 @@ mode and the v1 scorer:
 The error screenshot is the 502 the API sends when the model server cannot be reached.
 
 **Layout.** Desktop first: the brief is a centred column (max 780 px); the script page is a 270 px
-sidebar next to the script (max 780 px). Below 900 px the sidebar moves above the script, and
+sidebar next to the script (max 780 px, centred in the width the sidebar leaves, so a wide
+window keeps the spare space on both sides). Below 900 px the sidebar moves above the script, and
 below 640 px the brief sentence gets smaller. Nothing scrolls sideways at 375 px (checked with a
 200-character product). Every control is reachable with the keyboard, focus is always visible,
 and text contrast meets WCAG AA.
