@@ -49,8 +49,8 @@ fine-tuned on (SFT). Two changes since MS2:
   sent to Gemini or any other generator, and emails, phone numbers, URLs and @handles are
   masked in what is sent. Skipped videos are listed in `briefs/<version>/filtered.jsonl`
   (category only, never the words). The same filter makes `POST /v1/generate` refuse such a
-  brief with a 422 (in the code on `main`; the deployed API, `a64bf21`, predates the filter and
-  gets it with the next `make deploy-api`). On v1 it would skip 193 of 8,919 modeling rows, so
+  brief with a 422 (deployed since API revision `scriptcue-api-00007`, `f8027c2`, 2026-11-28). It
+  screens the brief only, not the generated scripts, and lets swearing through (count-only). On v1 it would skip 193 of 8,919 modeling rows, so
   the next brief run writes `briefs/v2`. Details: [src/brief_builder/README.md](src/brief_builder/README.md#content-filter-what-is-screened-before-anything-is-sent-to-the-llm),
   [docs/decisions.md](docs/decisions.md) (2026-11-11); tests:
   [tests/unit/test_content_filter.py](tests/unit/test_content_filter.py).

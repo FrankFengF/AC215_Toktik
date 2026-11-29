@@ -1,8 +1,8 @@
 # ScriptCue application design (M4.1)
 
 Owner: Nate. Status: draft for team review (2026-11-27). Describes the app **as built** on
-`feat/M4.2-frontend-redesign` (PR #41, the M4.2 frontend redesign on top of `main` at `7adabb1`);
-parts that are planned but not built are marked *planned*.
+`main`, including the M4.2 frontend redesign (PR #41, merged and deployed to Cloud Run
+`scriptcue-web`); parts that are planned but not built are marked *planned*.
 
 This document is the Milestone 4 "Application Design Document". It pulls together the design
 notes written along the way. Those notes stay the detailed references:
@@ -79,9 +79,9 @@ automatically.
 ```mermaid
 flowchart LR
     A([Open the app]) --> B["Brief: one sentence<br/>length, tone, product,<br/>audience, ranked by"]
-    B -->|"Generate script<br/>(needs a product)"| D["Generating<br/>grain card + timer<br/>60–100 s on Cloud Run CPU"]
+    B -->|"Generate script<br/>(needs a product)"| D["Generating<br/>POST /v1/generate<br/>grain card + timer<br/>60–100 s on Cloud Run CPU"]
     D -->|"200"| E["Script: Version A (best)<br/>grain freezes into the hook's cover"]
-    D -->|"422 / 429 / 502 /<br/>network error"| F["Error message<br/>+ Try again"]
+    D -->|"422 / 429 / 5xx /<br/>no response"| F["Error message<br/>+ Try again"]
     F -->|Try again| D
     F -->|Edit brief| B
     E -->|"pick Version B / C<br/>in the sidebar"| E
@@ -91,6 +91,19 @@ flowchart LR
     E -.->|saved automatically| H["History<br/>this browser, last 20"]
     H -->|"open an entry<br/>(shown still)"| E
 ```
+
+**Generating** is the only step that calls the API. Generate script, Regenerate and Try again all
+lead into it, so the same responses apply to all three:
+
+| Response | When | Next |
+|---|---|---|
+| 200 | Scripts written (unscored if the scorer is missing or fails) | The script page |
+| 422 | The brief is invalid, or the content filter refuses it | The error message |
+| 429 | More than 10 requests in a minute from one address | The error message, with the wait in seconds |
+| 500 / 501 / 502 | A bug in the API / `MODEL_MODE` misconfigured / the model is unreachable or wrote no valid script | The error message |
+| No response | The API cannot be reached | "Can't reach the API at …" |
+
+Picking a version, Copy, Edit brief and History make no API call.
 
 Walk-through, captured from the production image (`src/frontend/Dockerfile`) with the API in mock
 mode and the v1 scorer:
@@ -109,7 +122,7 @@ mode and the v1 scorer:
 | State | When | What the user sees | Code |
 |---|---|---|---|
 | Loading | A `/v1/generate` request is in flight | The grain card moving, "Writing three versions…" and a timer; at least 1.5 s. Screen readers hear the status once, not the timer | `GrainCard.tsx`, `App.tsx` |
-| Error | The API is unreachable, or answers 422 / 429 / 501 / 502 | The API's own sentence in place of the card (e.g. which field is invalid, how long to wait), with **Try again** and **Edit brief** | `api.ts` (`errorMessage`), `ErrorState.tsx` |
+| Error | The API is unreachable, or answers 422 / 429 / 500 / 501 / 502 | The API's own sentence in place of the card (e.g. which field is invalid, how long to wait), with **Try again** and **Edit brief** | `api.ts` (`errorMessage`), `ErrorState.tsx` |
 | Empty history | No results yet, or history cleared | "No scripts yet." and a **New script** button | `HistoryView.tsx`, `EmptyState.tsx` |
 | Invalid input | No product, or a custom tone left empty | Generate is disabled and the empty product shows as a dashed pink outline; an empty custom tone goes back to the previous tone. The API checks the same rules again (422) | `BriefForm.tsx`, `lib/brief.ts` |
 | Text limit | Product or audience near 200 characters | A quiet "183 / 200" next to the hint; text past the limit is cut, also when pasted | `InlineField.tsx` |
@@ -519,10 +532,9 @@ npm install && npm run dev` (http://localhost:5173), `npm test`, `npm run lint`.
 | Errors use FastAPI's `{"detail"}` body; `api_service` is flat files, not routers / services / clients | Plan M4.3 |
 | No streaming: the user waits for all candidates | Optional `/v1/generate/stream` (SSE), plan M4.3 |
 | History lives in one browser only | Accounts and a database are out of scope by design |
-| The deployed API (`a64bf21`) predates the content filter | Next `make deploy-api` |
+| The content filter (live since API `f8027c2`) screens the brief only, not the generated scripts, and lets swearing through (count-only) | Decide whether the API refuses profanity and drops variants that hit the filter |
 | No CI yet; no browser end-to-end tests | Plan M4.5–M4.6: GitHub Actions running what already exists (ruff, pytest with coverage, ESLint, Prettier, Vitest, image builds), then Playwright system tests |
 | Frontend polish left from the M4.2 review: no fade from the brief to the script page, custom tone has no counter, undo after paste is unreliable, Safari / Firefox not checked by hand | Listed in PR #41; small follow-ups |
-| The redesigned frontend is not deployed yet | `make push-web deploy-web` after PR #41 merges |
 
 ---
 
