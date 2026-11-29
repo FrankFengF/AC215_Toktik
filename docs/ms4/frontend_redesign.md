@@ -202,7 +202,8 @@ It wraps with the sentence like normal words, and its pink background follows ea
 ### 5.6 Script page
 
 Two columns: a 270 px sidebar (light grey `#FAFAFB`, hairline right border) and the script sheet
-(max 780 px). The page itself is white, with no grain behind it.
+(max 780 px, centred in the width the sidebar leaves; changed 2026-11-28, it was left-aligned and
+left a wide window empty on the right). The page itself is white, with no grain behind it.
 
 **Sidebar:** "Brief" with the brief as one sentence, ending "…, ranked by shares." (product and audience in bold) and an "Edit
 brief" link; "Versions" with Version A / B / C and each score as a whole number (0.71 → **71**),
