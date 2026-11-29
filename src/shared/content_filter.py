@@ -5,16 +5,19 @@ Purpose : One check, used in two places:
           - brief_builder: before a video's caption, hashtags and transcript are sent to
             a cloud LLM (Gemini). Videos that hit a blocking category are skipped, never
             sent; emails, phone numbers, URLs and @handles are masked in what is sent.
-          - api_service: a user's Brief that hits a blocking category is refused (422)
-            before any model work.
+          - api_service, with the stricter `api` scope (profanity and suggestive words
+            block too): a user's Brief that hits it is refused (422) before any model
+            work, and a generated script that hits it is dropped.
 Inputs  : config/pipeline.yaml `content_filter:` (policy: which categories block,
-          which are only counted, which kinds of personal data are redacted) and
+          which are only counted, which kinds of personal data are redacted; the
+          `api:` key overrides block / count_only for api_service) and
           shared/content_filter_terms.yaml (the term lists, shipped with the code).
 Outputs : ContentFilter.categories(text) -> categories hit; .blocked(text) -> the
           blocking ones; .redact(text) -> (masked text, counts per kind).
 Run     : Not a script.
               from shared.content_filter import ContentFilter
-              cf = ContentFilter.from_config(load_config())
+              cf = ContentFilter.from_config(load_config())               # data pipeline
+              api = ContentFilter.from_config(load_config(), scope="api")  # api_service
 
 Logs and output files record the CATEGORY that was hit, never the matched words.
 
@@ -40,6 +43,14 @@ DEFAULT_POLICY = {
     "block": ["sexual", "hate", "extremism", "self_harm", "hard_drugs"],
     "count_only": ["profanity"],
     "redact": ["email", "phone", "url", "handle"],
+}
+# Per-scope overrides when config has no `content_filter.<scope>:`. api_service checks
+# what users type and what the model writes for a brand, so swearing and suggestive
+# words block there; the data pipeline keeps counting them (DEFAULT_POLICY).
+DEFAULT_SCOPES = {
+    "api": {"block": ["sexual", "suggestive", "hate", "extremism", "self_harm", "hard_drugs",
+                      "profanity"],
+            "count_only": []},
 }
 
 # ---- 1. how a term becomes a regex -------------------------------------------
@@ -92,10 +103,17 @@ class ContentFilter:
         self._terms = {c: terms[c] for c in self.block + self.count_only}
 
     @classmethod
-    def from_config(cls, cfg: dict | None = None, terms_path: str = TERMS_PATH):
+    def from_config(cls, cfg: dict | None = None, terms_path: str = TERMS_PATH,
+                    scope: str | None = None):
+        """scope=None: the data pipeline's policy. scope="api": the same policy with
+        content_filter.api (or DEFAULT_SCOPES["api"]) on top -- api_service's."""
         with open(terms_path, encoding="utf-8") as f:
             terms = yaml.safe_load(f)
-        return cls(terms, (cfg or {}).get("content_filter"))
+        policy = dict((cfg or {}).get("content_filter") or {})
+        if scope is not None:
+            overrides = policy.pop(scope, None)  # e.g. content_filter.api
+            policy.update(DEFAULT_SCOPES[scope] if overrides is None else overrides)
+        return cls(terms, policy)
 
     @cached_property
     def _patterns(self) -> dict[str, re.Pattern]:

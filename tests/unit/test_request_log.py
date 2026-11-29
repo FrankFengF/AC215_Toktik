@@ -213,3 +213,16 @@ def test_no_warm_up_without_a_scorer(client, capsys):
     with TestClient(app):
         pass
     assert [x for x in log_lines(capsys) if x.get("event") == "startup"] == []
+
+
+def test_generate_logs_blocked_candidates_by_category_never_the_words(client, capsys, monkeypatch):
+    base = model_client.generate(Brief(**BRIEF))[0]
+    bad = base.model_copy(deep=True)
+    bad.scenes[0].voiceover = "Holy shit."
+    monkeypatch.setattr(model_client, "generate", lambda brief, n=None, stats=None: [base, bad])
+    capsys.readouterr()
+    client.post("/v1/generate", json=BRIEF)
+    line = only(log_lines(capsys), "generate")
+    assert line["candidates_valid"] == 2 and line["candidates_blocked"] == 1
+    assert line["blocked_categories"] == ["profanity"]
+    assert "shit" not in json.dumps(line)

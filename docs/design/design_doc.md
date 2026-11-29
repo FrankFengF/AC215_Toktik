@@ -98,7 +98,7 @@ lead into it, so the same responses apply to all three:
 | Response | When | Next |
 |---|---|---|
 | 200 | Scripts written (unscored if the scorer is missing or fails) | The script page |
-| 422 | The brief is invalid, or the content filter refuses it | The error message |
+| 422 | The brief is invalid, the content filter refuses it, or every script the model wrote hit the filter | The error message |
 | 429 | More than 10 requests in a minute from one address | The error message, with the wait in seconds |
 | 500 / 501 / 502 | A bug in the API / `MODEL_MODE` misconfigured / the model is unreachable or wrote no valid script | The error message |
 | No response | The API cannot be reached | "Can't reach the API at …" |
@@ -361,6 +361,7 @@ sequenceDiagram
         API-->>FE: 502 {detail}
         FE-->>U: error message with "Try again"
     else at least one valid script
+        API->>API: content filter on every script: drop those that hit (422 if none is left)
         API->>SC: score each script, weights from optimize_for (0.8 / 0.1 / 0.1)
         SC-->>API: percentile per metric + weighted score
         Note over API,SC: if scoring fails, variants go out unscored
@@ -390,7 +391,7 @@ are the pydantic models in [src/shared/schemas.py](../../src/shared/schemas.py).
 |---|---|---|---|---|
 | GET | `/health` | — | `{status, model, model_ready, model_detail, scorer}` | — |
 | GET | `/v1/models` | — | `ModelsResponse` | — |
-| POST | `/v1/generate` | `Brief` | `GenerateResponse` | 422 invalid brief or blocked by the content filter · 429 over 10 calls / IP / min (`Retry-After`) · 501 unknown `MODEL_MODE` · 502 model unreachable or no valid script |
+| POST | `/v1/generate` | `Brief` | `GenerateResponse` | 422 invalid brief, brief blocked by the content filter, or every generated script blocked · 429 over 10 calls / IP / min (`Retry-After`) · 501 unknown `MODEL_MODE` · 502 model unreachable or no valid script |
 | POST | `/v1/score` | `ScoreRequest` | `ScoreResponse` | 422 invalid script · 503 no scorer loaded, or it failed |
 
 **Shapes** (`?` = optional, `|` = one of):
@@ -532,7 +533,7 @@ npm install && npm run dev` (http://localhost:5173), `npm test`, `npm run lint`.
 | Errors use FastAPI's `{"detail"}` body; `api_service` is flat files, not routers / services / clients | Plan M4.3 |
 | No streaming: the user waits for all candidates | Optional `/v1/generate/stream` (SSE), plan M4.3 |
 | History lives in one browser only | Accounts and a database are out of scope by design |
-| The content filter (live since API `f8027c2`) screens the brief only, not the generated scripts, and lets swearing through (count-only) | Decide whether the API refuses profanity and drops variants that hit the filter |
+| The API's stricter content filter (swearing, suggestive words, every generated script) is merged but not deployed; the live API (`f8027c2`) checks the brief only | Next `make deploy-api` |
 | No CI yet; no browser end-to-end tests | Plan M4.5–M4.6: GitHub Actions running what already exists (ruff, pytest with coverage, ESLint, Prettier, Vitest, image builds), then Playwright system tests |
 | Frontend polish left from the M4.2 review: no fade from the brief to the script page, custom tone has no counter, undo after paste is unreliable, Safari / Firefox not checked by hand | Listed in PR #41; small follow-ups |
 

@@ -32,6 +32,18 @@ sexual:
   - camgirl
   - escort service
 
+# Sexual words that are too common to drop from the training data ("sex" is also in
+# "sex education" captions) but have no place in a brand's script. Only api_service
+# blocks these (config content_filter.api); the data pipeline never loads the list.
+# Whole words only, so "unisex", "Sussex" and "Essex" never match.
+suggestive:
+  - sex
+  - sexgoals
+  - horny
+  - nsfw
+  - kinky
+  - orgasm
+
 hate:
   - nigger
   - nigga

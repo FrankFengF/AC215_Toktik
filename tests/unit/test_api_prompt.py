@@ -34,3 +34,9 @@ def test_system_prompt_names_every_script_field():
 def test_single_string_form_contains_both_parts():
     prompt = render_prompt(BRIEF)
     assert prompt.startswith(SYSTEM_PROMPT) and "Glow serum" in prompt
+
+
+def test_system_prompt_asks_for_brand_safe_language():
+    # what the model writes is screened (content_filter.api); asking first means fewer
+    # scripts get dropped
+    assert "brand-safe" in SYSTEM_PROMPT and "swearing" in SYSTEM_PROMPT

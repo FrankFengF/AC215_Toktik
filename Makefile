@@ -154,7 +154,10 @@ model-server: model-server-image
 # Order the first time: push-model, deploy-model, deploy-setup, push-api, deploy-api, push-web,
 # deploy-web (docs/deploy.md). Images are tagged with the commit, so every Cloud Run revision
 # can be traced to its code.
-GCS_BUCKET ?= $(or $(shell sed -n 's/^GCS_BUCKET=//p' .env 2>/dev/null),scriptcue-ac215)
+# Not `?=`: the upload section above already set GCS_BUCKET, to "" when there is no .env,
+# and `?=` would keep that empty value (a deploy from a fresh clone then gave the API
+# GCS_BUCKET= and no scorer, 2026-11-28). A value on the command line still wins.
+GCS_BUCKET := $(or $(GCS_BUCKET),scriptcue-ac215)
 MODEL_IMAGE = $(REGISTRY)/model_server:$(GIT_COMMIT)
 API_IMAGE = $(REGISTRY)/api_service:$(GIT_COMMIT)
 WEB_IMAGE = $(REGISTRY)/frontend:$(GIT_COMMIT)
