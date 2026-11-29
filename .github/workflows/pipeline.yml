@@ -1,0 +1,108 @@
+# CI for the data / model pipeline: data_ingestion -> preprocess -> scorer, the LLM data
+# builders (brief_builder, preference_builder), the trainer code and the Vertex AI pipeline
+# definition (workflow). Lint, unit + integration tests with coverage, and a build of every
+# stage image. A change in the frontend or in model_server does not start this workflow.
+name: pipeline
+
+on:
+  push:
+    paths: &paths
+      - "src/data_ingestion/**"
+      - "src/preprocess/**"
+      - "src/scorer/**"
+      - "src/brief_builder/**"
+      - "src/preference_builder/**"
+      - "src/trainer/**"
+      - "src/workflow/**"
+      - "src/shared/**"
+      - "src/with-config.Dockerfile"
+      - "config/**"
+      - "tests/unit/**"
+      - "tests/integration/test_pipeline_stages.py"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".github/workflows/pipeline.yml"
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  SRC: >-
+    src/data_ingestion src/preprocess src/scorer src/brief_builder src/preference_builder
+    src/trainer src/workflow src/shared
+  TESTS: >-
+    tests/unit/test_ingest.py
+    tests/unit/test_preprocess.py
+    tests/unit/test_scorer.py
+    tests/unit/test_scorer_helpers.py
+    tests/unit/test_brief_builder.py
+    tests/unit/test_content_filter.py
+    tests/unit/test_preference_builder.py
+    tests/unit/test_train_format.py
+    tests/unit/test_trainer_data.py
+    tests/unit/test_trainer_eval.py
+    tests/unit/test_workflow.py
+    tests/unit/test_shared.py
+    tests/unit/test_subset.py
+    tests/integration/test_pipeline_stages.py
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.12.12"
+          enable-cache: true
+      - name: Install the root dev environment (uv.lock)
+        run: uv sync --frozen
+      - name: Lint (ruff)
+        run: uv run ruff check $SRC $TESTS
+      - name: Unit + integration tests, coverage of the pipeline packages (fails below 50%)
+        run: >-
+          uv run pytest -q -rs $TESTS
+          --cov=data_ingestion --cov=preprocess --cov=scorer --cov=brief_builder
+          --cov=preference_builder --cov=trainer --cov=workflow --cov=shared
+          --cov-report=term-missing --cov-report=xml --cov-report=html
+          --cov-fail-under=50
+      - name: Coverage table in the job summary
+        if: always()
+        run: |
+          echo "## Pipeline coverage" >> "$GITHUB_STEP_SUMMARY"
+          uv run coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY" || true
+      - name: Upload the coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-pipeline
+          path: |
+            coverage.xml
+            htmlcov/
+
+  build:
+    runs-on: ubuntu-latest
+    needs: lint-and-test
+    strategy:
+      fail-fast: false
+      matrix:
+        stage: [data_ingestion, preprocess, scorer, brief_builder, preference_builder]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the ${{ matrix.stage }} image (not pushed)
+        uses: docker/build-push-action@v6
+        with:
+          context: src
+          file: src/${{ matrix.stage }}/Dockerfile
+          tags: scriptcue/${{ matrix.stage }}:ci
+          push: false
+          cache-from: type=gha,scope=${{ matrix.stage }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.stage }}

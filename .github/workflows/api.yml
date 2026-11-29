@@ -1,0 +1,87 @@
+# CI for the public API (src/api_service): lint, unit + integration tests with coverage,
+# and a build of its Docker image. Runs only when a file the API depends on changes.
+# The API image also copies src/shared and the scoring half of src/scorer, so those count.
+name: api
+
+on:
+  push:
+    paths: &paths
+      - "src/api_service/**"
+      - "src/shared/**"
+      - "src/scorer/**"
+      - "config/**"
+      - "tests/unit/test_api_*.py"
+      - "tests/unit/test_model_client_remote.py"
+      - "tests/unit/test_rate_limit.py"
+      - "tests/unit/test_request_log.py"
+      - "tests/integration/test_api.py"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".github/workflows/api.yml"
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  TESTS: >-
+    tests/unit/test_api_models_score.py
+    tests/unit/test_api_prompt.py
+    tests/unit/test_model_client_remote.py
+    tests/unit/test_rate_limit.py
+    tests/unit/test_request_log.py
+    tests/integration/test_api.py
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.12.12"
+          enable-cache: true
+      - name: Install the root dev environment (uv.lock)
+        run: uv sync --frozen
+      - name: Lint (ruff)
+        run: uv run ruff check src/api_service $TESTS
+      - name: Unit + integration tests, coverage of api_service (fails below 50%)
+        run: >-
+          uv run pytest -q $TESTS
+          --cov=api_service --cov-report=term-missing --cov-report=xml --cov-report=html
+          --cov-fail-under=50
+      - name: Coverage table in the job summary
+        if: always()
+        run: |
+          echo "## api_service coverage" >> "$GITHUB_STEP_SUMMARY"
+          uv run coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY" || true
+      - name: Upload the coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-api
+          path: |
+            coverage.xml
+            htmlcov/
+
+  build:
+    runs-on: ubuntu-latest
+    needs: lint-and-test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the api_service image (not pushed)
+        uses: docker/build-push-action@v6
+        with:
+          context: src
+          file: src/api_service/Dockerfile
+          tags: scriptcue/api_service:ci
+          push: false
+          cache-from: type=gha,scope=api_service
+          cache-to: type=gha,mode=max,scope=api_service
