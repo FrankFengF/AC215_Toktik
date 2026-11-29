@@ -51,9 +51,8 @@ fine-tuned on (SFT). Two changes since MS2:
   (category only, never the words). `POST /v1/generate` uses a stricter scope of the same
   filter (config `content_filter.api`): it also refuses swearing and suggestive words ("sex",
   "nsfw", ...), and it screens every script the model writes, dropping those that hit (422 if
-  all do). The brief check is live since API revision `scriptcue-api-00007` (`f8027c2`,
-  2026-11-28); the stricter scope and the script check go live with the next
-  `make deploy-api`. On v1 it would skip 193 of 8,919 modeling rows, so
+  all do). All of this is live since API revision `scriptcue-api-00008` (`4f7dade`,
+  2026-11-28). On v1 it would skip 193 of 8,919 modeling rows, so
   the next brief run writes `briefs/v2`. Details: [src/brief_builder/README.md](src/brief_builder/README.md#content-filter-what-is-screened-before-anything-is-sent-to-the-llm),
   [docs/decisions.md](docs/decisions.md) (2026-11-11); tests:
   [tests/unit/test_content_filter.py](tests/unit/test_content_filter.py).

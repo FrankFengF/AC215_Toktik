@@ -23,9 +23,8 @@ categories it blocks swearing and suggestive words, which brief_builder only cou
   language, so fewer get dropped.
 
 The request log records categories only, never the text: `content_blocked` for a brief,
-`candidates_blocked` and `blocked_categories` for scripts. The brief check is live since revision
-`scriptcue-api-00007` (`f8027c2`, 2026-11-28); the stricter scope and the script check go live
-with the next `make deploy-api`.
+`candidates_blocked` and `blocked_categories` for scripts. All of this is live since revision
+`scriptcue-api-00008` (`4f7dade`, 2026-11-28).
 
 - `model_client.py`: where scripts come from. `MODEL_MODE=mock` (default) returns sample output:
   templates filled from the brief (tone, length and optimize-for each change it); `local` asks an
