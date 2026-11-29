@@ -534,7 +534,7 @@ npm install && npm run dev` (http://localhost:5173), `npm test`, `npm run lint`.
 | Errors use FastAPI's `{"detail"}` body; `api_service` is flat files, not routers / services / clients | Plan M4.3 |
 | No streaming: the user waits for all candidates | Optional `/v1/generate/stream` (SSE), plan M4.3 |
 | History lives in one browser only | Accounts and a database are out of scope by design |
-| The API's stricter content filter (swearing, suggestive words, every generated script) is merged but not deployed; the live API (`f8027c2`) checks the brief only | Next `make deploy-api` |
+| The content filter (live on briefs and every generated script since API `4f7dade`) is a word list: English only, and it misses paraphrase | A moderation model, if word lists prove too coarse |
 | No CI yet; no browser end-to-end tests | Plan M4.5–M4.6: GitHub Actions running what already exists (ruff, pytest with coverage, ESLint, Prettier, Vitest, image builds), then Playwright system tests |
 | Frontend polish left from the M4.2 review: no fade from the brief to the script page, custom tone has no counter, undo after paste is unreliable, Safari / Firefox not checked by hand | Listed in PR #41; small follow-ups |
 
