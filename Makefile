@@ -12,7 +12,8 @@
 #   make local-model       pull the Ollama model for MODEL_MODE=local (runs on the host)
 #   make test / make lint
 #   make coverage          tests plus line coverage of preprocess, scorer and api_service
-#   make vertex-pipeline   M3.6 Vertex AI pipeline: preprocess -> train scorer -> gate (README)
+#   make system-test       M4.6: train a scorer on synthetic data, start the app, run tests/system
+#   make vertex-pipeline  M3.6 Vertex AI pipeline: preprocess -> train scorer -> gate (README)
 #   make vertex-pipeline-sample  same on 500 rows, a few minutes
 #   make model-server      build the model_server image (serving.model baked in) and run it on :8080
 #   make push-model / push-api / push-web   build for linux/amd64 and push (model, api: dev VM)
@@ -27,7 +28,7 @@ export GIT_COMMIT := $(shell git rev-parse --short HEAD)
 # Own "sample" version so it never overwrites v1; local only.
 SAMPLE_ENV := -e SAMPLE_N=500 -e DATA_VERSION=sample -e STORAGE_MODE=local
 
-.PHONY: pipeline pipeline-sample upload scorer-permutation scorer-reward-probe briefs briefs-mock prefs app down run local-model test lint vertex-pipeline vertex-pipeline-sample model-server-image model-server push-model push-api push-web deploy-setup deploy-model deploy-api deploy-web deploy test-deployed monitoring-setup
+.PHONY: pipeline pipeline-sample upload scorer-permutation scorer-reward-probe briefs briefs-mock prefs app down run local-model test lint system-up system-test vertex-pipelinevertex-pipeline-sample model-server-image model-server push-model push-api push-web deploy-setup deploy-model deploy-api deploy-web deploy test-deployed monitoring-setup
 
 .env:
 	cp .env.example .env
@@ -117,6 +118,32 @@ local-model: .env
 
 test:
 	uv run pytest -q
+
+# ---- M4.6 system tests: the app as it runs, end to end (tests/system/README.md) ----
+# The real preprocess and scorer containers train scorer/ci/ on a synthetic raw table (no
+# dataset download, no credentials); the app then starts with that scorer and tests/system/
+# drives it over HTTP and in a headless browser. Needs MODEL_MODE=mock in .env (the default).
+# CI (.github/workflows/system.yml) runs exactly this target.
+SYSTEM_VERSION := ci
+SYSTEM_ENV := -e DATA_VERSION=$(SYSTEM_VERSION) -e STORAGE_MODE=local -e WANDB_MODE=disabled
+
+system-up: .env
+	uv run python tests/system/make_raw.py $(SYSTEM_VERSION)
+	docker compose build preprocess scorer
+	docker compose run --rm $(SYSTEM_ENV) preprocess
+	docker compose run --rm $(SYSTEM_ENV) scorer --no-bootstrap --no-wandb
+	SCORER_VERSION=$(SYSTEM_VERSION) docker compose --profile app up -d --build
+	@echo "waiting for the API to load scorer/$(SYSTEM_VERSION) ..."
+	@for i in $$(seq 1 90); do \
+		curl -sf http://localhost:9000/health | grep -q '"scorer":"$(SYSTEM_VERSION)"' && exit 0; \
+		sleep 2; \
+	done; echo "API not ready:"; curl -s http://localhost:9000/health; exit 1
+
+system-test: system-up
+	SCRIPTCUE_SYSTEM_API_URL=http://localhost:9000 SCRIPTCUE_SYSTEM_WEB_URL=http://localhost:3000 \
+		SCRIPTCUE_SYSTEM_SCORER=$(SYSTEM_VERSION) \
+		uv run --with "playwright>=1.48" pytest -q -rs tests/system; \
+		status=$$?; docker compose --profile app down; exit $$status
 
 coverage:
 	uv run pytest -q --cov=preprocess --cov=scorer --cov=api_service --cov-report=term-missing
