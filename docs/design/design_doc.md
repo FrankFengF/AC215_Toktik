@@ -173,7 +173,7 @@ flowchart TB
         pre["preprocess"]
         train["scorer training<br/>Docker, Vertex AI job or pipeline"]
         bb["brief_builder<br/>real video → (Brief, Script)"]
-        pb["preference_builder + trainer<br/>SFT → DPO, planned"]
+        pb["preference_builder + trainer<br/>SFT with LoRA (ships)<br/>DPO tried, not shipped"]
     end
 
     store[("GCS gs://scriptcue-ac215<br/>DVC remote · local ./data<br/>every output + manifest.json")]
@@ -194,7 +194,7 @@ flowchart TB
     bb -->|"briefs.jsonl"| store
     store -.->|"scorer model,<br/>loaded at startup"| scorer
     train -->|"metrics, config"| obs
-    pb -.->|"LoRA adapter → new model tag"| ms
+    pb -.->|"SFT model as a GGUF → new model tag<br/>(not served yet)"| ms
 ```
 
 Note that **the browser calls the API directly**. nginx only serves the static bundle, and the
@@ -212,7 +212,7 @@ frontend's origins.
 | `data_ingestion`, `preprocess` | Download and clean the dataset, build the modeling subset | One-shot containers (`make pipeline`) or Vertex AI | storage |
 | `scorer` (training) | Trains the reward model, logs to W&B | Container; Vertex AI custom job; step of the Vertex AI pipeline | storage, W&B |
 | `brief_builder` | Turns real videos into `(Brief, Script)` training pairs | Container (mock / Gemini) or a Slurm job on Harvard FASRC (Qwen3-14B on vLLM) | storage, an LLM |
-| `preference_builder`, `trainer` | *Planned (MS4 model track):* DPO pairs and SFT → DPO fine-tuning | Colab A100 from repo code | storage, W&B |
+| `preference_builder`, `trainer` | SFT rows and DPO pairs from `briefs/v1` (`prefs/v1`); SFT → DPO fine-tuning with LoRA. SFT ships (`sft-20261128-0334-87dfca7`, merged and exported as a Q4_K_M GGUF for Ollama); DPO is a negative result (experiments.md §12) | One-shot container (`make prefs`); the trainer on a Colab A100 from repo code (notebook 07) | storage, W&B |
 
 ### Two runtime configurations
 
@@ -234,7 +234,7 @@ flowchart LR
 
 | | Local (`make app`) | Cloud Run (`make deploy`) |
 |---|---|---|
-| Generator | `mock` by default; `local` (Ollama on the host) by setting `MODEL_MODE` | `remote`: zero-shot Qwen3.5-2B, 4-bit, on CPU |
+| Generator | `mock` by default; `local` (Ollama on the host) by setting `MODEL_MODE` | `remote`: zero-shot Qwen3.5-2B, 4-bit, on CPU. The SFT model is trained and exported but not served yet |
 | Scorer | `data/scorer/<SCORER_VERSION>/` (DVC pull or `make pipeline`); unscored if missing | `gs://scriptcue-ac215/scorer/v1-vertex/` (trained on Vertex AI) |
 | Candidates per brief | 3 (`serving.n_candidates`) | 3 on CPU, 5 once a GPU is available |
 | Needs credentials | No | Service accounts only. No key files anywhere |
@@ -254,7 +254,7 @@ flowchart LR
 | Reward model | scikit-learn ridge on TF-IDF + frozen `all-MiniLM-L6-v2` embeddings (torch / transformers) | Best random-pair accuracy that was still above chance within creator; cheap enough to score inside the API (docs/ms3/scorer_selection.md) |
 | Data stages | pandas, pyarrow, `huggingface_hub` | Metadata-only parquet; no video download |
 | Synthetic briefs | Qwen3-14B on vLLM (Harvard FASRC A100); Gemini on Vertex AI for the first 225 | Gemini access was restricted twice. The local path has the same prompt and schema |
-| Fine-tuning (*planned*) | SFT → DPO with LoRA on Qwen3.5-2B, Colab A100 | Same base as the served model, so the adapter drops into serving (dpo_plan.md) |
+| Fine-tuning | SFT with LoRA on Qwen3.5-2B (transformers + PEFT), Colab A100; LoRA merged into the base, then exported as a Q4_K_M GGUF (`src/trainer/export_gguf.py`). DPO was tried and not shipped | Same base as the served model, so the fine-tuned model runs in the same Ollama server under a new tag (dpo_plan.md, experiments.md §12) |
 | Orchestration | Docker Compose + Makefile locally; Vertex AI custom job and Vertex AI Pipelines (KFP v2) in the cloud | One command per task, and the same images everywhere |
 | Data and experiments | GCS, DVC (GCS remote), `manifest.json` per stage, W&B | Every output can be traced to its input version, code commit and parameters |
 | Cloud | Cloud Run, Artifact Registry, IAM service accounts, Cloud Logging / Monitoring | Scales to zero, so an idle demo costs nothing; GPU quota for Cloud Run was denied, so CPU |
@@ -284,8 +284,8 @@ flowchart LR
 
 ## 4. Data flow
 
-From the public dataset to a script on screen. Solid lines exist today; dashed lines are the
-planned fine-tuning path.
+From the public dataset to a script on screen. Solid lines are built; the dashed line, the
+fine-tuned model into serving, is not live yet.
 
 ```mermaid
 flowchart TB
@@ -301,8 +301,8 @@ flowchart TB
     subgraph s3["3 · Models (offline)"]
         ts["train_scorer<br/>TF-IDF + MiniLM → ridge"] --> sc[("scorer/v1-vertex/model.joblib")]
         bb["brief_builder<br/>content filter, then an LLM restructures each video"] --> br[("briefs/v1/briefs.jsonl<br/>5,890 (Brief, Script) pairs")]
-        br -.-> pb["preference_builder → SFT → DPO<br/>(planned)"]
-        pb -.-> ad[("LoRA adapter")]
+        br --> pb["preference_builder → trainer<br/>SFT with LoRA · DPO tried, not shipped"]
+        pb --> ad[("models/export/…<br/>SFT model, Q4_K_M GGUF")]
     end
     subgraph s4["4 · Inference (online)"]
         brief["Brief from the user"] --> api["api_service"]
@@ -314,7 +314,7 @@ flowchart TB
     mod --> ts
     mod --> bb
     sc -->|"loaded at startup"| api
-    ad -.-> llm
+    ad -.->|"not served yet"| llm
 ```
 
 | Stage | Reads | Writes (local `data/…` = `gs://scriptcue-ac215/…`) | Versioned by |
@@ -323,7 +323,7 @@ flowchart TB
 | preprocess | `raw/v1/` | `processed/v1/videos.parquet` (34,525), `modeling.parquet` (8,919) | DVC `data/processed/v1.dvc`, manifest |
 | scorer training | `processed/v1/modeling.parquet` | `scorer/v1/` locally; `scorer/v1-vertex/` from Vertex AI (served) | DVC `data/scorer/v1.dvc`, manifest, W&B |
 | brief_builder | `processed/v1/modeling.parquet` | `briefs/v1/briefs.jsonl` (5,890), `filtered.jsonl` | DVC `data/briefs/v1.dvc`, manifest |
-| preference_builder, trainer (*planned*) | `briefs/v1/` | `prefs/`, `models/` | manifest, W&B |
+| preference_builder, trainer | `briefs/v1/` | `prefs/v1/` (SFT 4,549 / 555 rows; arm A 1,001 / 79 / 59 pairs; arm B 1,820 chosen rows), `models/sft/<run>/`, `models/export/<run>/` (GGUF + Modelfile) | manifest, W&B project `scriptcue-generator` |
 | api_service (online) | user Brief; scorer model | nothing stored server-side; one log line per request (options only, never the brief's free text) | `GIT_COMMIT` and scorer version in `/v1/models` |
 | frontend (online) | `GenerateResponse` | browser `localStorage`: last 20 `{brief, response}` | — |
 
@@ -457,7 +457,7 @@ src/
 │   │   └── components/      BriefForm (ChoicePill, ToneField, InlineField), GrainBackground,
 │   │                        ScriptView (BriefSummary, VersionList, GrainCard, ScriptRows,
 │   │                        ScoreFooter, ErrorState), HistoryView, EmptyState; ui/ = shadcn
-│   ├── tests/               Vitest + Testing Library (69 tests; the shader is mocked)
+│   ├── tests/               Vitest + Testing Library (70 tests; the shader is mocked)
 │   └── public/              logo and favicon
 │
 ├── api_service/         BACKEND — FastAPI app (public)
@@ -474,6 +474,8 @@ src/
 ├── scorer/              DATA SCIENCE — reward model: train_scorer.py (training),
 │                        score.py (inference, also used by api_service), research scripts
 ├── brief_builder/       DATA SCIENCE — synthetic (Brief, Script) pairs; cluster/ = FASRC Slurm job
+├── preference_builder/  DATA SCIENCE — briefs/ → prefs/: SFT rows, DPO pairs, eval briefs
+├── trainer/             DATA SCIENCE — SFT → DPO with LoRA, merge, GGUF export, evaluation (Colab)
 ├── workflow/            DATA SCIENCE — Vertex AI pipeline (preprocess → train → gate)
 │
 └── shared/              SHARED — schemas.py (data contracts), io_utils.py (local/GCS),
@@ -529,7 +531,7 @@ npm install && npm run dev` (http://localhost:5173), `npm test`, `npm run lint`.
 
 | Gap | Plan |
 |---|---|
-| The served model is zero-shot Qwen3.5-2B, not fine-tuned | SFT → DPO adapter (docs/ms4/dpo_plan.md); swapping it in is a new model tag and `make deploy` |
+| Cloud Run still serves the zero-shot Qwen3.5-2B; the SFT model (98.75 % valid through Ollama) is trained and exported but not served | Serve it with prompt v2, the prompt it was trained on: a new model tag, then `make push-model deploy-model` |
 | CPU serving: 60–100 s per brief | GPU (Cloud Run L4 denied 2026-11-10; Compute Engine L4 quota available), then 5 candidates instead of 3 |
 | Errors use FastAPI's `{"detail"}` body; `api_service` is flat files, not routers / services / clients | Plan M4.3 |
 | No streaming: the user waits for all candidates | Optional `/v1/generate/stream` (SSE), plan M4.3 |
