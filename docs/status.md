@@ -250,10 +250,15 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
   - [x] Export GGUF and write-up — 2026-11-28: SFT →
         `gs://scriptcue-ac215/models/export/export-20261128-1938-87dfca7/` (`model-q4_K_M.gguf` +
         `Modelfile`), 98.75% valid through Ollama; `docs/experiments.md` §12
-  - [ ] Serve the SFT model: model_server builds from that GGUF (`ollama create`) instead of
+  - [x] Serve the SFT model: model_server builds from that GGUF (`ollama create`) instead of
         `ollama pull`, `serving.model` → its tag, api_service switches to prompt v2
         (`shared.prompt_template`) and copies each scene's voiceover into `on_screen_text` after
-        scoring; measure speed on Cloud Run CPU (experiments.md §5) before switching traffic
+        scoring — 2026-11-28 (Krystal, PR #48): `serving.model_gguf` + `make model-files`,
+        `serving.prompt_version` (v1 kept for rollback), `/v1/score` ignores the copied captions.
+        Local run on a Mac CPU: 3/3 valid JSON, 1 dropped by the content filter (profanity),
+        30 s per brief at 14 tok/s
+  - [ ] Switch Cloud Run to the SFT model: measure speed on Cloud Run CPU (experiments.md §5),
+        then `make push-model deploy-model push-api deploy-api`
 
 ## Milestone 5 — Deployment & final delivery (due 12/11, Showcase 12/10)
 

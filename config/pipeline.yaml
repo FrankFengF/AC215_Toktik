@@ -284,8 +284,17 @@ baseline:
 serving:
   # Ollama tag baked into the model_server image; api_service sends it in every request.
   # Changing it = rebuild + redeploy both services (make deploy).
-  # q4_K_M: 1.6x the decode speed of the default qwen3.5:2b (mxfp8) on 4 vCPU (docs/experiments.md section 5)
-  model: qwen3.5:2b-q4_K_M
+  # The SFT model (decisions.md 2026-11-28): Qwen3.5-2B fine-tuned on real scripts, exported
+  # as a Q4_K_M GGUF with the official Qwen3.5 Modelfile (src/trainer/export_gguf.py).
+  # model_gguf is the export folder (model-q4_K_M.gguf + Modelfile); the model_server build
+  # and `make local-model` create the Ollama tag from it. Set model_gguf to null to pull
+  # `model` from ollama.com instead.
+  # Rollback to the zero-shot model: model qwen3.5:2b-q4_K_M, model_gguf null, prompt_version v1.
+  model: scriptcue-sft:87dfca7
+  model_gguf: gs://scriptcue-ac215/models/export/export-20261128-1938-87dfca7
+  # The prompt the model was trained on: v2 = shared/prompt_template.py (SFT),
+  # v1 = api_service/prompt.py (zero-shot). Under v2 the API adds captions after scoring.
+  prompt_version: v2
   # Per brief: generate n_candidates scripts (= model_server OLLAMA_NUM_PARALLEL), score them,
   # return the best n_variants. Re-ranking 5 candidates changes the winner in 54% of sets vs 42%
   # for 3 (experiments.md section 4B), but on Cloud Run CPU 5 parallel candidates take 2+ min and
