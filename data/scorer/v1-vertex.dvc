@@ -1,0 +1,6 @@
+outs:
+- md5: 747a18fcbfe8708dc8f73a62cd665235.dir
+  size: 1795356
+  nfiles: 3
+  hash: md5
+  path: v1-vertex
