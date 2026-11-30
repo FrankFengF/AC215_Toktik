@@ -29,10 +29,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
+      # The Dockerfile reads our SFT GGUF from the `gguf` build context (make model-files);
+      # an empty folder there makes it pull MODEL from ollama.com instead.
+      - name: Empty gguf build context
+        run: mkdir -p "$RUNNER_TEMP/gguf"
       - name: Build the model_server image with a small model (not pushed)
         uses: docker/build-push-action@v6
         with:
           context: src/model_server
+          build-contexts: gguf=${{ runner.temp }}/gguf
           build-args: MODEL=${{ env.CI_MODEL }}
           tags: scriptcue/model_server:ci
           load: true

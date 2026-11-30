@@ -14,6 +14,7 @@ on:
       - "tests/unit/test_model_client_remote.py"
       - "tests/unit/test_rate_limit.py"
       - "tests/unit/test_request_log.py"
+      - "tests/unit/test_serve_sft.py"
       - "tests/integration/test_api.py"
       - "pyproject.toml"
       - "uv.lock"
@@ -36,6 +37,7 @@ env:
     tests/unit/test_model_client_remote.py
     tests/unit/test_rate_limit.py
     tests/unit/test_request_log.py
+    tests/unit/test_serve_sft.py
     tests/integration/test_api.py
 
 jobs:

@@ -28,7 +28,7 @@ export GIT_COMMIT := $(shell git rev-parse --short HEAD)
 # Own "sample" version so it never overwrites v1; local only.
 SAMPLE_ENV := -e SAMPLE_N=500 -e DATA_VERSION=sample -e STORAGE_MODE=local
 
-.PHONY: pipeline pipeline-sample upload scorer-permutation scorer-reward-probe briefs briefs-mock prefs app down run local-model test lint system-up system-test vertex-pipelinevertex-pipeline-sample model-server-image model-server push-model push-api push-web deploy-setup deploy-model deploy-api deploy-web deploy test-deployed monitoring-setup
+.PHONY: pipeline pipeline-sample upload scorer-permutation scorer-reward-probe briefs briefs-mock prefs app down run local-model model-files test lint system-up system-test vertex-pipeline vertex-pipeline-sample model-server-image model-server push-model push-api push-web deploy-setup deploy-model deploy-api deploy-web deploy test-deployed monitoring-setup
 
 .env:
 	cp .env.example .env
@@ -109,12 +109,15 @@ run: pipeline-sample
 	SCORER_VERSION=sample $(MAKE) app
 
 # MODEL_MODE=local generates with an LLM served by Ollama on this machine (not in Docker:
-# containers on a Mac cannot use the GPU). Pulls OLLAMA_MODEL from .env (default qwen2.5:1.5b).
-OLLAMA_MODEL ?= $(or $(shell sed -n 's/^OLLAMA_MODEL=//p' .env 2>/dev/null),qwen2.5:1.5b)
+# containers on a Mac cannot use the GPU). OLLAMA_MODEL comes from .env, default serving.model.
+# The SFT model is created from its GGUF (make model-files); any other tag is pulled.
+OLLAMA_MODEL ?= $(or $(shell sed -n 's/^OLLAMA_MODEL=//p' .env 2>/dev/null),$(call serving,model))
 
-local-model: .env
+local-model: .env model-files
 	@command -v ollama >/dev/null || { echo "Install Ollama first: https://ollama.com/download"; exit 1; }
-	ollama pull $(OLLAMA_MODEL)
+	@if [ "$(OLLAMA_MODEL)" = "$(call serving,model)" ] && [ -f $(MODEL_FILES)/Modelfile ]; then \
+		cd $(MODEL_FILES) && ollama create $(OLLAMA_MODEL) -f Modelfile; \
+	else ollama pull $(OLLAMA_MODEL); fi
 
 test:
 	uv run pytest -q
@@ -170,9 +173,29 @@ GCLOUD := gcloud --project=$(GCP_PROJECT)
 # $(call serving,<key.path>) -> one value of the serving: section, e.g. model_server.cpu
 serving = $(shell uv run --quiet python -c "import yaml; v = yaml.safe_load(open('config/pipeline.yaml'))['serving']; [v := v[k] for k in '$(1)'.split('.')]; print(v)")
 
+# The model_server's weights: serving.model_gguf (our SFT export: GGUF + Modelfile) downloaded
+# into build/model_server/, the image's `gguf` build context. Downloaded once per export folder
+# (.source remembers which); left empty when model_gguf is null, so the image pulls the tag.
+# Without gcloud's optional crc32c helper, the default hash check fails at the end and leaves
+# a .gstmp file. One download stream (no sliced download, which needs crc32c) and
+# if_fast_else_skip let gcloud check the GGUF against its md5 instead.
+MODEL_FILES := build/model_server
+
+model-files:
+	@mkdir -p $(MODEL_FILES); src="$(call serving,model_gguf)"; \
+	if [ "$$src" = "None" ]; then rm -rf $(MODEL_FILES)/*; \
+		echo "serving.model_gguf is null: $(call serving,model) will be pulled from ollama.com"; \
+	elif [ "$$(cat $(MODEL_FILES)/.source 2>/dev/null)" = "$$src" ]; then \
+		echo "model files already in $(MODEL_FILES) ($$src)"; \
+	else rm -rf $(MODEL_FILES)/* $(MODEL_FILES)/.source && \
+		CLOUDSDK_STORAGE_SLICED_OBJECT_DOWNLOAD_MAX_COMPONENTS=1 \
+		CLOUDSDK_STORAGE_CHECK_HASHES=if_fast_else_skip \
+		gcloud storage cp "$$src/*" $(MODEL_FILES)/ && echo "$$src" > $(MODEL_FILES)/.source; fi
+
 # Local build for this machine's architecture, then serve on http://localhost:8080.
-model-server-image:
-	docker build -t scriptcue/model_server:latest --build-arg MODEL=$(call serving,model) src/model_server
+model-server-image: model-files
+	docker build -t scriptcue/model_server:latest --build-arg MODEL=$(call serving,model) \
+		--build-context gguf=$(MODEL_FILES) src/model_server
 
 model-server: model-server-image
 	docker run --rm -p 8080:8080 -e OLLAMA_NUM_PARALLEL=$(call serving,n_candidates) scriptcue/model_server:latest
@@ -212,8 +235,9 @@ gpu_flags = $(if $(filter 0,$(call serving,model_server.gpu)),,--gpu=$(call serv
 # fast push (a Mac works too, emulating amd64, much slower for the torch layer of the API).
 # A copy of the code without .git needs GIT_COMMIT=<sha>. Once per machine:
 #   gcloud auth configure-docker $(GCP_REGION)-docker.pkg.dev
-push-model:
-	docker build --platform=linux/amd64 -t $(MODEL_IMAGE) --build-arg MODEL=$(call serving,model) src/model_server
+push-model: model-files
+	docker build --platform=linux/amd64 -t $(MODEL_IMAGE) --build-arg MODEL=$(call serving,model) \
+		--build-context gguf=$(MODEL_FILES) src/model_server
 	docker push $(MODEL_IMAGE)
 
 # Same image as `make app` plus config/pipeline.yaml baked in (Cloud Run has no config mount).
