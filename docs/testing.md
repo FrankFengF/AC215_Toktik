@@ -12,7 +12,7 @@ Tests run in layers. Each layer checks something the layer below cannot.
 | Unit | One function or module on small hand-made inputs: preprocess filters, scorer helpers, schemas, the content filter, the rate limit, prompts, the pipeline definition, the trainer's data code | `tests/unit/` | 380 |
 | Integration | Several components together: the API through FastAPI's `TestClient`; preprocess → scorer training → scoring on a generated table | `tests/integration/` | 57 |
 | Frontend | React components and the API client (Vitest + Testing Library, jsdom) | `src/frontend/tests/` | ~70 |
-| System | The running app end to end in a browser: fill in a brief, generate, switch variants, see an error state | `tests/system/` | *to be added (M4)* |
+| System | The running app (`docker compose`, with a scorer the real preprocess and scorer containers trained on synthetic data) over HTTP and in a headless Chromium: generate, score, 422 / 429, CORS; fill in a brief, generate, switch versions, copy, History, the error state | `tests/system/` | 11 |
 | Deployed smoke | The live Cloud Run services: health, docs, generate, score, a private model server, CORS | `tests/deployed/` | 8 |
 
 The tests do not use the cloud, real models or real data:
@@ -26,8 +26,9 @@ The tests do not use the cloud, real models or real data:
 - **Small generated data.** For example, 40 fake creators × 5 videos with a fixed seed, plus a
   few rows built to be caught by a filter. Results are the same on every run.
 
-So the whole Python suite runs in under a minute with no credentials and no cost, which is
-what lets it run in CI on every push.
+So the unit and integration suite runs in about two minutes with no credentials and no cost,
+which is what lets it run in CI on every push. The system tests use the same rules: the
+generator is `mock`, and the scorer is trained on a synthetic table by the real containers.
 
 The deployed smoke tests are the one exception. They call the real services, cost about 1.5
 cents per generate, and are skipped unless their URLs are set (`make test-deployed`).
@@ -45,18 +46,22 @@ pipeline's evaluate gate and `docs/experiments.md`.
 | ruff | Python lint (line length 100) |
 | Vitest + Testing Library + jsdom | Frontend tests |
 | ESLint, Prettier | Frontend lint and formatting |
-| Playwright | System tests *(planned, `tests/system/README.md`)* |
-| GitHub Actions | CI *(to be added, M4.5)* |
+| Playwright (Python, Chromium) | System tests in a real browser (`tests/system/`) |
+| Docker Compose | Starts the app for the system tests (`make system-test`) |
+| GitHub Actions | CI (`.github/workflows/`, section 5) |
 
 ## 3. Coverage
 
 The requirement is at least 50% on the API and backend.
 
-| Scope | Coverage |
-|---|---|
-| `api_service` | 99% |
-| `preprocess`, `scorer`, `api_service`, `shared` | 87% |
-| All backend packages (adds `workflow`, `brief_builder`, `preference_builder`, `trainer`, `data_ingestion`) | 74% |
+| Scope | Coverage | Reported by |
+|---|---|---|
+| `api_service` (the API) | 99% | `api.yml` |
+| Pipeline packages: `data_ingestion`, `preprocess`, `scorer`, `brief_builder`, `preference_builder`, `trainer`, `workflow`, `shared` | 71% | `pipeline.yml` |
+| `preprocess`, `scorer`, `api_service`, `shared` (`make coverage`, locally) | 87% | — |
+
+The CI numbers are from the first CI runs on `feat/M4.5-ci` (`2ab02d4`); each run's job summary
+has the current table per file.
 
 The lowest-covered files are research scripts and the GPU training scripts, which run on
 Colab or a cluster rather than in tests: `trainer/sft.py` and `trainer/dpo.py` (0%),
@@ -95,7 +100,15 @@ npm run lint             # ESLint
 npm run format:check     # Prettier
 ```
 
-System tests: *to be added with the Playwright tests (M4).*
+System tests (need Docker; about 5 minutes the first time, mostly image builds). They train
+`scorer/ci` on a synthetic table, start the app, run `tests/system/` and stop the app:
+
+```bash
+uv run --with "playwright>=1.48" playwright install chromium   # once
+make system-test
+```
+
+Against an app that is already running, and other options: `tests/system/README.md`.
 
 Deployed smoke tests (need `gcloud` access to the project; one generate costs about 1.5 cents):
 
@@ -105,14 +118,38 @@ make test-deployed       # fills the service URLs from `gcloud run services desc
 
 ### Expected skips
 
-A plain `make test` reports 10 skipped tests. This is expected:
+A plain `make test` reports 21 skipped tests. This is expected:
 
+- 11 in `tests/system/`: no running app (`SCRIPTCUE_SYSTEM_API_URL` is not set).
 - 8 in `tests/deployed/`: no service URLs are set.
 - 2 in `tests/unit/test_trainer_data.py`: they need `transformers`, which is a dependency of
   the trainer's own project (`src/trainer/pyproject.toml`), not of the root one.
 
 ## 5. Continuous integration
 
-*To be added with the GitHub Actions workflow (M4.5): which jobs run on each push and pull
-request, how each component is built and tested on its own, and where the coverage report
-appears.*
+GitHub Actions runs one workflow per component, in `.github/workflows/`. A component's
+workflow starts on a push or pull request only when one of its own files changes (`paths:`),
+so changing the frontend does not rebuild the model service or rerun the pipeline tests.
+`src/shared/` is used by both the API and the pipeline, so changing it starts both.
+
+| Workflow | Starts when these change | Jobs |
+|---|---|---|
+| `api.yml` | `src/api_service/`, `src/shared/`, `src/scorer/` (the API image copies its scoring code), `config/`, the API tests | ruff → pytest (unit + integration), coverage of `api_service` → build the image |
+| `pipeline.yml` | `src/{data_ingestion,preprocess,scorer,brief_builder,preference_builder,trainer,workflow,shared}/`, `config/`, the pipeline tests | ruff → pytest (unit + integration), coverage of those packages → build each stage image (matrix) |
+| `model_server.yml` | `src/model_server/` | build the Ollama image with a ~100 MB model instead of the deployed one, start it, check `/api/tags` and one `/api/chat` |
+| `frontend.yml` | `src/frontend/` | `npm ci` → ESLint → Prettier → Vitest → `tsc` + `vite build` → build the nginx image |
+| `system.yml` | every pull request, pushes to `main` and `milestone4` | `make system-test`: the whole app, section 1 |
+
+Every workflow can also be started by hand (Actions → the workflow → Run workflow). Images are
+built but never pushed; CI uses no secrets and no GCP. Deploying stays manual (`make deploy`)
+until Milestone 5.
+
+**What fails the pipeline:** a ruff, ESLint or Prettier error; any failing test; coverage
+below 50% (`--cov-fail-under=50` in `api.yml` and `pipeline.yml`); a TypeScript or Vite build
+error; a Docker image that does not build; the model server not serving its model; the app
+not becoming healthy in `system.yml`.
+
+**Where coverage is reported:** in each run of `api.yml` and `pipeline.yml`, the job summary
+(the run's page on GitHub) shows the coverage table per file, and the HTML report is attached
+to the run as the artifact `coverage-api` / `coverage-pipeline`. The full table is also in the
+"Unit + integration tests" step log.

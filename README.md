@@ -9,6 +9,16 @@ estimated duration. We build preference pairs from historical TikTok engagement
 ([Shofo/shofo-tiktok-general-small](https://huggingface.co/datasets/Shofo/shofo-tiktok-general-small))
 and fine-tune an open-source LLM (Qwen2.5-1.5B-Instruct) with SFT → DPO.
 
+## Milestone 4 deliverables
+
+| MS4 requirement | Where |
+|---|---|
+| Application design document: UI mockups and user flow, solution and technical architecture, data flow, sequence diagram, API contract, code organization | [docs/design/design_doc.md](docs/design/design_doc.md) |
+| Frontend and API, containerized, one command | `make app` → frontend http://localhost:3000, API http://localhost:9000 (OpenAPI at `/docs`); [App](#app-m213), [src/frontend/README.md](src/frontend/README.md), [src/api_service/README.md](src/api_service/README.md); screenshots [docs/ms4/screenshots/](docs/ms4/screenshots/) |
+| CI (GitHub Actions): build, lint and tests on every push and pull request, each component on its own | [.github/workflows/](.github/workflows/) (`api`, `pipeline`, `model_server`, `frontend`, `system`); what runs when: [docs/testing.md §5](docs/testing.md#5-continuous-integration) |
+| Unit, integration and system tests; coverage ≥ 50% on the API and backend, reported in CI | [tests/unit/](tests/unit/), [tests/integration/](tests/integration/), [tests/system/](tests/system/), [src/frontend/tests/](src/frontend/tests/); coverage in each CI run's job summary ([docs/testing.md §3](docs/testing.md#3-coverage)) |
+| Test documentation: strategy, tools, running the tests by hand | [docs/testing.md](docs/testing.md) |
+
 ## Milestone 3 deliverables
 
 Changes since Milestone 2, by MS3 requirement. Rows marked *in progress* are not done yet.

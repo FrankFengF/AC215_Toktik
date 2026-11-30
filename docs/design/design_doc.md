@@ -485,7 +485,10 @@ config/       pipeline.yaml (every threshold, model tag and Cloud Run size), ver
               monitoring/ (log-based metrics + dashboard)
 notebooks/    EDA and research notebooks (not imported by any service)
 tests/        unit/ · integration/ (API with the mock generator; preprocess → train → score) ·
-              deployed/ (smoke tests against the live Cloud Run URLs)
+              system/ (the running app over HTTP and in Chromium) ·
+              deployed/ (smoke tests against the live Cloud Run URLs); docs/testing.md
+.github/workflows/  CI: one workflow per component (api, pipeline, model_server, frontend)
+              with path filters, plus system.yml (docs/testing.md §5)
 docs/         design/ (this file, wireframes, brand), decisions, experiments, deploy, monitoring,
               per-milestone evidence (ms2/, ms3/, ms4/: redesign spec, plan, prototype, screenshots)
 docker-compose.yml, Makefile   one-command pipeline (make pipeline) and app (make app)
@@ -537,7 +540,7 @@ npm install && npm run dev` (http://localhost:5173), `npm test`, `npm run lint`.
 | No streaming: the user waits for all candidates | Optional `/v1/generate/stream` (SSE), plan M4.3 |
 | History lives in one browser only | Accounts and a database are out of scope by design |
 | The content filter (live on briefs and every generated script since API `4f7dade`) is a word list: English only, and it misses paraphrase | A moderation model, if word lists prove too coarse |
-| No CI yet; no browser end-to-end tests | Plan M4.5–M4.6: GitHub Actions running what already exists (ruff, pytest with coverage, ESLint, Prettier, Vitest, image builds), then Playwright system tests |
+| CI checks but does not deploy: images are built in CI, pushed and deployed by hand (`make deploy`) | Milestone 5: deploy on merge to `main` (CD). CI and the system tests are in `.github/workflows/` and `docs/testing.md` |
 | Frontend polish left from the M4.2 review: no fade from the brief to the script page, custom tone has no counter, undo after paste is unreliable, Safari / Firefox not checked by hand | Listed in PR #41; small follow-ups |
 
 ---

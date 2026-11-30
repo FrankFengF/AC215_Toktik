@@ -1,0 +1,65 @@
+# CI for the private model service (src/model_server, an Ollama server with the weights
+# baked in). The deployed image carries a multi-GB model; CI builds the same Dockerfile with
+# a ~100 MB model instead, starts it and checks that it serves that model on :8080.
+# This checks the image, not the model's output quality (that is the trainer's eval).
+name: model_server
+
+on:
+  push:
+    paths: &paths
+      - "src/model_server/**"
+      - ".github/workflows/model_server.yml"
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CI_MODEL: smollm:135m
+
+jobs:
+  build-and-smoke-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      # The Dockerfile reads our SFT GGUF from the `gguf` build context (make model-files);
+      # an empty folder there makes it pull MODEL from ollama.com instead.
+      - name: Empty gguf build context
+        run: mkdir -p "$RUNNER_TEMP/gguf"
+      - name: Build the model_server image with a small model (not pushed)
+        uses: docker/build-push-action@v6
+        with:
+          context: src/model_server
+          build-contexts: gguf=${{ runner.temp }}/gguf
+          build-args: MODEL=${{ env.CI_MODEL }}
+          tags: scriptcue/model_server:ci
+          load: true
+          push: false
+          cache-from: type=gha,scope=model_server
+          cache-to: type=gha,mode=max,scope=model_server
+      - name: Start it and wait for the server
+        run: |
+          docker run -d --name model_server -p 8080:8080 scriptcue/model_server:ci
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:8080/api/tags > tags.json && break
+            sleep 2
+          done
+          cat tags.json
+      - name: The baked-in model is listed
+        run: grep -q "\"${CI_MODEL}\"" tags.json
+      - name: It answers a chat request
+        run: |
+          curl -sf http://localhost:8080/api/chat -d "{\"model\": \"${CI_MODEL}\", \"stream\": false,
+            \"messages\": [{\"role\": \"user\", \"content\": \"Say hi.\"}],
+            \"options\": {\"num_predict\": 8}}" | tee chat.json
+          grep -q '"done":true' chat.json
+      - name: Server log
+        if: always()
+        run: docker logs model_server || true

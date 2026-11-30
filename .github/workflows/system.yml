@@ -1,0 +1,39 @@
+# System tests: the whole app, end to end. The real preprocess and scorer containers train a
+# scorer on a synthetic raw table, docker compose starts api_service + frontend with it
+# (MODEL_MODE=mock: no model download, no credentials), and tests/system/ drives the running
+# app over HTTP and in a headless Chromium. Not filtered by path: it tests how the parts fit,
+# so it runs on every pull request and every push to main (plus by hand).
+name: system
+
+on:
+  push:
+    branches: [main, milestone4]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  system-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.12.12"
+          enable-cache: true
+      - name: Install the root dev environment and Chromium for Playwright
+        run: |
+          uv sync --frozen
+          uv run --with "playwright>=1.48" playwright install --with-deps chromium
+      - name: Train scorer/ci, start the app, run tests/system, stop the app
+        run: make system-test
+      - name: Container logs
+        if: failure()
+        run: docker compose --profile app logs --no-color --tail=200 || true
