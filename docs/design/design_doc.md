@@ -423,7 +423,8 @@ Conventions:
 
 - **Errors** use FastAPI's body: `{"detail": "<message>"}`, or for 422 validation errors
   `{"detail": [{"loc": [...], "msg": "..."}]}`. The frontend turns both into one readable line
-  (`api.ts`), and already reads the `{"error": {"code", "message"}}` format planned for M4.3 (*planned* on the API side).
+  (`api.ts`). It also reads an `{"error": {"code", "message"}}` body, a format the plan proposed
+  (M4.3) that the API does not use (decisions.md 2026-12-02).
 - **Unknown fields are rejected** (`extra="forbid"` on `Brief`, `Script` and `ScoreRequest`), so a
   typo in a client fails loudly with 422.
 - **Headers:** every `/v1/*` response carries `X-Request-ID` (it matches the log line); 429 carries
@@ -536,8 +537,8 @@ npm install && npm run dev` (http://localhost:5173), `npm test`, `npm run lint`.
 |---|---|
 | Cloud Run still serves the zero-shot Qwen3.5-2B; the SFT model (98.75 % valid through Ollama) is trained and exported but not served | Serve it with prompt v2, the prompt it was trained on: a new model tag, then `make push-model deploy-model` |
 | CPU serving: 60–100 s per brief | GPU (Cloud Run L4 denied 2026-11-10; Compute Engine L4 quota available), then 5 candidates instead of 3 |
-| Errors use FastAPI's `{"detail"}` body; `api_service` is flat files, not routers / services / clients | Plan M4.3 |
-| No streaming: the user waits for all candidates | Optional `/v1/generate/stream` (SSE), plan M4.3 |
+| Errors use FastAPI's `{"detail"}` body; `api_service` is flat files, not routers / services / clients | Kept: the plan's M4.3 refactor was dropped, as it is not an MS4 requirement and the API is small and 99 % covered (decisions.md 2026-12-02) |
+| No streaming: the user waits for all candidates | Optional `/v1/generate/stream` (SSE); out of MS4 scope with M4.3 (decisions.md 2026-12-02) |
 | History lives in one browser only | Accounts and a database are out of scope by design |
 | The content filter (live on briefs and every generated script since API `4f7dade`) is a word list: English only, and it misses paraphrase | A moderation model, if word lists prove too coarse |
 | CI checks but does not deploy: images are built in CI, pushed and deployed by hand (`make deploy`) | Milestone 5: deploy on merge to `main` (CD). CI and the system tests are in `.github/workflows/` and `docs/testing.md` |
