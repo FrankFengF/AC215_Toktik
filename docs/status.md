@@ -218,11 +218,26 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
 - [x] M4.2 Frontend — 2026-11-27: redesign per `docs/ms4/frontend_redesign.md` (plan
       `docs/ms4/frontend_redesign_plan.md`) on Tailwind + shadcn/ui + Paper Shaders; 69 Vitest tests
       (`src/frontend/tests/`), ESLint + Prettier; screenshots of every state in `docs/ms4/screenshots/`
-- [ ] M4.3 Backend refactor
-- [ ] M4.4 One-command local start
-- [ ] M4.5 CI (GitHub Actions)
-- [ ] M4.6 Tests (coverage ≥ 50%)
+- [x] M4.4 One-command local start — in place since M2.13 (2026-10-19), checked 2026-12-02: `make app`
+      (compose profile `app`) starts the frontend on http://localhost:3000 and the API on
+      http://localhost:9000 (OpenAPI at `/docs`). It copies `.env.example` to `.env` on first run and
+      defaults to `MODEL_MODE=mock`, so it starts with no credentials and no manual config; the `local`
+      (host Ollama) and `remote` (Cloud Run model) modes are in the README "App" section
+- [x] M4.5 CI (GitHub Actions) — 2026-11-30 (PR #51): one workflow per component in `.github/workflows/`
+      (`api.yml`, `pipeline.yml`, `model_server.yml`, `frontend.yml`), each started only by changes to
+      its own paths, plus `system.yml` on every pull request and on pushes to `main` / `milestone4`.
+      Lint, tests and image builds (never pushed); all five green on `main` at `f3a87f7`.
+      Triggers, jobs and what fails a run: `docs/testing.md` §5
+- [x] M4.6 Tests (coverage ≥ 50%) — 2026-11-30 (PR #51): unit, integration, 70 Vitest and 11 system
+      tests (`tests/system/`, `make system-test`: the app in docker compose, driven over HTTP and in
+      headless Chromium). Coverage in CI on `f3a87f7`: `api_service` 99% (`api.yml`), pipeline
+      packages 71% (`pipeline.yml`), both with `--cov-fail-under=50`, shown in each run's job summary
+      and attached as the `coverage-api` / `coverage-pipeline` artifacts
 - [ ] M4.7 Testing doc, `milestone4` branch, slides
+  - [x] Testing doc — 2026-11-30 (PR #49): `docs/testing.md` (strategy, tools, coverage, how to run
+        each layer by hand, CI)
+  - [ ] `milestone4` branch from `main`, full commit hash on Canvas
+  - [ ] Slides
 - [ ] **M4 model track: SFT → DPO** (Kaiyuan; carries over M2.8 preference_builder and M3.2 trainer).
       2026-11-28: trained and evaluated; **SFT ships, DPO is a negative result** (experiments.md §12,
       decisions.md 2026-11-28). Serving the SFT model is the open item (last box).
