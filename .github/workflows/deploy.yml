@@ -2,8 +2,10 @@
 # and pushes them to Artifact Registry, tagged with the commit (the same <registry>/<image>:<sha>
 # names as `make push-*`, docs/deploy.md). This replaces building on the dev VM.
 #
-# Tests are not repeated here: branch protection on main requires the CI workflows (api,
-# pipeline, frontend, model_server, system) to pass before a pull request can be merged.
+# Nothing is deployed unless CI passed: the first job waits for the CI workflows that run on
+# this commit (api, pipeline, frontend, model_server, system) and stops the deploy if any of
+# them failed. Branch protection cannot do this for us: it is not enforced on a private
+# repository of a free account.
 #
 # The GKE rollout (kubectl set image + rollout status + tests/deployed + rollback on failure)
 # is added as a last job once the cluster and the k8s/ manifests exist.
@@ -41,10 +43,59 @@ env:
   API_PUBLIC_URL: ${{ vars.API_PUBLIC_URL || 'https://scriptcue-api-389187412016.us-central1.run.app' }}
 
 jobs:
+  # The deploy gate. The CI workflows start on the same push as this one; wait until all of
+  # them have finished, then require each to have succeeded. Workflows whose path filters did
+  # not match never start, and are not waited for. A CI run re-run after a failure counts with
+  # its latest attempt, so re-running a flaky test and then this workflow deploys.
+  ci-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60   # system-test alone may take up to 40 minutes
+    permissions:
+      actions: read
+    steps:
+      - name: Wait for the CI runs of this commit and require success
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          # The CI workflows only (their `name:`); other workflows on main, such as retraining,
+          # neither block nor delay a deploy.
+          CI_WORKFLOWS: '["api", "pipeline", "frontend", "model_server", "system"]'
+        run: |
+          sleep 20   # let GitHub register the CI runs of the push
+          while true; do
+            runs=$(gh api "repos/$REPO/actions/runs?head_sha=$SHA&event=push&per_page=100" \
+              --jq "[.workflow_runs[] | select(.name as \$n | $CI_WORKFLOWS | index(\$n))
+                     | {name, status, conclusion, url: .html_url}]")
+            total=$(jq length <<<"$runs")
+            pending=$(jq '[.[] | select(.status != "completed")] | length' <<<"$runs")
+            echo "$(date -u +%H:%M:%S) CI runs for $SHA: $total, still running: $pending"
+            [ "$total" -gt 0 ] && [ "$pending" -eq 0 ] && break
+            if [ "$total" -eq 0 ] && [ "$SECONDS" -gt 300 ]; then
+              echo "::error::No CI run found for $SHA; refusing to deploy an untested commit"
+              exit 1
+            fi
+            sleep 30
+          done
+          {
+            echo "## CI gate for \`$SHA\`"
+            echo "| Workflow | Result |"
+            echo "|---|---|"
+            jq -r '.[] | "| [\(.name)](\(.url)) | \(.conclusion) |"' <<<"$runs"
+          } >> "$GITHUB_STEP_SUMMARY"
+          failed=$(jq -r '.[] | select(.conclusion != "success" and .conclusion != "skipped")
+                          | "\(.name): \(.conclusion)"' <<<"$runs")
+          if [ -n "$failed" ]; then
+            echo "::error::CI did not pass, nothing is deployed:"; echo "$failed"
+            exit 1
+          fi
+          echo "All CI runs passed."
+
   # Which images to build: on a merge, the services whose files changed; by hand, the input.
   # The model image (several GB, the SFT GGUF baked in) is built only when src/model_server/
   # changes or on request: after changing serving.model, run this workflow with "model".
   plan:
+    needs: ci-gate
     runs-on: ubuntu-latest
     outputs:
       api: ${{ steps.pick.outputs.api }}

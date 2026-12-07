@@ -80,8 +80,12 @@ The tags are the same `<registry>/<image>:<short sha>` as `make push-*`. To buil
 model image after changing `serving.model`: Actions > deploy > Run workflow, pick the services.
 Each run lists the pushed images in its summary.
 
-Tests are not repeated in `deploy.yml`: branch protection on `main` requires the CI workflows to
-pass before a pull request can be merged. The rollout to GKE (`kubectl set image`, `rollout
+**Nothing untested is deployed.** The first job, `ci-gate`, waits for the CI workflows that run
+on the same commit (`api`, `pipeline`, `frontend`, `model_server`, `system`; the ones whose path
+filters did not match never start) and stops the deploy if any of them did not succeed. Its
+summary links every CI run. Branch protection cannot do this here: GitHub does not enforce it on
+a private repository of a free account. After a flaky failure, re-run the failed CI job, then
+re-run the deploy. Other workflows on `main` (retraining) are not waited for. The rollout to GKE (`kubectl set image`, `rollout
 status`, `tests/deployed`, `rollout undo` on failure) is added as a last job once the cluster and
 its manifests exist.
 
@@ -94,7 +98,7 @@ its manifests exist.
    prints, `GCP_WIF_PROVIDER` and `GCP_DEPLOY_SA`.
 3. Optional: `API_PUBLIC_URL`, the API address baked into the frontend. Unset = the Cloud Run
    API; set it to the GKE address once the app is served from there.
-4. GitHub > Settings > Branches: protect `main`, require a pull request and the CI checks.
+4. Optional: GitHub > Settings > Branches, protect `main` (not enforced on a private repository of a free account; the `ci-gate` job is what stops an untested deploy).
 
 If keyless login is not possible, a JSON key of `github-deployer` in the secret `GCP_SA_KEY` works
 too (used only when the two variables are unset).
