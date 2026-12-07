@@ -6,7 +6,8 @@ Purpose: run the cheap data stage and the scorer training as one Vertex AI Pipel
          below a floor. Each stage runs its existing image unchanged; the pipeline only
          wires them together through GCS.
 Inputs:  raw/<data_version>/metadata.parquet in gs://<bucket>/ (already versioned by DVC),
-         the stage images in Artifact Registry (README "Vertex AI pipeline")
+         the stage images in Artifact Registry (README "Vertex AI pipeline"),
+         the gate thresholds in config/pipeline.yaml retrain: (M5.5, docs/retrain.md)
 Outputs: processed/<run_tag>/ and scorer/<run_tag>/ in the bucket, never processed/v1/ or
          scorer/v1/; a W&B run from the training step; gate metrics in the Vertex UI
 Run:     uv run --project src/workflow python src/workflow/pipeline.py compile
@@ -14,14 +15,20 @@ Run:     uv run --project src/workflow python src/workflow/pipeline.py compile
          uv run --project src/workflow python src/workflow/pipeline.py run
          (or make vertex-pipeline-sample / make vertex-pipeline)
 
+.github/workflows/retrain.yml runs the same `run --wait` from GitHub Actions when the data
+pointers or the training code change on main (M5.5).
+
 This is one way to run training, not the only one: `make pipeline` (local Docker) and the
 custom job in config/vertex_scorer.yaml still work on their own (docs/status.md M3.6).
 """
 
 import argparse
+import os
 import subprocess
 from datetime import UTC, datetime
+from pathlib import Path
 
+import yaml
 from kfp import compiler, dsl
 from kfp.dsl import Metrics, Output
 
@@ -36,6 +43,19 @@ DEFAULT_SPEC = "scorer_pipeline.yaml"
 
 # Stage images are tagged with the short commit they were built from (README).
 DEFAULT_IMAGE_TAG = "latest"
+
+CONFIG_PATH = Path(__file__).resolve().parents[2] / "config" / "pipeline.yaml"
+
+
+def gate_params(path=CONFIG_PATH):
+    """Gate thresholds (config retrain:) and the scorer they are compared with."""
+    with open(path, encoding="utf-8") as f:
+        cfg = yaml.safe_load(f)
+    r = cfg["retrain"]
+    return {"min_rand_pair": float(r["min_rand_pair"]),
+            "min_wc_pair": float(r["min_wc_pair"]),
+            "max_rand_pair_drop": float(r["max_rand_pair_drop"]),
+            "baseline_version": str(cfg["serving"]["scorer_version"])}
 
 
 def _stage_command(script):
@@ -54,6 +74,7 @@ def build_pipeline(image_tag=DEFAULT_IMAGE_TAG, git_commit="unknown"):
     """Return the pipeline function for one image tag (the images are fixed per run)."""
     preprocess_image = f"{REGISTRY}/preprocess:{image_tag}"
     scorer_image = f"{REGISTRY}/scorer:{image_tag}"
+    g = gate_params()
 
     @dsl.container_component
     def preprocess(data_version: str, run_tag: str, sample_n: str):
@@ -70,8 +91,10 @@ def build_pipeline(image_tag=DEFAULT_IMAGE_TAG, git_commit="unknown"):
     @dsl.pipeline(name=PIPELINE_NAME,
                   description="preprocess -> train scorer (W&B) -> evaluate gate")
     def scorer_pipeline(data_version: str = "v1", run_tag: str = "pipeline-manual",
-                        sample_n: str = "", min_rand_pair: float = 0.55,
-                        min_wc_pair: float = 0.5):
+                        sample_n: str = "", min_rand_pair: float = g["min_rand_pair"],
+                        min_wc_pair: float = g["min_wc_pair"],
+                        max_rand_pair_drop: float = g["max_rand_pair_drop"],
+                        baseline_version: str = g["baseline_version"]):
         env = {"STORAGE_MODE": "gcs", "GCS_BUCKET": BUCKET, "GCP_PROJECT": PROJECT,
                "GIT_COMMIT": git_commit}
 
@@ -94,7 +117,8 @@ def build_pipeline(image_tag=DEFAULT_IMAGE_TAG, git_commit="unknown"):
             task.set_caching_options(False)
 
         gate = evaluate(bucket=BUCKET, run_tag=run_tag, min_rand_pair=min_rand_pair,
-                        min_wc_pair=min_wc_pair)
+                        min_wc_pair=min_wc_pair, max_rand_pair_drop=max_rand_pair_drop,
+                        baseline_version=baseline_version)
         gate.set_display_name("evaluate gate")
         gate.set_caching_options(False)
         gate.after(train)
@@ -104,20 +128,29 @@ def build_pipeline(image_tag=DEFAULT_IMAGE_TAG, git_commit="unknown"):
 
 @dsl.component(base_image="python:3.11-slim", packages_to_install=["gcsfs>=2024.6"])
 def evaluate(bucket: str, run_tag: str, min_rand_pair: float, min_wc_pair: float,
+             max_rand_pair_drop: float, baseline_version: str,
              metrics: Output[Metrics]) -> str:
     """Read scorer/<run_tag>/metrics.json, show it in Vertex, fail below the floor.
 
     Floors apply to the test split of the selected model: rand_pair is the primary
     metric and wc_pair (within creator) the constraint (docs/decisions.md 2026-11-03).
+    The no-regression check compares test rand_pair with scorer/<baseline_version>/,
+    the scorer the API serves; a negative max_rand_pair_drop or an empty
+    baseline_version turns it off.
     """
     import json
 
     import gcsfs
 
-    with gcsfs.GCSFileSystem().open(f"{bucket}/scorer/{run_tag}/metrics.json") as f:
-        m = json.load(f)
-    key = m["selected"]["key"]
-    composite = m["results"][key]["composite"]
+    fs = gcsfs.GCSFileSystem()
+
+    def test_composite(version):
+        with fs.open(f"{bucket}/scorer/{version}/metrics.json") as f:
+            m = json.load(f)
+        key = m["selected"]["key"]
+        return key, m["results"][key]["composite"]
+
+    key, composite = test_composite(run_tag)
     for split in ("val", "test"):
         for name in ("rand_pair", "wc_pair"):
             value = composite[split][name]
@@ -128,6 +161,14 @@ def evaluate(bucket: str, run_tag: str, min_rand_pair: float, min_wc_pair: float
     problems = [f"test {name} {test[name]} < {floor}"
                 for name, floor in (("rand_pair", min_rand_pair), ("wc_pair", min_wc_pair))
                 if floor > 0 and (test[name] is None or test[name] < floor)]
+
+    if baseline_version and max_rand_pair_drop >= 0:
+        base = test_composite(baseline_version)[1]["test"]["rand_pair"]
+        metrics.log_metric("baseline_test_rand_pair", base)
+        floor = round(base - max_rand_pair_drop, 4)
+        if test["rand_pair"] is None or test["rand_pair"] < floor:
+            problems.append(f"test rand_pair {test['rand_pair']} < {floor} "
+                            f"({baseline_version} {base} - {max_rand_pair_drop})")
     if problems:
         raise ValueError(f"scorer/{run_tag} failed the gate: " + "; ".join(problems))
     return key
@@ -147,12 +188,21 @@ def short_commit():
 
 
 def run_params(sample, now=None):
-    """Pipeline parameters: a sample run trains on 500 rows and skips the floor."""
+    """Pipeline parameters: a sample run trains on 500 rows and skips the gate."""
     stamp = (now or datetime.now(UTC)).strftime("%Y%m%d-%H%M%S")
     if sample:
         return {"data_version": "sample", "run_tag": f"pipeline-sample-{stamp}",
-                "sample_n": "500", "min_rand_pair": 0.0, "min_wc_pair": 0.0}
+                "sample_n": "500", "min_rand_pair": 0.0, "min_wc_pair": 0.0,
+                "max_rand_pair_drop": -1.0}
     return {"data_version": "v1", "run_tag": f"pipeline-{stamp}", "sample_n": ""}
+
+
+def write_github_output(params, path=None):
+    """In GitHub Actions, hand the run tag to later steps ($GITHUB_OUTPUT)."""
+    path = path or os.getenv("GITHUB_OUTPUT")
+    if path:
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(f"run_tag={params['run_tag']}\n")
 
 
 def main():
@@ -182,6 +232,7 @@ def main():
                                  template_path=spec, pipeline_root=PIPELINE_ROOT,
                                  parameter_values=params, enable_caching=False)
     job.submit(service_account=SERVICE_ACCOUNT)
+    write_github_output(params)
     print(f"[workflow] submitted run_tag={params['run_tag']}")
     print(f"[workflow] console: https://console.cloud.google.com/vertex-ai/pipelines/runs"
           f"?project={PROJECT}")
