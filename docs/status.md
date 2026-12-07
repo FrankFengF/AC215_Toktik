@@ -283,10 +283,10 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
 
 - [ ] M5.1 Pulumi IaC — a plan step; the course page does not require Pulumi
 - [ ] M5.2 Kubernetes deployment — deploy the app to a Kubernetes cluster. The Kubernetes Engine
-      API is not enabled in `scriptcue-ac215` yet (2026-12-06). To decide first: web + API only, with
-      the model server staying on Cloud Run, or all three services in the cluster. The model server
-      stays private either way (Cloud Run IAM, or a ClusterIP service); the difference is cost, since
-      in the cluster it holds 8 vCPU around the clock instead of being billed per request
+      API is not enabled in `scriptcue-ac215` yet (2026-12-06). Plan (decisions 2026-12-06): web + API
+      in the cluster; the model server stays on private Cloud Run, billed per request, and joins the
+      cluster as a private ClusterIP service for the Showcase, after one rehearsal. The Cloud Run
+      model server stays deployed as the fallback
 - [ ] M5.3 Scaling demo — scale the replicas up and down by hand; document the commands, with
       screenshots or logs of the scaling
 - [ ] M5.4 CI/CD (coverage ≥ 70%)
