@@ -66,13 +66,13 @@ jobs:
         run: uv sync --frozen
       - name: Lint (ruff)
         run: uv run ruff check $SRC $TESTS
-      - name: Unit + integration tests, coverage of the pipeline packages (fails below 50%)
+      - name: Unit + integration tests, coverage of the pipeline packages (fails below 70%)
         run: >-
           uv run pytest -q -rs $TESTS
           --cov=data_ingestion --cov=preprocess --cov=scorer --cov=brief_builder
           --cov=preference_builder --cov=trainer --cov=workflow --cov=shared
           --cov-report=term-missing --cov-report=xml --cov-report=html
-          --cov-fail-under=50
+          --cov-fail-under=70
       - name: Coverage table in the job summary
         if: always()
         run: |

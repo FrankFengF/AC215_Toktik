@@ -64,6 +64,41 @@ make push-web
 run the two commands that `make -n push-model` prints. With layers cached, the API rebuild takes
 under a minute on the VM; the first build of each image takes 5–10 minutes.
 
+## Continuous deployment (M5)
+
+[`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) builds and pushes the images on
+every merge into `main`, so nobody builds on the dev VM any more. It builds only what the merge
+changed:
+
+| Files changed | Image pushed |
+|---|---|
+| `src/api_service/`, `src/scorer/`, `src/shared/`, `config/pipeline.yaml` | `api_service:<sha>` |
+| `src/frontend/` | `frontend:<sha>` |
+| `src/model_server/` | `model_server:<sha>` (several GB; also on request, below) |
+
+The tags are the same `<registry>/<image>:<short sha>` as `make push-*`. To build by hand, or the
+model image after changing `serving.model`: Actions > deploy > Run workflow, pick the services.
+Each run lists the pushed images in its summary.
+
+Tests are not repeated in `deploy.yml`: branch protection on `main` requires the CI workflows to
+pass before a pull request can be merged. The rollout to GKE (`kubectl set image`, `rollout
+status`, `tests/deployed`, `rollout undo` on failure) is added as a last job once the cluster and
+its manifests exist.
+
+**One-time setup** (needs IAM admin on the project):
+
+1. `make cd-setup`: creates the `github-deployer` service account (Artifact Registry writer,
+   GKE developer, read on the bucket for the model GGUF) and a Workload Identity Federation
+   provider that only GitHub Actions of `FrankFengF/AC215_Toktik` can use. No key is created.
+2. GitHub > Settings > Secrets and variables > Actions > **Variables**: add the two values it
+   prints, `GCP_WIF_PROVIDER` and `GCP_DEPLOY_SA`.
+3. Optional: `API_PUBLIC_URL`, the API address baked into the frontend. Unset = the Cloud Run
+   API; set it to the GKE address once the app is served from there.
+4. GitHub > Settings > Branches: protect `main`, require a pull request and the CI checks.
+
+If keyless login is not possible, a JSON key of `github-deployer` in the secret `GCP_SA_KEY` works
+too (used only when the two variables are unset).
+
 ## Deploy
 
 First time, in this order (the IAM setup needs the model service to exist, the API needs the

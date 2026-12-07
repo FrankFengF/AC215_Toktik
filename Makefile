@@ -18,6 +18,7 @@
 #   make model-server      build the model_server image (serving.model baked in) and run it on :8080
 #   make push-model / push-api / push-web   build for linux/amd64 and push (model, api: dev VM)
 #   make deploy-setup      one-time service accounts + IAM bindings (needs run.admin)
+#   make cd-setup          one-time: GitHub Actions deploy account, keyless login (M5 CD)
 #   make deploy            deploy scriptcue-model (private), scriptcue-api and scriptcue-web (public)
 #   make test-deployed     smoke tests against the deployed services
 #   make monitoring-setup  log-based metrics + Cloud Monitoring dashboard (docs/monitoring.md)
@@ -28,7 +29,7 @@ export GIT_COMMIT := $(shell git rev-parse --short HEAD)
 # Own "sample" version so it never overwrites v1; local only.
 SAMPLE_ENV := -e SAMPLE_N=500 -e DATA_VERSION=sample -e STORAGE_MODE=local
 
-.PHONY: pipeline pipeline-sample upload scorer-permutation scorer-reward-probe briefs briefs-mock prefs app down run local-model model-files test lint system-up system-test vertex-pipeline vertex-pipeline-sample model-server-image model-server push-model push-api push-web deploy-setup deploy-model deploy-api deploy-web deploy test-deployed monitoring-setup
+.PHONY: pipeline pipeline-sample upload scorer-permutation scorer-reward-probe briefs briefs-mock prefs app down run local-model model-files test lint system-up system-test vertex-pipeline vertex-pipeline-sample model-server-image model-server push-model push-api push-web deploy-setup cd-setup deploy-model deploy-api deploy-web deploy test-deployed monitoring-setup
 
 .env:
 	cp .env.example .env
@@ -268,6 +269,36 @@ deploy-setup:
 		--member=serviceAccount:$(API_SA) --role=roles/run.invoker
 	gcloud storage buckets add-iam-policy-binding gs://$(GCS_BUCKET) --project=$(GCP_PROJECT) \
 		--member=serviceAccount:$(API_SA) --role=roles/storage.objectViewer
+
+# One-time setup of continuous deployment (.github/workflows/deploy.yml, docs/deploy.md): a
+# github-deployer service account that GitHub Actions of this repository only can impersonate,
+# keyless (Workload Identity Federation). Needs IAM admin on the project. Re-runnable.
+#   artifactregistry.writer: push the images      storage.objectViewer: read the model GGUF
+#   container.developer:     roll out to GKE (used once the GKE job is added)
+GITHUB_REPO ?= FrankFengF/AC215_Toktik
+DEPLOY_SA = github-deployer@$(GCP_PROJECT).iam.gserviceaccount.com
+WIF_POOL = projects/$(PROJECT_NUMBER)/locations/global/workloadIdentityPools/github
+
+cd-setup:
+	-$(GCLOUD) iam service-accounts create github-deployer --display-name="GitHub Actions deploy (M5 CD)"
+	$(GCLOUD) projects add-iam-policy-binding $(GCP_PROJECT) --condition=None \
+		--member=serviceAccount:$(DEPLOY_SA) --role=roles/artifactregistry.writer
+	$(GCLOUD) projects add-iam-policy-binding $(GCP_PROJECT) --condition=None \
+		--member=serviceAccount:$(DEPLOY_SA) --role=roles/container.developer
+	gcloud storage buckets add-iam-policy-binding gs://$(GCS_BUCKET) --project=$(GCP_PROJECT) \
+		--member=serviceAccount:$(DEPLOY_SA) --role=roles/storage.objectViewer
+	-$(GCLOUD) iam workload-identity-pools create github --location=global \
+		--display-name="GitHub Actions"
+	-$(GCLOUD) iam workload-identity-pools providers create-oidc github-repo --location=global \
+		--workload-identity-pool=github --issuer-uri=https://token.actions.githubusercontent.com \
+		--attribute-mapping=google.subject=assertion.sub,attribute.repository=assertion.repository \
+		--attribute-condition="assertion.repository=='$(GITHUB_REPO)'"
+	$(GCLOUD) iam service-accounts add-iam-policy-binding $(DEPLOY_SA) \
+		--role=roles/iam.workloadIdentityUser \
+		--member="principalSet://iam.googleapis.com/$(WIF_POOL)/attribute.repository/$(GITHUB_REPO)"
+	@echo "Set these repository variables (GitHub > Settings > Secrets and variables > Actions > Variables):"
+	@echo "  GCP_WIF_PROVIDER = $(WIF_POOL)/providers/github-repo"
+	@echo "  GCP_DEPLOY_SA    = $(DEPLOY_SA)"
 
 # --no-allow-unauthenticated: only callers with run.invoker (the API's service account) get in.
 # CPU or one NVIDIA L4, per serving.model_server.gpu (gpu_flags above). On CPU, billing is per

@@ -53,11 +53,11 @@ jobs:
         run: uv sync --frozen
       - name: Lint (ruff)
         run: uv run ruff check src/api_service $TESTS
-      - name: Unit + integration tests, coverage of api_service (fails below 50%)
+      - name: Unit + integration tests, coverage of api_service (fails below 70%)
         run: >-
           uv run pytest -q $TESTS
           --cov=api_service --cov-report=term-missing --cov-report=xml --cov-report=html
-          --cov-fail-under=50
+          --cov-fail-under=70
       - name: Coverage table in the job summary
         if: always()
         run: |

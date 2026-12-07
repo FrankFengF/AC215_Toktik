@@ -1,0 +1,235 @@
+# M5 continuous deployment: every merge into main builds the images of the services it changed
+# and pushes them to Artifact Registry, tagged with the commit (the same <registry>/<image>:<sha>
+# names as `make push-*`, docs/deploy.md). This replaces building on the dev VM.
+#
+# Tests are not repeated here: branch protection on main requires the CI workflows (api,
+# pipeline, frontend, model_server, system) to pass before a pull request can be merged.
+#
+# The GKE rollout (kubectl set image + rollout status + tests/deployed + rollback on failure)
+# is added as a last job once the cluster and the k8s/ manifests exist.
+#
+# One-time setup (docs/deploy.md, "Continuous deployment"): `make cd-setup`, then the repository
+# variables GCP_WIF_PROVIDER and GCP_DEPLOY_SA (Settings > Secrets and variables > Actions).
+name: deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      services:
+        description: "Images to build and push"
+        type: choice
+        default: api+web
+        options: [api+web, all, api, web, model]
+
+# Never two deploys at once, and never cancel one half-way.
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write   # keyless login to GCP (Workload Identity Federation)
+
+env:
+  GCP_PROJECT: scriptcue-ac215
+  GCP_REGION: us-central1
+  REGISTRY: us-central1-docker.pkg.dev/scriptcue-ac215/scriptcue
+  # Baked into the frontend bundle at build time. Defaults to the Cloud Run API; set the
+  # repository variable API_PUBLIC_URL to the GKE address once the app is served from there.
+  API_PUBLIC_URL: ${{ vars.API_PUBLIC_URL || 'https://scriptcue-api-389187412016.us-central1.run.app' }}
+
+jobs:
+  # Which images to build: on a merge, the services whose files changed; by hand, the input.
+  # The model image (several GB, the SFT GGUF baked in) is built only when src/model_server/
+  # changes or on request: after changing serving.model, run this workflow with "model".
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      api: ${{ steps.pick.outputs.api }}
+      web: ${{ steps.pick.outputs.web }}
+      model: ${{ steps.pick.outputs.model }}
+      tag: ${{ steps.pick.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: changes
+        if: github.event_name == 'push'
+        with:
+          filters: |
+            api:
+              - "src/api_service/**"
+              - "src/scorer/**"
+              - "src/shared/**"
+              - "src/with-config.Dockerfile"
+              - "config/pipeline.yaml"
+            web:
+              - "src/frontend/**"
+            model:
+              - "src/model_server/**"
+      - id: pick
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT: ${{ inputs.services }}
+          API: ${{ steps.changes.outputs.api }}
+          WEB: ${{ steps.changes.outputs.web }}
+          MODEL: ${{ steps.changes.outputs.model }}
+        run: |
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            API=false; WEB=false; MODEL=false
+            case "$INPUT" in
+              all)     API=true; WEB=true; MODEL=true ;;
+              api+web) API=true; WEB=true ;;
+              api)     API=true ;;
+              web)     WEB=true ;;
+              model)   MODEL=true ;;
+            esac
+          fi
+          # Same short sha as `git rev-parse --short HEAD` in the Makefile.
+          TAG=$(git rev-parse --short HEAD)
+          {
+            echo "api=${API:-false}"; echo "web=${WEB:-false}"; echo "model=${MODEL:-false}"
+            echo "tag=$TAG"
+          } | tee -a "$GITHUB_OUTPUT"
+
+  build-api:
+    needs: plan
+    if: needs.plan.outputs.api == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/gcp-login
+        with:
+          wif-provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service-account: ${{ vars.GCP_DEPLOY_SA }}
+          sa-key: ${{ secrets.GCP_SA_KEY }}
+          registry-host: ${{ env.GCP_REGION }}-docker.pkg.dev
+      - uses: docker/setup-buildx-action@v3
+      # Two stages, as in `make push-api`: the api_service image, then config/pipeline.yaml
+      # baked on top (Cloud Run and GKE have no config mount). The base is pushed too so the
+      # second build can start FROM it; the gha cache is shared with the api CI workflow.
+      - name: Build and push the api_service base image
+        uses: docker/build-push-action@v6
+        with:
+          context: src
+          file: src/api_service/Dockerfile
+          platforms: linux/amd64
+          tags: ${{ env.REGISTRY }}/api_service-base:${{ needs.plan.outputs.tag }}
+          push: true
+          cache-from: type=gha,scope=api_service
+          cache-to: type=gha,mode=max,scope=api_service
+      - name: Bake in config/pipeline.yaml and push the api_service image
+        uses: docker/build-push-action@v6
+        with:
+          context: config
+          file: src/with-config.Dockerfile
+          platforms: linux/amd64
+          build-args: BASE_IMAGE=${{ env.REGISTRY }}/api_service-base:${{ needs.plan.outputs.tag }}
+          tags: ${{ env.REGISTRY }}/api_service:${{ needs.plan.outputs.tag }}
+          push: true
+
+  build-web:
+    needs: plan
+    if: needs.plan.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/gcp-login
+        with:
+          wif-provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service-account: ${{ vars.GCP_DEPLOY_SA }}
+          sa-key: ${{ secrets.GCP_SA_KEY }}
+          registry-host: ${{ env.GCP_REGION }}-docker.pkg.dev
+      - uses: docker/setup-buildx-action@v3
+      - name: Build and push the frontend image (API URL baked in)
+        uses: docker/build-push-action@v6
+        with:
+          context: src/frontend
+          platforms: linux/amd64
+          build-args: VITE_API_URL=${{ env.API_PUBLIC_URL }}
+          tags: ${{ env.REGISTRY }}/frontend:${{ needs.plan.outputs.tag }}
+          push: true
+          cache-from: type=gha,scope=frontend-deploy
+          cache-to: type=gha,mode=max,scope=frontend-deploy
+
+  build-model:
+    needs: plan
+    if: needs.plan.outputs.model == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      # The runner has ~14 GB free; the GGUF plus the image layers need more headroom.
+      - name: Free disk space on the runner
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          docker system prune -af >/dev/null
+          df -h /
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/gcp-login
+        with:
+          wif-provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service-account: ${{ vars.GCP_DEPLOY_SA }}
+          sa-key: ${{ secrets.GCP_SA_KEY }}
+          registry-host: ${{ env.GCP_REGION }}-docker.pkg.dev
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.12.12"
+      # serving.model and serving.model_gguf from config/pipeline.yaml, as `make model-files`.
+      - name: Read the served model from the config
+        id: model
+        run: |
+          read_serving() {
+            uv run --no-project --quiet --with pyyaml python -c \
+              "import yaml; print(yaml.safe_load(open('config/pipeline.yaml'))['serving']['$1'])"
+          }
+          echo "name=$(read_serving model)" | tee -a "$GITHUB_OUTPUT"
+          echo "gguf=$(read_serving model_gguf)" | tee -a "$GITHUB_OUTPUT"
+      - name: Download the GGUF export (empty folder = pull the model from ollama.com)
+        env:
+          SRC: ${{ steps.model.outputs.gguf }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/gguf"
+          if [ "$SRC" != "None" ]; then
+            CLOUDSDK_STORAGE_SLICED_OBJECT_DOWNLOAD_MAX_COMPONENTS=1 \
+            CLOUDSDK_STORAGE_CHECK_HASHES=if_fast_else_skip \
+              gcloud storage cp "$SRC/*" "$RUNNER_TEMP/gguf/"
+          fi
+          ls -lh "$RUNNER_TEMP/gguf"
+      - uses: docker/setup-buildx-action@v3
+      # No gha cache: the weights layer alone is larger than the 10 GB cache of the repository.
+      - name: Build and push the model_server image
+        uses: docker/build-push-action@v6
+        with:
+          context: src/model_server
+          build-contexts: gguf=${{ runner.temp }}/gguf
+          build-args: MODEL=${{ steps.model.outputs.name }}
+          platforms: linux/amd64
+          tags: ${{ env.REGISTRY }}/model_server:${{ needs.plan.outputs.tag }}
+          push: true
+
+  summary:
+    needs: [plan, build-api, build-web, build-model]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pushed images in the job summary
+        env:
+          TAG: ${{ needs.plan.outputs.tag }}
+          API: ${{ needs.build-api.result }}
+          WEB: ${{ needs.build-web.result }}
+          MODEL: ${{ needs.build-model.result }}
+        run: |
+          {
+            echo "## Images for commit \`$TAG\`"
+            echo "| Image | Result |"
+            echo "|---|---|"
+            echo "| \`$REGISTRY/api_service:$TAG\` | $API |"
+            echo "| \`$REGISTRY/frontend:$TAG\` | $WEB |"
+            echo "| \`$REGISTRY/model_server:$TAG\` | $MODEL |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          # A skipped build is fine (nothing changed); a failed one fails the deploy.
+          for r in "$API" "$WEB" "$MODEL"; do
+            [ "$r" = "failure" ] || [ "$r" = "cancelled" ] && exit 1
+          done
+          exit 0
