@@ -284,17 +284,19 @@ baseline:
 serving:
   # Ollama tag baked into the model_server image; api_service sends it in every request.
   # Changing it = rebuild + redeploy both services (make deploy).
-  # The SFT model (decisions.md 2026-11-28): Qwen3.5-2B fine-tuned on real scripts, exported
-  # as a Q4_K_M GGUF with the official Qwen3.5 Modelfile (src/trainer/export_gguf.py).
-  # model_gguf is the export folder (model-q4_K_M.gguf + Modelfile); the model_server build
-  # and `make local-model` create the Ollama tag from it. Set model_gguf to null to pull
-  # `model` from ollama.com instead.
-  # Rollback to the zero-shot model: model qwen3.5:2b-q4_K_M, model_gguf null, prompt_version v1.
-  model: scriptcue-sft:87dfca7
-  model_gguf: gs://scriptcue-ac215/models/export/export-20261128-1938-87dfca7
-  # The prompt the model was trained on: v2 = shared/prompt_template.py (SFT),
-  # v1 = api_service/prompt.py (zero-shot). Under v2 the API adds captions after scoring.
-  prompt_version: v2
+  # The zero-shot model is served (decisions.md 2026-12-06), the one Cloud Run has run since M3.
+  # model_gguf null = the model_server build pulls `model` from ollama.com.
+  # The SFT model (decisions.md 2026-11-28) is kept in the bucket: Qwen3.5-2B fine-tuned on real
+  # scripts, exported as a Q4_K_M GGUF with the official Qwen3.5 Modelfile
+  # (src/trainer/export_gguf.py). To serve it: model scriptcue-sft:87dfca7, model_gguf
+  # gs://scriptcue-ac215/models/export/export-20261128-1938-87dfca7, prompt_version v2; the
+  # model_server build and `make local-model` then create the Ollama tag from that folder.
+  model: qwen3.5:2b-q4_K_M
+  model_gguf: null
+  # The prompt the model expects: v1 = api_service/prompt.py (zero-shot),
+  # v2 = shared/prompt_template.py (the prompt SFT was trained on; the API then adds captions
+  # after scoring).
+  prompt_version: v1
   # Per brief: generate n_candidates scripts (= model_server OLLAMA_NUM_PARALLEL), score them,
   # return the best n_variants. Re-ranking 5 candidates changes the winner in 54% of sets vs 42%
   # for 3 (experiments.md section 4B), but on Cloud Run CPU 5 parallel candidates take 2+ min and
@@ -322,3 +324,12 @@ serving:
                  min_instances: 0, max_instances: 2}
   api_service: {cpu: 2, memory: 4Gi, timeout_s: 900, min_instances: 0, max_instances: 3}
   web: {cpu: 1, memory: 512Mi, min_instances: 0, max_instances: 2}   # nginx, static files
+
+# ---- M5.2 Kubernetes (GKE Autopilot): web + API; the model server stays on Cloud Run ----
+# `make k8s-cluster` creates the cluster and the static IP; `make k8s-deploy` applies k8s/
+# (decisions.md 2026-12-06). Region and project come from .env like the Cloud Run deploy.
+k8s:
+  cluster: scriptcue               # GKE Autopilot cluster in GCP_REGION
+  namespace: scriptcue             # every ScriptCue object lives here
+  static_ip: scriptcue-ip          # global address the Ingress (one public origin) uses
+  api_service_account: api-service # Kubernetes SA, bound to the scriptcue-api GCP SA
