@@ -1,0 +1,43 @@
+# kustomization.yaml (overlay kind) - k8s/base on a local kind cluster (M5.2)
+#
+# Purpose: the same objects as on GKE, with local images and the mock generator: no model, no
+#          scorer, no GCP. Shows that the manifests start, pass their probes and serve the app.
+# Inputs:  ../../base; images scriptcue/api_service:config and scriptcue/frontend:kind, built
+#          and loaded into the cluster by `make kind-deploy`
+# Outputs: the base objects, with both Services on NodePorts (see k8s/kind-cluster.yaml)
+# Run:     make kind-up && make kind-deploy, then open http://localhost:3000
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../base
+
+# Loaded with `kind load docker-image`, so never pulled. Not :latest, which Kubernetes would
+# always try to pull from a registry.
+images:
+  - name: scriptcue/api_service
+    newTag: config             # the compose image + config/pipeline.yaml, like on GKE
+  - name: scriptcue/frontend
+    newTag: kind               # the compose image (VITE_API_URL=http://localhost:9000)
+
+patches:
+  - target:
+      kind: Service
+      name: api-service
+    patch: |-
+      - op: add
+        path: /spec/type
+        value: NodePort
+      - op: add
+        path: /spec/ports/0/nodePort
+        value: 30900
+  - target:
+      kind: Service
+      name: web
+    patch: |-
+      - op: add
+        path: /spec/type
+        value: NodePort
+      - op: add
+        path: /spec/ports/0/nodePort
+        value: 30000

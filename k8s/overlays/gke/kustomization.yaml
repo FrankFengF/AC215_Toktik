@@ -1,0 +1,52 @@
+# kustomization.yaml (overlay gke) - k8s/base on GKE Autopilot (M5.2)
+#
+# Purpose: everything the GKE deploy needs that does not change between deploys: the Ingress
+#          (one public address for the page and the API), the load balancer's settings for the
+#          API, the real generator (the private model server on Cloud Run) and the scorer from
+#          the bucket. The values that do change (image tags, the model server's URL, the
+#          static IP and the GCP service account) are added by k8s/render.py.
+# Inputs:  ../../base, ingress.yaml, backendconfig.yaml
+# Outputs: the base objects + Ingress `scriptcue` + BackendConfig `api-backend`
+# Run:     make k8s-deploy   (applies k8s/.generated/gke, an overlay of this one)
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# The base's `namespace:` only covers the base's own objects; the Ingress and the BackendConfig
+# must sit next to the Services they point at.
+namespace: scriptcue
+
+resources:
+  - ../../base
+  - ingress.yaml
+  - backendconfig.yaml
+
+configMapGenerator:
+  - name: api-config
+    behavior: merge
+    literals:
+      - MODEL_MODE=remote            # the model server on Cloud Run, called with an ID token
+      - STORAGE_MODE=gcs             # the scorer is read from gs://<bucket>/scorer/<version>/
+      # Google's load balancer appends "client, load balancer" to X-Forwarded-For, so the
+      # per-IP rate limit must take the entry before the last (api_service/rate_limit.py).
+      - PROXY_ENTRIES_AFTER_CLIENT=1
+
+# Container-native load balancing (the load balancer sends requests straight to pod IPs), and
+# the API's own load balancer settings from backendconfig.yaml.
+patches:
+  - target:
+      kind: Service
+      name: api-service
+    patch: |-
+      - op: add
+        path: /metadata/annotations
+        value:
+          cloud.google.com/neg: '{"ingress": true}'
+          cloud.google.com/backend-config: '{"default": "api-backend"}'
+  - target:
+      kind: Service
+      name: web
+    patch: |-
+      - op: add
+        path: /metadata/annotations
+        value:
+          cloud.google.com/neg: '{"ingress": true}'
