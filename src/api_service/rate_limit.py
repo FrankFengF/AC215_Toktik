@@ -15,6 +15,7 @@ limit would need a store such as Redis, which is not worth it here.
 """
 
 import math
+import os
 import threading
 import time
 from collections import deque
@@ -56,13 +57,22 @@ class RateLimiter:
             del self._calls[key]
 
 
-def client_ip(headers, peer: str | None) -> str:
-    """The caller's IP. On a run.app URL Cloud Run APPENDS the address it saw to whatever
-    X-Forwarded-For the caller sent ("forged, real"), so the last entry is the one a caller
-    cannot fake. That is observed behaviour, not documented in Cloud Run's container
-    contract; recheck it if a load balancer or CDN is ever put in front. Locally there is no
-    such header and the socket peer is the client. Clients behind one NAT share a limit."""
-    forwarded = headers.get("x-forwarded-for", "")
-    if forwarded.strip():
-        return forwarded.split(",")[-1].strip()
+def client_ip(headers, peer: str | None, entries_after_client: int | None = None) -> str:
+    """The caller's IP. Proxies we run APPEND to whatever X-Forwarded-For the caller sent, so
+    the entries a caller cannot fake are at the end:
+      - Cloud Run (run.app URL) appends the address it saw: "forged, client". Observed
+        behaviour, not documented in Cloud Run's container contract.
+      - GKE Ingress (Google's external Application Load Balancer) appends the client and then
+        its own address: "forged, client, load balancer".
+    `entries_after_client` says how many entries our proxies add after the client: 0 on Cloud
+    Run, 1 behind the GKE Ingress. It defaults to env PROXY_ENTRIES_AFTER_CLIENT (0 if unset),
+    which the Kubernetes overlay sets. Locally there is no such header and the socket peer is
+    the client. Clients behind one NAT share a limit."""
+    if entries_after_client is None:
+        entries_after_client = int(os.getenv("PROXY_ENTRIES_AFTER_CLIENT", "0") or 0)
+    forwarded = [e.strip() for e in headers.get("x-forwarded-for", "").split(",") if e.strip()]
+    if forwarded:
+        # ---- the client is the entry just before the ones our proxies appended ----
+        index = len(forwarded) - 1 - entries_after_client
+        return forwarded[max(index, 0)]  # fewer entries than expected: the oldest one
     return peer or "unknown"
