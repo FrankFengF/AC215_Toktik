@@ -92,6 +92,24 @@ def test_load_balancer_waits_as_long_as_the_api_does():
     assert one(GKE, "BackendConfig")["spec"]["healthCheck"]["requestPath"] == "/health"
 
 
+def test_api_autoscaler_follows_the_config():
+    kust = yaml.safe_load((K8S / "overlays" / "gke" / "kustomization.yaml").read_text())
+    assert "hpa.yaml" in kust["resources"]
+    hpa = one(docs(K8S / "overlays" / "gke" / "hpa.yaml"), "HorizontalPodAutoscaler", "api-service")
+    target = hpa["spec"]["scaleTargetRef"]
+    assert (target["kind"], target["name"]) == ("Deployment", "api-service")
+    want = CFG["k8s"]["hpa"]
+    assert hpa["spec"]["minReplicas"] == want["min_replicas"] >= 1  # 0 would stop the API
+    assert hpa["spec"]["maxReplicas"] == want["max_replicas"] > want["min_replicas"]
+    [metric] = hpa["spec"]["metrics"]
+    assert metric["resource"]["name"] == "cpu"
+    assert metric["resource"]["target"] == {"type": "Utilization",
+                                            "averageUtilization": want["cpu_percent"]}
+    # utilization is measured against the pod's CPU request, so the API must have one
+    api = one(BASE, "Deployment", "api-service")["spec"]["template"]["spec"]["containers"][0]
+    assert "cpu" in api["resources"]["requests"]
+
+
 def test_gke_overlay_uses_the_real_generator_behind_the_load_balancer():
     kust = yaml.safe_load((K8S / "overlays" / "gke" / "kustomization.yaml").read_text())
     literals = kust["configMapGenerator"][0]["literals"]

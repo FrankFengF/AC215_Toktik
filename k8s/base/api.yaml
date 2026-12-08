@@ -23,7 +23,8 @@ metadata:
   labels:
     app: api-service
 spec:
-  replicas: 1                # the scaling demo (M5.3) moves this with `make k8s-scale N=...`
+  replicas: 1                # by hand: make k8s-scale N=...; on GKE the autoscaler moves it too
+                             # (overlays/gke/hpa.yaml)
   selector:
     matchLabels:
       app: api-service
@@ -43,7 +44,9 @@ spec:
             - configMapRef:
                 name: api-config
           # The scorer (torch + MiniLM + ridge) is the heavy part; generation happens on the
-          # model server. Autopilot bills these requests and sets the limits equal to them.
+          # model server. Autopilot bills these requests. Memory is capped at the request; CPU
+          # is not, so a pod may use idle CPU on its node (one pod alone used 1.55 CPU in the
+          # M5.3 load test, docs/ms5/scaling/). The autoscaler compares usage to the request.
           resources:
             requests:
               cpu: "1"

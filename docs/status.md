@@ -282,13 +282,17 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
 > group flair 5%, peer evaluation 5%. The sub-items below are the course page's requirements.
 
 - [ ] M5.1 Pulumi IaC — a plan step; the course page does not require Pulumi
-- [ ] M5.2 Kubernetes deployment — deploy the app to a Kubernetes cluster. The Kubernetes Engine
-      API is not enabled in `scriptcue-ac215` yet (2026-12-06). Plan (decisions 2026-12-06): web + API
-      in the cluster; the model server stays on private Cloud Run, billed per request, and joins the
-      cluster as a private ClusterIP service for the Showcase, after one rehearsal. The Cloud Run
-      model server stays deployed as the fallback
-- [ ] M5.3 Scaling demo — scale the replicas up and down by hand; document the commands, with
-      screenshots or logs of the scaling
+- [x] M5.2 Kubernetes deployment — deploy the app to a Kubernetes cluster — 2026-12-08: web + API on
+      GKE Autopilot behind one Ingress at http://34.8.220.108 (`k8s/`, PR #55), deployed on every merge
+      by `deploy.yml` (PR #58); a real generate there returned 200 with 3 scored variants. Plan
+      (decisions 2026-12-06): the model server stays on private Cloud Run, billed per request, and
+      joins the cluster as a private ClusterIP service for the Showcase, after one rehearsal (not done
+      yet). The Cloud Run model server stays deployed as the fallback
+- [x] M5.3 Scaling demo — scale the replicas up and down by hand; document the commands, with
+      screenshots or logs of the scaling — 2026-12-08: on GKE, 16 clients on `/v1/score`
+      (`make k8s-load`): 1 pod 4.5 req/s, median 3.5 s; 5 pods by hand (`make k8s-scale`) 12.2 req/s,
+      median 1.1 s. Plus an autoscaler (`k8s/overlays/gke/hpa.yaml`, 1–5 pods at 60% CPU): 1 → 5
+      pods in 2 min under load, back to 1 2.5 min after it. Commands, logs, chart: `docs/ms5/scaling/`
 - [ ] M5.4 CI/CD (coverage ≥ 70%)
   - [ ] Unit tests in every container and integration tests over the API on every pull request —
         mostly in place since M4.5: one workflow per component, plus `system.yml` on every PR;

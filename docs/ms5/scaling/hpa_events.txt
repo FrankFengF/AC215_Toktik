@@ -1,0 +1,21 @@
+deployment.apps/api-service condition met
+scaled-in 15:40:20
+NAME                                              REFERENCE                TARGETS       MINPODS   MAXPODS   REPLICAS   AGE
+horizontalpodautoscaler.autoscaling/api-service   Deployment/api-service   cpu: 2%/60%   1         5         2          12m
+
+NAME                               READY   STATUS        RESTARTS   AGE
+pod/api-service-7996749464-hdbjq   1/1     Terminating   0          16m
+pod/api-service-7996749464-qhqdr   1/1     Running       0          11m
+Events:
+  Type     Reason                   Age                From                       Message
+  ----     ------                   ----               ----                       -------
+  Warning  FailedGetResourceMetric  12m (x2 over 12m)  horizontal-pod-autoscaler  No recommendation
+  Normal   SuccessfulRescale        12m                horizontal-pod-autoscaler  New size: 2; reason: cpu resource utilization (percentage of request) above target
+  Normal   HpaProfileNone           12m                horizontal-pod-autoscaler  The HPA rescaled target based on none profile because the cluster doesn't meet the performance profile requirements or gke-metrics-agent was unavailable. Review the requirements for a faster reaction time: https://cloud.google.com/kubernetes-engine/docs/how-to/horizontal-pod-autoscaling#hpa-profile
+  Normal   SuccessfulRescale        11m                horizontal-pod-autoscaler  New size: 3; reason: cpu resource utilization (percentage of request) above target
+  Normal   SuccessfulRescale        11m                horizontal-pod-autoscaler  New size: 4; reason: cpu resource utilization (percentage of request) above target
+  Normal   SuccessfulRescale        10m                horizontal-pod-autoscaler  New size: 5; reason: cpu resource utilization (percentage of request) above target
+  Normal   SuccessfulRescale        7s                 horizontal-pod-autoscaler  New size: 2; reason: cpu resource utilization (percentage of request) below target
+  Normal   HpaProfilePerformance    1s (x5 over 11m)   horizontal-pod-autoscaler  The HPA rescaled target based on performance profile
+  Normal   SuccessfulRescale        1s                 horizontal-pod-autoscaler  New size: 1; reason: cpu resource utilization (percentage of request) below target
+

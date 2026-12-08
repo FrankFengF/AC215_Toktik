@@ -1,0 +1,20 @@
+start 15:27:29
+kubectl --context=gke_scriptcue-ac215_us-central1_scriptcue -n scriptcue get pods -l app=api-service -o wide
+NAME                           READY   STATUS    RESTARTS   AGE     IP              NODE                                       NOMINATED NODE   READINESS GATES
+api-service-7996749464-g2n9d   1/1     Running   0          3m35s   10.64.129.135   gk3-scriptcue-nap-10opmkln-816dea65-c2vq   <none>           1/1
+api-service-7996749464-hdbjq   1/1     Running   0          3m35s   10.64.129.23    gk3-scriptcue-nap-10opmkln-9fcc4755-pfdn   <none>           1/1
+api-service-7996749464-lh88n   1/1     Running   0          3m35s   10.64.129.24    gk3-scriptcue-nap-10opmkln-9fcc4755-pfdn   <none>           1/1
+api-service-7996749464-tt4ns   1/1     Running   0          8m7s    10.64.129.131   gk3-scriptcue-nap-10opmkln-816dea65-c2vq   <none>           1/1
+api-service-7996749464-x4tkf   1/1     Running   0          3m35s   10.64.129.136   gk3-scriptcue-nap-10opmkln-816dea65-c2vq   <none>           1/1
+kubectl --context=gke_scriptcue-ac215_us-central1_scriptcue -n scriptcue scale deployment/api-service --replicas=1
+deployment.apps/api-service scaled
+kubectl --context=gke_scriptcue-ac215_us-central1_scriptcue -n scriptcue rollout status deployment/api-service --timeout=10m
+deployment "api-service" successfully rolled out
+kubectl --context=gke_scriptcue-ac215_us-central1_scriptcue -n scriptcue get pods -l app=api-service -o wide
+NAME                           READY   STATUS        RESTARTS   AGE     IP              NODE                                       NOMINATED NODE   READINESS GATES
+api-service-7996749464-g2n9d   1/1     Terminating   0          3m36s   10.64.129.135   gk3-scriptcue-nap-10opmkln-816dea65-c2vq   <none>           1/1
+api-service-7996749464-hdbjq   1/1     Running       0          3m36s   10.64.129.23    gk3-scriptcue-nap-10opmkln-9fcc4755-pfdn   <none>           1/1
+api-service-7996749464-lh88n   1/1     Terminating   0          3m36s   10.64.129.24    gk3-scriptcue-nap-10opmkln-9fcc4755-pfdn   <none>           1/1
+api-service-7996749464-tt4ns   1/1     Terminating   0          8m8s    10.64.129.131   gk3-scriptcue-nap-10opmkln-816dea65-c2vq   <none>           1/1
+api-service-7996749464-x4tkf   1/1     Terminating   0          3m36s   10.64.129.136   gk3-scriptcue-nap-10opmkln-816dea65-c2vq   <none>           1/1
+end 15:27:31
