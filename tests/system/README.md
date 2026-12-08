@@ -37,4 +37,6 @@ SCRIPTCUE_SYSTEM_API_URL=http://localhost:9000 SCRIPTCUE_SYSTEM_WEB_URL=http://l
 Without `SCRIPTCUE_SYSTEM_API_URL` every test here is skipped, so `make test` stays offline.
 Leave `SCRIPTCUE_SYSTEM_SCORER` empty to run against an app without a scorer (the score checks
 are then skipped). The rate-limit test runs last because it uses up this client's quota for a
-minute. CI runs `make system-test` in `.github/workflows/system.yml`.
+minute. CI (`.github/workflows/system.yml`) builds the four images first with its Docker layer
+cache, then runs `make system-test SYSTEM_BUILD=0`, which uses those images and builds nothing
+(`docs/testing.md` section 5).

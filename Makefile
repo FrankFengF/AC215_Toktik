@@ -130,13 +130,18 @@ test:
 # CI (.github/workflows/system.yml) runs exactly this target.
 SYSTEM_VERSION := ci
 SYSTEM_ENV := -e DATA_VERSION=$(SYSTEM_VERSION) -e STORAGE_MODE=local -e WANDB_MODE=disabled
+# SYSTEM_BUILD=0 uses the preprocess, scorer, api_service and frontend images already there and
+# builds nothing. CI builds them in an earlier step with its layer cache (docker buildx bake in
+# system.yml), then runs `make system-test SYSTEM_BUILD=0`.
+SYSTEM_BUILD ?= 1
+system_build = $(filter 1,$(SYSTEM_BUILD))
 
 system-up: .env
 	uv run python tests/system/make_raw.py $(SYSTEM_VERSION)
-	docker compose build preprocess scorer
+	$(if $(system_build),docker compose build preprocess scorer)
 	docker compose run --rm $(SYSTEM_ENV) preprocess
 	docker compose run --rm $(SYSTEM_ENV) scorer --no-bootstrap --no-wandb
-	SCORER_VERSION=$(SYSTEM_VERSION) docker compose --profile app up -d --build api_service frontend
+	SCORER_VERSION=$(SYSTEM_VERSION) docker compose --profile app up -d $(if $(system_build),--build,--no-build) api_service frontend
 	@echo "waiting for the API to load scorer/$(SYSTEM_VERSION) ..."
 	@for i in $$(seq 1 90); do \
 		curl -sf http://localhost:9000/health | grep -q '"scorer":"$(SYSTEM_VERSION)"' && exit 0; \
