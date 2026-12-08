@@ -157,9 +157,12 @@ the MiniLM snapshot again. Three things avoid repeated work:
   editing `src/api_service/uv.lock` downloads torch again. The scopes (`preprocess`, `scorer`,
   `api_service`, `frontend`) are the ones the image builds in `api.yml`, `pipeline.yml` and
   `frontend.yml` use for the same Dockerfiles, so these workflows reuse each other's layers.
-  The images are loaded into Docker, and `make system-test SYSTEM_BUILD=0` runs the same steps
-  as locally without building anything. Locally, `make system-test` still builds with
-  `docker compose`.
+  The build runs inside the Docker daemon (buildx's `docker` driver), so the images land where
+  `docker compose` looks for them; `make system-test SYSTEM_BUILD=0` then runs the same steps as
+  locally without building anything. The default `docker-container` driver would stream each
+  image into the daemon as a tarball, about 80 s more for these four. The daemon can use the
+  GitHub Actions cache only because the runner's Docker (29) uses the containerd image store.
+  Locally, `make system-test` still builds with `docker compose`.
 - *Playwright's browsers* (`~/.cache/ms-playwright`) are cached under the Playwright version,
   since each version downloads its own Chromium build. The system packages Chromium needs are
   still installed with apt on every run (`--with-deps`, about 20 s).
@@ -169,13 +172,18 @@ the MiniLM snapshot again. Three things avoid repeated work:
   as a required check on `main`, and a required check whose workflow never started stays
   pending. Pushes to `main` and `milestone4` always run the test.
 
+Measured on PR #57 (2026-12-08): 194–207 s with a warm cache (about 70 s of it downloading and
+unpacking the cached layers), against 307–364 s before. A cold run (the "no-cache" option) took
+410 s, longer than before, because it also writes the ~1.2 GB of layers to the cache.
+
 Limits of the layer cache:
 
 - GitHub keeps at most 10 GB of cache per repository, shared by every workflow, and deletes the
   least recently used entries when it is over, as well as any entry unused for 7 days. The
-  `uv sync` layers with torch (scorer, api_service) are the large ones here, while
-  `model_server.yml` alone keeps a ~3 GB Ollama layer. When a layer has been evicted, it is
-  rebuilt: that run is as slow as before the cache, but its result is the same.
+  four images take about 1.2 GB of it (compressed); the largest layers are the `uv sync` layers
+  with torch, about 410 MB (scorer) and 330 MB (api_service). `model_server.yml` alone keeps a
+  ~3 GB Ollama layer. When a layer has been evicted, it is rebuilt: that run is as slow as a
+  cold one, but its result is the same.
 - A run can read the cache of its own branch and of `main`. A pull request starts from `main`'s
   layers; the layers it changes are saved for that pull request only, until it is merged and a
   run on `main` saves them.
