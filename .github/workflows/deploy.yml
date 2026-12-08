@@ -371,13 +371,16 @@ jobs:
           echo "url=http://$ip" | tee -a "$GITHUB_OUTPUT"
       # tests/deployed against the live app: the configured model and scorer, one real
       # generate through the private model server (~1.5 cents), a 422, and the page served.
-      # The load balancer may need a minute to send traffic to the new pods: wait for /health.
+      # The load balancer may need a minute or two to send traffic to the new pods: a pod in a
+      # zone it has not served before counts as ready before its zone's endpoint group is
+      # attached (2026-12-08: /health answered, the page gave 502). Wait for both backends,
+      # the API (/health) and the page (/), up to 5 minutes; the tests report what still fails.
       - name: Smoke tests against the live app (tests/deployed)
         env:
           URL: ${{ steps.address.outputs.url }}
         run: |
           for i in $(seq 1 30); do
-            curl -sf "$URL/health" >/dev/null && break
+            curl -sf "$URL/health" >/dev/null && curl -sf "$URL/" >/dev/null && break
             sleep 10
           done
           SCRIPTCUE_MODEL_URL=$(gcloud run services describe scriptcue-model \

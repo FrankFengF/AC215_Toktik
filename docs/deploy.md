@@ -305,4 +305,5 @@ cluster and releases the IP (it asks first).
 | Every visitor gets 429 at once | the API takes the wrong `X-Forwarded-For` entry: `PROXY_ENTRIES_AFTER_CLIENT=1` in the API's ConfigMap |
 | Pods stop at `ErrImagePull` / `ImagePullBackOff`, "403 Forbidden" from the registry | the nodes' service account cannot read Artifact Registry: `make k8s-iam` (owner) |
 | kubectl: "gke-gcloud-auth-plugin not found" | `gcloud components install gke-gcloud-auth-plugin` |
+| Right after a deploy the page (or the API) gives 502 for a minute or two while the other answers | a pod landed in a zone the load balancer had not served before: GKE counts it ready before that zone's endpoint group is attached to the load balancer. It clears by itself; the CD's smoke tests wait for both `/health` and `/` first |
 | The autoscaler shows `cpu: <unknown>/60%` | normal for the first minute after the API starts; it stays unknown while the Deployment is at 0 replicas |
