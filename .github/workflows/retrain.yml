@@ -120,6 +120,9 @@ jobs:
             echo "no GKE cluster $CLUSTER: skipped"; exit 0
           fi
           gcloud container clusters get-credentials "$CLUSTER" --region "$REGION"
+          if ! kubectl -n "$NAMESPACE" get deployment/api-service >/dev/null 2>&1; then
+            echo "no deployment api-service in $NAMESPACE: skipped"; exit 0
+          fi
           kubectl -n "$NAMESPACE" rollout restart deployment/api-service
           kubectl -n "$NAMESPACE" rollout status deployment/api-service --timeout=10m
 

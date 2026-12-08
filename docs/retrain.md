@@ -58,7 +58,7 @@ value in the run's Metrics panel.
   - GKE (M5.2): `kubectl rollout restart deployment/api-service` in namespace `scriptcue` of
     cluster `scriptcue`; its ConfigMap already sets `SCORER_VERSION` from
     `serving.scorer_version`. The rollout replaces pods one by one, so the API stays up.
-  - Either step is skipped when its service or cluster does not exist.
+  - Either step is skipped when its service, cluster or deployment does not exist.
 - `GET /v1/models` reports `scorer: production`; `PROMOTED_FROM` (and the Cloud Run revision
   label) say which run it is.
 - The generator (SFT) is not part of this workflow: it trains on a Colab A100 (the project has

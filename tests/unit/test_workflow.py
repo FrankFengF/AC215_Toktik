@@ -246,6 +246,8 @@ def test_retrain_deploys_only_after_the_gate_and_never_a_sample(retrain):
     assert "rollout restart deployment/api-service" in gke["run"]
     # each target is skipped, not failed, when it does not exist (before / after M5.2)
     assert "exit 0" in deploy["run"] and "exit 0" in gke["run"]
+    # a cluster without the API deployment yet is skipped too
+    assert gke["run"].index("get deployment/api-service") < gke["run"].index("rollout restart")
 
 
 def test_the_api_serves_the_promoted_scorer():
