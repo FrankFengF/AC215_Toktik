@@ -275,15 +275,43 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
   - [ ] Switch Cloud Run to the SFT model: measure speed on Cloud Run CPU (experiments.md §5),
         then `make push-model deploy-model push-api deploy-api`
 
-## Milestone 5 — Deployment & final delivery (due 12/11, Showcase 12/10)
+## Milestone 5 — Deployment & final delivery (due 12/15 22:00 ET, Showcase 12/14)
 
-- [ ] M5.1 Pulumi IaC
-- [ ] M5.2 Kubernetes deployment
-- [ ] M5.3 Scaling demo
+> **Dates and scope** come from the course Milestone 5 page (checked 2026-12-06). The plan's dates
+> (due 12/11, Showcase 12/10) are out of date. Grading: repository 10%, video 50%, blog 30%,
+> group flair 5%, peer evaluation 5%. The sub-items below are the course page's requirements.
+
+- [ ] M5.1 Pulumi IaC — a plan step; the course page does not require Pulumi
+- [ ] M5.2 Kubernetes deployment — deploy the app to a Kubernetes cluster. The Kubernetes Engine
+      API is not enabled in `scriptcue-ac215` yet (2026-12-06). Plan (decisions 2026-12-06): web + API
+      in the cluster; the model server stays on private Cloud Run, billed per request, and joins the
+      cluster as a private ClusterIP service for the Showcase, after one rehearsal. The Cloud Run
+      model server stays deployed as the fallback
+- [ ] M5.3 Scaling demo — scale the replicas up and down by hand; document the commands, with
+      screenshots or logs of the scaling
 - [ ] M5.4 CI/CD (coverage ≥ 70%)
+  - [ ] Unit tests in every container and integration tests over the API on every pull request —
+        mostly in place since M4.5: one workflow per component, plus `system.yml` on every PR;
+        `model_server` has a smoke test, not unit tests
+  - [ ] Deploy to the cluster on merge to `main`. GitHub Actions needs a keyless identity in GCP
+        (Workload Identity Federation), since we use no service-account key files
+  - [ ] Line coverage ≥ 70% for API and backend code, enforced in CI (today `--cov-fail-under=50`;
+        `api_service` 99%, pipeline packages 71% at M4.5)
+  - [ ] Document which functions and modules lack tests (`docs/testing.md`)
 - [ ] M5.5 Auto-retrain & gate
-- [ ] M5.6 Final README
-- [ ] M5.7 6-min video
-- [ ] M5.8 Medium blog
-- [ ] M5.9 Showcase prep
-- [ ] M5.10 Submission
+  - [ ] Preprocess, training and evaluation in one pipeline — in place since M3.6 (Vertex AI
+        pipeline; gate: test `rand_pair` ≥ 0.55 and `wc_pair` ≥ 0.5)
+  - [ ] Retrain and deploy automatically when the data or the code changes, deploying only a model
+        that passes the gate. Today the pipeline is started by hand and a pass deploys nothing
+  - [ ] Document the metrics and thresholds (README)
+- [ ] M5.6 Final README — prerequisites and setup, deployment, usage with examples, known issues
+      and limitations; `main` is the submitted branch
+- [ ] M5.7 6-min video — MP4, at least 720p: problem and solution, technical architecture and key
+      components, live demo, challenges and how we solved them
+- [ ] M5.8 Medium blog — 600–800 words for a general audience (problem, solution, technical
+      approach, impact), with visuals or diagrams
+- [ ] M5.9 Showcase prep — 12/14, a one-hour booth slot. The app must be fully working on GCP at a
+      public URL, with a QR code that links to it. GCP billing must be upgraded before the free
+      trial ends (~2026-12-09, decisions 2026-10-12), or the app goes down before the Showcase
+- [ ] M5.10 Submission — repository link, video (MP4), blog link and the self and peer review forms
+      through the course portal by 12/15 22:00 ET; no late submissions
