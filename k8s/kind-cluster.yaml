@@ -1,0 +1,22 @@
+# kind-cluster.yaml - a local Kubernetes cluster in Docker for trying k8s/ (M5.2, lecture 19)
+#
+# Purpose: one control-plane node and two workers, each a Docker container acting as a VM.
+#          The NodePorts that overlays/kind gives the web app (30000) and the API (30900) are
+#          mapped to localhost:3000 and localhost:9000, the same addresses as `make app`, so
+#          the frontend image built for compose works unchanged.
+# Inputs:  none
+# Outputs: kind cluster `scriptcue`, kubectl context kind-scriptcue
+# Run:     make kind-up   (stop `make app` first: it uses the same two ports)
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      - containerPort: 30000     # web NodePort
+        hostPort: 3000
+        listenAddress: 127.0.0.1
+      - containerPort: 30900     # api-service NodePort
+        hostPort: 9000
+        listenAddress: 127.0.0.1
+  - role: worker
+  - role: worker

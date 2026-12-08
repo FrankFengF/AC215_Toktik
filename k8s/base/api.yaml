@@ -1,0 +1,89 @@
+# api.yaml - the public API (src/api_service) in Kubernetes (M5.2)
+#
+# Purpose: runs the FastAPI app on :9000 as a Deployment (N identical pods, replaced when one
+#          dies; `make k8s-scale N=5` changes N) behind a Service (one stable name, requests
+#          spread over the pods). It loads the scorer at startup and calls the model server.
+# Inputs:  image scriptcue/api_service (the overlay sets the registry and tag); ConfigMap
+#          api-config (the API's environment, from kustomization.yaml and the overlay)
+# Outputs: ServiceAccount, Deployment and Service `api-service`
+# Run:     part of k8s/base
+#
+# ServiceAccount: the identity the pods run as. overlays/gke binds it to the GCP service
+# account scriptcue-api (Workload Identity), so the API reads the scorer from the bucket and
+# calls the private model server with that account's ID token, as it does on Cloud Run.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: api-service          # = k8s.api_service_account in config/pipeline.yaml
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api-service
+  labels:
+    app: api-service
+spec:
+  replicas: 1                # the scaling demo (M5.3) moves this with `make k8s-scale N=...`
+  selector:
+    matchLabels:
+      app: api-service
+  template:
+    metadata:
+      labels:
+        app: api-service
+    spec:
+      serviceAccountName: api-service
+      containers:
+        - name: api
+          image: scriptcue/api_service
+          ports:
+            - name: http
+              containerPort: 9000          # uvicorn in src/api_service/Dockerfile
+          envFrom:
+            - configMapRef:
+                name: api-config
+          # The scorer (torch + MiniLM + ridge) is the heavy part; generation happens on the
+          # model server. Autopilot bills these requests and sets the limits equal to them.
+          resources:
+            requests:
+              cpu: "1"
+              memory: 3Gi
+            limits:
+              memory: 3Gi
+          # Startup loads torch and MiniLM and warms the scorer before uvicorn accepts
+          # connections; give it up to 3 minutes before the other probes start.
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+            failureThreshold: 36
+          # Ready = may receive traffic. /health answers as soon as the app is up, also while
+          # the model server is still waking (it reports model_ready instead of failing).
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+          # Alive = not stuck; three misses in a row and Kubernetes restarts the container.
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+---
+# Inside the cluster the API is http://api-service:9000; from outside, overlays/kind exposes it
+# on a NodePort and overlays/gke behind the Ingress.
+apiVersion: v1
+kind: Service
+metadata:
+  name: api-service
+spec:
+  selector:
+    app: api-service
+  ports:
+    - name: http
+      port: 9000
+      targetPort: http

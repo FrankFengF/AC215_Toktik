@@ -32,12 +32,15 @@ def _script(captions=("", "")):
 
 
 # ---- 1. prompt version ------------------------------------------------------------
-# The deployed config serves the SFT model on prompt v2, its training prompt.
-def test_config_serves_the_sft_model_on_prompt_v2():
+# The deployed config pairs the model with its prompt: the zero-shot model (pulled from
+# ollama.com, model_gguf null) on prompt v1, or the SFT export (model_gguf set) on prompt v2,
+# its training prompt. Zero-shot is served since 2026-12-06 (decisions.md).
+def test_config_pairs_the_served_model_with_its_prompt():
     serving = load_config()["serving"]
-    assert serving["prompt_version"] == "v2"
-    assert serving["model_gguf"].startswith("gs://")
-    assert model_client.render_messages(BRIEF) == prompt_v2.render_messages(BRIEF)
+    sft = bool(serving["model_gguf"])
+    assert serving["prompt_version"] == ("v2" if sft else "v1")
+    expected = prompt_v2 if sft else prompt_v1
+    assert model_client.render_messages(BRIEF) == expected.render_messages(BRIEF)
 
 
 # Rolling back to the zero-shot model is a config change: prompt v1 again.

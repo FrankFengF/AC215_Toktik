@@ -21,6 +21,10 @@
 #   make cd-setup          one-time: GitHub Actions deploy account, keyless login (M5 CD)
 #   make deploy            deploy scriptcue-model (private), scriptcue-api and scriptcue-web (public)
 #   make test-deployed     smoke tests against the deployed services
+#   make k8s-cluster       M5.2 one-time GKE Autopilot cluster + static IP (k8s-iam: owner, once)
+#   make k8s-push-web / k8s-deploy   web image for the cluster, then apply k8s/ (after push-api)
+#   make k8s-status / k8s-scale N=5 / k8s-down   look, scale the API (M5.3), delete the cluster
+#   make kind-up / kind-deploy / kind-down   the same manifests on a local kind cluster
 #   make monitoring-setup  log-based metrics + Cloud Monitoring dashboard (docs/monitoring.md)
 
 # Recorded in every manifest.json.
@@ -29,7 +33,7 @@ export GIT_COMMIT := $(shell git rev-parse --short HEAD)
 # Own "sample" version so it never overwrites v1; local only.
 SAMPLE_ENV := -e SAMPLE_N=500 -e DATA_VERSION=sample -e STORAGE_MODE=local
 
-.PHONY: pipeline pipeline-sample upload scorer-permutation scorer-reward-probe briefs briefs-mock prefs app down run local-model model-files test lint system-up system-test vertex-pipeline vertex-pipeline-sample model-server-image model-server push-model push-api push-web deploy-setup cd-setup deploy-model deploy-api deploy-web deploy test-deployed monitoring-setup
+.PHONY: pipeline pipeline-sample upload scorer-permutation scorer-reward-probe briefs briefs-mock prefs app down run local-model model-files test lint system-up system-test vertex-pipeline vertex-pipeline-sample model-server-image model-server push-model push-api push-web deploy-setup cd-setup deploy-model deploy-api deploy-web deploy test-deployed k8s-cluster k8s-iam k8s-push-web k8s-deploy k8s-status k8s-scale k8s-down kind-up kind-deploy kind-down monitoring-setup
 
 .env:
 	cp .env.example .env
@@ -352,6 +356,109 @@ test-deployed:
 	SCRIPTCUE_API_URL=$(api_url) SCRIPTCUE_MODEL_URL=$(model_url) \
 		SCRIPTCUE_WEB_URL=$(web_url) SCRIPTCUE_WEB_ORIGINS=$(web_url),$(web_url_legacy) \
 		uv run pytest -q tests/deployed -rs
+
+# ---- M5.2 Kubernetes: web + API on GKE Autopilot (k8s/, docs/deploy.md "Kubernetes") ----------
+# The model server stays on private Cloud Run (decisions.md 2026-12-06): the API in the cluster
+# runs as the scriptcue-api service account through Workload Identity and calls it with that
+# account's ID token, exactly like the API on Cloud Run. Names: the k8s: section of the config.
+k8s_cfg = $(shell uv run --quiet python -c "import yaml; print(yaml.safe_load(open('config/pipeline.yaml'))['k8s']['$(1)'])")
+K8S_CLUSTER = $(call k8s_cfg,cluster)
+K8S_NS = $(call k8s_cfg,namespace)
+K8S_KSA = $(call k8s_cfg,api_service_account)
+K8S_IP = $(call k8s_cfg,static_ip)
+# The API image is the one push-api builds. The web image is built for one origin: the page and
+# the API share the Ingress address, so the bundle calls /v1/... on wherever it was loaded from
+# (VITE_API_URL empty) and no CORS is involved.
+K8S_WEB_IMAGE = $(REGISTRY)/frontend:k8s-$(GIT_COMMIT)
+KUBECTL = kubectl --context=gke_$(GCP_PROJECT)_$(GCP_REGION)_$(K8S_CLUSTER)
+K8S_OUT = k8s/.generated/gke
+K8S_ADDRESS = $(shell $(GCLOUD) compute addresses describe $(K8S_IP) --global --format='value(address)')
+N ?= 1
+
+# One time, ~10 min. Autopilot: Google runs the nodes and bills the pods' requests while they run
+# (the cluster fee is covered by GKE's free tier for one cluster). Re-runnable: what exists is
+# kept. get-credentials adds the kubectl context. Needs Editor.
+k8s-cluster:
+	$(GCLOUD) services enable container.googleapis.com
+	$(GCLOUD) container clusters describe $(K8S_CLUSTER) --region=$(GCP_REGION) >/dev/null 2>&1 || \
+		$(GCLOUD) container clusters create-auto $(K8S_CLUSTER) --region=$(GCP_REGION)
+	$(GCLOUD) compute addresses describe $(K8S_IP) --global >/dev/null 2>&1 || \
+		$(GCLOUD) compute addresses create $(K8S_IP) --global
+	$(GCLOUD) container clusters get-credentials $(K8S_CLUSTER) --region=$(GCP_REGION)
+
+# One time, by the project OWNER: all three change an IAM policy (setIamPolicy), which Editor,
+# run.admin and artifactregistry.writer lack. Re-runnable.
+#  1. The nodes run as the Compute Engine default service account, which has no roles in this
+#     project: let it pull our images (reader on the one repository) and write the nodes' logs
+#     and metrics (GKE's role for node service accounts). Without it pods stop at ErrImagePull.
+#  2. Workload Identity: the Kubernetes SA api-service may act as scriptcue-api, which reads the
+#     scorer from the bucket and may invoke the model server (deploy-setup).
+# Afterwards: make k8s-deploy (or scale the deployments back to 1).
+NODE_SA = $(PROJECT_NUMBER)-compute@developer.gserviceaccount.com
+k8s-iam:
+	$(GCLOUD) artifacts repositories add-iam-policy-binding scriptcue --location=$(GCP_REGION) \
+		--member=serviceAccount:$(NODE_SA) --role=roles/artifactregistry.reader
+	$(GCLOUD) projects add-iam-policy-binding $(GCP_PROJECT) --condition=None \
+		--member=serviceAccount:$(NODE_SA) --role=roles/container.defaultNodeServiceAccount
+	$(GCLOUD) iam service-accounts add-iam-policy-binding $(API_SA) \
+		--role=roles/iam.workloadIdentityUser \
+		--member="serviceAccount:$(GCP_PROJECT).svc.id.goog[$(K8S_NS)/$(K8S_KSA)]"
+
+# Fast on a Mac: the Node build stage runs natively, the nginx stage has nothing to run.
+k8s-push-web:
+	docker build --platform=linux/amd64 --build-arg VITE_API_URL= -t $(K8S_WEB_IMAGE) src/frontend
+	docker push $(K8S_WEB_IMAGE)
+
+# Needs push-api and k8s-push-web for this commit. k8s/render.py writes this deploy's values
+# (image tags, the model server's URL, the static IP, the GCP service account) into
+# k8s/.generated/gke/, an overlay on k8s/overlays/gke; kubectl applies it and waits for the pods.
+k8s-deploy:
+	uv run --quiet python k8s/render.py --out $(K8S_OUT) --registry $(REGISTRY) \
+		--commit $(GIT_COMMIT) --project $(GCP_PROJECT) --bucket $(GCS_BUCKET) --model-url $(model_url)
+	$(KUBECTL) apply -k $(K8S_OUT)
+	$(KUBECTL) -n $(K8S_NS) rollout status deployment/api-service --timeout=10m
+	$(KUBECTL) -n $(K8S_NS) rollout status deployment/web --timeout=5m
+	@echo "ScriptCue on GKE: http://$(K8S_ADDRESS) (the Ingress takes a few minutes the first time)"
+
+k8s-status:
+	$(KUBECTL) -n $(K8S_NS) get deployments,pods,services,ingress -o wide
+
+# M5.3 scaling demo: make k8s-scale N=5, then N=1. Shows the pods before and after.
+k8s-scale:
+	$(KUBECTL) -n $(K8S_NS) get pods -l app=api-service -o wide
+	$(KUBECTL) -n $(K8S_NS) scale deployment/api-service --replicas=$(N)
+	$(KUBECTL) -n $(K8S_NS) rollout status deployment/api-service --timeout=10m
+	$(KUBECTL) -n $(K8S_NS) get pods -l app=api-service -o wide
+
+# Stops the cost: deletes the cluster and releases the static IP (gcloud asks to confirm each).
+k8s-down:
+	$(GCLOUD) container clusters delete $(K8S_CLUSTER) --region=$(GCP_REGION)
+	$(GCLOUD) compute addresses delete $(K8S_IP) --global
+
+# ---- the same manifests on a local kind cluster (Kubernetes in Docker, lecture 19) -------------
+# Same images as `make app`, the API with config/pipeline.yaml baked in like on GKE; mock
+# generator, no scorer, no GCP. NodePorts are mapped to localhost:3000 and :9000 like compose.
+KIND_CLUSTER = scriptcue
+KIND_KUBECTL = kubectl --context=kind-$(KIND_CLUSTER)
+
+kind-up:
+	kind get clusters | grep -qx $(KIND_CLUSTER) || \
+		kind create cluster --name $(KIND_CLUSTER) --config k8s/kind-cluster.yaml
+
+kind-deploy: .env
+	docker compose --profile app build api_service frontend
+	docker build -f src/with-config.Dockerfile --build-arg BASE_IMAGE=scriptcue/api_service:latest \
+		-t scriptcue/api_service:config config
+	docker tag scriptcue/frontend:latest scriptcue/frontend:kind
+	kind load docker-image scriptcue/api_service:config scriptcue/frontend:kind --name $(KIND_CLUSTER)
+	$(KIND_KUBECTL) apply -k k8s/overlays/kind
+	$(KIND_KUBECTL) -n $(K8S_NS) rollout restart deployment/api-service deployment/web
+	$(KIND_KUBECTL) -n $(K8S_NS) rollout status deployment/api-service --timeout=5m
+	$(KIND_KUBECTL) -n $(K8S_NS) rollout status deployment/web --timeout=5m
+	@echo "ScriptCue on kind: http://localhost:3000"
+
+kind-down:
+	kind delete cluster --name $(KIND_CLUSTER)
 
 # ---- M3.9 monitoring: log-based metrics + dashboard (config/monitoring/, docs/monitoring.md) ----
 # Configuration only, free. Re-runnable: an existing metric or dashboard is updated in place.

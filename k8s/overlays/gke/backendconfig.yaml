@@ -1,0 +1,20 @@
+# backendconfig.yaml - load balancer settings for the API on GKE (M5.2)
+#
+# Purpose: the load balancer's default backend timeout is 30 s, and one POST /v1/generate
+#          takes 60-100 s on the CPU model server (more when it wakes from zero), so without
+#          this every generate would end in a 502 from the load balancer. 900 s matches the API's
+#          Cloud Run timeout (serving.api_service.timeout_s). The health check asks the API's
+#          own /health instead of guessing a path.
+# Inputs:  attached to Service api-service by the annotation in kustomization.yaml
+# Outputs: BackendConfig `api-backend`
+# Run:     part of overlays/gke
+apiVersion: cloud.google.com/v1
+kind: BackendConfig
+metadata:
+  name: api-backend
+spec:
+  timeoutSec: 900
+  healthCheck:
+    type: HTTP
+    requestPath: /health
+    port: 9000

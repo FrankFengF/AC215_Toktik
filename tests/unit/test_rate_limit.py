@@ -79,8 +79,22 @@ def test_idle_clients_are_forgotten_when_too_many_are_tracked(clock, monkeypatch
     ({"x-forwarded-for": "1.2.3.4, 203.0.113.7"}, "169.254.1.1", "203.0.113.7"),  # forged prefix
     ({"x-forwarded-for": "  "}, None, "unknown"),
 ])
-def test_client_ip_is_the_last_forwarded_entry_else_the_peer(headers, peer, expected):
+def test_client_ip_is_the_last_forwarded_entry_else_the_peer(headers, peer, expected, monkeypatch):
+    monkeypatch.delenv("PROXY_ENTRIES_AFTER_CLIENT", raising=False)  # Cloud Run: the default
     assert client_ip(headers, peer) == expected
+
+
+# Behind the GKE Ingress the load balancer appends "client, load balancer": the client is the
+# second-to-last entry, and a forged prefix still does not change it.
+@pytest.mark.parametrize("xff, expected", [
+    ("203.0.113.7, 34.36.1.2", "203.0.113.7"),
+    ("1.2.3.4, 203.0.113.7, 34.36.1.2", "203.0.113.7"),   # forged prefix
+    ("34.36.1.2", "34.36.1.2"),                           # fewer entries: the oldest one
+])
+def test_client_ip_behind_the_gke_ingress(xff, expected, monkeypatch):
+    monkeypatch.setenv("PROXY_ENTRIES_AFTER_CLIENT", "1")
+    assert client_ip({"x-forwarded-for": xff}, "10.0.0.5") == expected
+    assert client_ip({"x-forwarded-for": xff}, "10.0.0.5", entries_after_client=1) == expected
 
 
 # ---- 3. through the API ---------------------------------------------------------------

@@ -1,0 +1,43 @@
+# CI for the Kubernetes manifests (k8s/, M5.2): lint the deploy-overlay script and run
+# tests/unit/test_k8s.py, which checks the manifests against config/pipeline.yaml and the
+# Dockerfiles and renders every overlay with kubectl (installed on GitHub's Ubuntu runners).
+# Runs only when the manifests, the config or the files they are checked against change.
+name: k8s
+
+on:
+  push:
+    paths: &paths
+      - "k8s/**"
+      - "config/**"
+      - "src/api_service/Dockerfile"
+      - "src/frontend/nginx.conf"
+      - "tests/unit/test_k8s.py"
+      - ".github/workflows/k8s.yml"
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  manifests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.12.12"
+          enable-cache: true
+      - name: Install the root dev environment (uv.lock)
+        run: uv sync --frozen
+      - name: Lint (ruff)
+        run: uv run ruff check k8s/render.py tests/unit/test_k8s.py
+      - name: kubectl version (renders the overlays in the tests)
+        run: kubectl version --client
+      - name: Manifest tests (fail if kubectl cannot render an overlay)
+        run: uv run pytest -q -rs tests/unit/test_k8s.py

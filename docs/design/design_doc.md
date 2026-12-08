@@ -212,7 +212,7 @@ frontend's origins.
 | `data_ingestion`, `preprocess` | Download and clean the dataset, build the modeling subset | One-shot containers (`make pipeline`) or Vertex AI | storage |
 | `scorer` (training) | Trains the reward model, logs to W&B | Container; Vertex AI custom job; step of the Vertex AI pipeline | storage, W&B |
 | `brief_builder` | Turns real videos into `(Brief, Script)` training pairs | Container (mock / Gemini) or a Slurm job on Harvard FASRC (Qwen3-14B on vLLM) | storage, an LLM |
-| `preference_builder`, `trainer` | SFT rows and DPO pairs from `briefs/v1` (`prefs/v1`); SFT → DPO fine-tuning with LoRA. SFT ships (`sft-20261128-0334-87dfca7`, merged and exported as a Q4_K_M GGUF for Ollama); DPO is a negative result (experiments.md §12) | One-shot container (`make prefs`); the trainer on a Colab A100 from repo code (notebook 07) | storage, W&B |
+| `preference_builder`, `trainer` | SFT rows and DPO pairs from `briefs/v1` (`prefs/v1`); SFT → DPO fine-tuning with LoRA. SFT is trained and exported (`sft-20261128-0334-87dfca7`, merged into a Q4_K_M GGUF for Ollama), but the zero-shot model is served (decisions.md 2026-12-06); DPO is a negative result (experiments.md §12) | One-shot container (`make prefs`); the trainer on a Colab A100 from repo code (notebook 07) | storage, W&B |
 
 ### Two runtime configurations
 
@@ -535,7 +535,7 @@ npm install && npm run dev` (http://localhost:5173), `npm test`, `npm run lint`.
 
 | Gap | Plan |
 |---|---|
-| Cloud Run still serves the zero-shot Qwen3.5-2B; the SFT model (98.75 % valid through Ollama) is trained and exported but not served | Serve it with prompt v2, the prompt it was trained on: a new model tag, then `make push-model deploy-model` |
+| The zero-shot Qwen3.5-2B is served, by decision (decisions.md 2026-12-06); the SFT model (98.75 % valid through Ollama) is trained and exported but not served | To serve it: the three SFT values listed in `config/pipeline.yaml` (model tag, `model_gguf`, prompt v2), then `make push-model deploy-model push-api deploy-api` |
 | CPU serving: 60–100 s per brief | GPU (Cloud Run L4 denied 2026-11-10; Compute Engine L4 quota available), then 5 candidates instead of 3 |
 | Errors use FastAPI's `{"detail"}` body; `api_service` is flat files, not routers / services / clients | Kept: the plan's M4.3 refactor was dropped, as it is not an MS4 requirement and the API is small and 99 % covered (decisions.md 2026-12-02) |
 | No streaming: the user waits for all candidates | Optional `/v1/generate/stream` (SSE); out of MS4 scope with M4.3 (decisions.md 2026-12-02) |

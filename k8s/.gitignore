@@ -1,0 +1,2 @@
+# Written by k8s/render.py on every `make k8s-deploy`; never committed.
+.generated/

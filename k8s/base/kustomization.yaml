@@ -1,0 +1,32 @@
+# kustomization.yaml (base) - what ScriptCue runs in any Kubernetes cluster (M5.2)
+#
+# Purpose: the web app and the public API, with nothing that depends on where they run.
+#          Two overlays build on it: overlays/kind (a local cluster, mock generator) and
+#          overlays/gke (GKE Autopilot behind one Ingress, real model server on Cloud Run).
+# Inputs:  namespace.yaml, api.yaml, web.yaml in this folder
+# Outputs: Kubernetes objects in the `scriptcue` namespace (= k8s.namespace in the config)
+# Run:     not on its own; `make kind-deploy` or `make k8s-deploy` apply an overlay of it.
+#          `kubectl kustomize k8s/base` prints what it renders to.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: scriptcue        # every object below lands here
+labels:
+  - pairs:
+      part-of: scriptcue    # kubectl get all -l part-of=scriptcue -A
+    includeSelectors: false
+
+resources:
+  - namespace.yaml
+  - api.yaml
+  - web.yaml
+
+# The API's environment. Overlays merge in their own values (MODEL_MODE, the model server's
+# URL, ...). The generated name carries a hash of the contents, so a config change rolls the
+# API pods; nobody has to restart them by hand.
+configMapGenerator:
+  - name: api-config
+    literals:
+      - MODEL_MODE=mock          # template scripts, no model; overlays/gke switches to remote
+      - STORAGE_MODE=local
+      - DATA_ROOT=/app/data      # nothing mounted here: no scorer, so variants come unscored
