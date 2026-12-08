@@ -54,8 +54,10 @@ The request log records categories only, never the text: `content_blocked` for a
   line's `request_id` is returned as the `X-Request-ID` header.
 - `rate_limit.py`: the public API's cost guard. Each `/v1/generate` keeps the model server busy
   for about a minute, so one client IP gets `serving.generate_per_ip_per_min` per minute (0 = off).
-  The IP is the last `X-Forwarded-For` entry (the one Cloud Run appends; earlier ones can be
-  forged). Counted in memory per instance, so it is approximate across instances.
+  The IP is the last `X-Forwarded-For` entry on Cloud Run (the one it appends; earlier ones can be
+  forged), and the second-to-last behind the GKE Ingress, whose load balancer appends the client
+  and then itself (`PROXY_ENTRIES_AFTER_CLIENT=1`, set by `k8s/overlays/gke`). Counted in memory
+  per instance (per pod on GKE), so it is approximate across instances.
 
 Env: `MODEL_MODE`, `OLLAMA_URL`, `OLLAMA_MODEL`, `MODEL_SERVER_URL`, `SCORER_VERSION`,
 `CORS_ORIGINS` (default `http://localhost:3000,http://localhost:5173`), `GIT_COMMIT` (shown by

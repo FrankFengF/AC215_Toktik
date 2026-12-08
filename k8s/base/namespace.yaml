@@ -1,0 +1,12 @@
+# namespace.yaml - one namespace for everything ScriptCue runs (M5.2)
+#
+# Purpose: keeps ScriptCue's objects apart from the cluster's own (kube-system, ...), so
+#          `kubectl -n scriptcue get all` shows exactly the app.
+# Inputs:  none
+# Outputs: Namespace `scriptcue` (must equal k8s.namespace in config/pipeline.yaml; checked by
+#          tests/unit/test_k8s.py)
+# Run:     part of k8s/base
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: scriptcue

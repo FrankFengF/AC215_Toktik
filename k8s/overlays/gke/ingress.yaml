@@ -1,0 +1,59 @@
+# ingress.yaml - one public address for ScriptCue on GKE (M5.2)
+#
+# Purpose: GKE turns this into a Google external Application Load Balancer on the reserved
+#          static IP. The API's paths go to api-service, everything else to the web app. Page
+#          and API share one origin, so the frontend (built with VITE_API_URL empty) calls
+#          /v1/... on the address it was loaded from, and the browser needs no CORS.
+# Inputs:  Services api-service and web (k8s/base); the static IP's name, added by
+#          k8s/render.py from k8s.static_ip in config/pipeline.yaml
+# Outputs: Ingress `scriptcue` -> http://<static IP>/ (the address `make k8s-deploy` prints)
+# Run:     part of overlays/gke. The load balancer takes a few minutes to appear the first time.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: scriptcue
+  annotations:
+    # Google's external load balancer. kubectl warns that this annotation is deprecated in
+    # Kubernetes; GKE's own Ingress controller still reads it, and GKE documents it this way.
+    kubernetes.io/ingress.class: gce
+spec:
+  rules:
+    - http:
+        paths:
+          # The API: its endpoints and its OpenAPI page.
+          - path: /v1
+            pathType: Prefix
+            backend:
+              service:
+                name: api-service
+                port:
+                  number: 9000
+          - path: /health
+            pathType: Prefix
+            backend:
+              service:
+                name: api-service
+                port:
+                  number: 9000
+          - path: /docs
+            pathType: Prefix
+            backend:
+              service:
+                name: api-service
+                port:
+                  number: 9000
+          - path: /openapi.json
+            pathType: Prefix
+            backend:
+              service:
+                name: api-service
+                port:
+                  number: 9000
+          # Everything else: the page.
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: web
+                port:
+                  number: 3000

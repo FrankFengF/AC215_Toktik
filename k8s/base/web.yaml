@@ -1,0 +1,59 @@
+# web.yaml - the frontend (src/frontend: React bundle served by nginx) in Kubernetes (M5.2)
+#
+# Purpose: serves the static page on :3000. The browser then calls the API itself; nginx
+#          never talks to the API, so this needs no identity and no configuration.
+# Inputs:  image scriptcue/frontend (the overlay sets the registry and tag; the API's address
+#          is baked into the bundle at build time, VITE_API_URL)
+# Outputs: Deployment and Service `web`
+# Run:     part of k8s/base
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  labels:
+    app: web
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: web
+  template:
+    metadata:
+      labels:
+        app: web
+    spec:
+      containers:
+        - name: web
+          image: scriptcue/frontend
+          ports:
+            - name: http
+              containerPort: 3000          # src/frontend/nginx.conf
+          # Static files only. 250m / 512Mi is the smallest pod GKE Autopilot runs.
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              memory: 512Mi
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 20
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+spec:
+  selector:
+    app: web
+  ports:
+    - name: http
+      port: 3000
+      targetPort: http

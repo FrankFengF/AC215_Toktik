@@ -1,6 +1,7 @@
-# Deploying ScriptCue on Cloud Run (M3.7–M3.9)
+# Deploying ScriptCue on Cloud Run (M3.7–M3.9) and GKE (M5.2)
 
-How the three services are built, deployed, checked, rolled back and paid for. Every command
+How the three services are built, deployed, checked, rolled back and paid for. Web and API also
+run on Kubernetes: [Kubernetes on GKE](#kubernetes-on-gke-m52) at the end. Every command
 here is a `make` target; sizes, the model, the variant counts and the scorer version come from
 the `serving:` section of [`config/pipeline.yaml`](../config/pipeline.yaml), and the project and
 region from `.env`. Design and trade-offs: [`docs/ms3/serving_design.md`](ms3/serving_design.md);
@@ -192,3 +193,89 @@ gcloud run services update scriptcue-model --region=us-central1 --min-instances=
 | 502 with "Ollama error 429: Rate exceeded" (model server busy) | every model server instance was full and Cloud Run refused a candidate, even after the API's two retries. Raise `serving.model_server.max_instances` or lower `n_candidates`, then `deploy-model` |
 | `deploy-api` warns "Setting IAM policy failed" | you lack `run.admin`; the existing public binding is kept, the deploy still succeeded |
 | gcloud prints Python 3.9 warnings | the local gcloud's Python; harmless |
+
+## Kubernetes on GKE (M5.2)
+
+Web and API also run on a GKE Autopilot cluster, behind one public address. The model server
+stays the private Cloud Run service above and is called the same way, with the `scriptcue-api`
+service account's ID token (decisions.md, 2026-12-06 rows). Names come from the `k8s:` section of
+[`config/pipeline.yaml`](../config/pipeline.yaml); the manifests are in [`k8s/`](../k8s/).
+
+```
+browser ──> http://<static IP>/     Ingress = Google external Application Load Balancer
+              ├── /v1 /health /docs /openapi.json ──> Service api-service ──> API pods (:9000)
+              └── everything else ──────────────────> Service web ─────────> web pods (:3000)
+API pods (Kubernetes SA api-service = GCP SA scriptcue-api, Workload Identity)
+   ├──> scriptcue-model on Cloud Run (private)   ID token, as from Cloud Run
+   └──> gs://scriptcue-ac215/scorer/v1-vertex/   the scorer, read at startup
+```
+
+| File | What it holds |
+|---|---|
+| `k8s/base/` | Namespace `scriptcue`; Deployments, Services and probes for `api-service` and `web`; the API's ConfigMap; the API's Kubernetes service account |
+| `k8s/overlays/gke/` | Ingress, BackendConfig (load balancer timeout 900 s, health check `/health`), real generator (`MODEL_MODE=remote`), scorer from the bucket |
+| `k8s/overlays/kind/` | the same objects on a local kind cluster: compose images, mock generator, NodePorts on localhost:3000 and :9000 |
+| `k8s/render.py` | writes this deploy's values (image tags, model server URL, static IP, GCP service account) into the git-ignored `k8s/.generated/gke/` |
+
+**First time** (~10 min; needs the Cloud Run setup above, which created the service accounts):
+
+```bash
+make k8s-cluster    # GKE API, Autopilot cluster, global static IP, kubectl context (Editor is enough)
+make k8s-iam        # the project OWNER, once: image pulls and logs for the nodes, Workload Identity
+```
+
+`k8s-iam` changes three IAM policies, which needs `setIamPolicy` (Owner; Editor, `run.admin` and
+`artifactregistry.writer` lack it):
+
+1. The nodes run as the Compute Engine default service account, which has no roles in this
+   project. It gets `artifactregistry.reader` on the `scriptcue` repository (without it every pod
+   stops at `ErrImagePull` with a 403) and `container.defaultNodeServiceAccount` (node logs and
+   metrics).
+2. Workload Identity: the Kubernetes service account `api-service` may act as `scriptcue-api`.
+   Without it the API starts with no GCP identity: no scorer (variants come unscored) and
+   `model_ready: false`.
+
+Then `make k8s-deploy` (or restart the API pods: `kubectl -n scriptcue rollout restart
+deployment/api-service`).
+
+**Deploy** (images tagged with the commit, like Cloud Run):
+
+```bash
+make push-api       # the API image, the same one Cloud Run runs
+make k8s-push-web   # the web image for one origin (VITE_API_URL empty: calls /v1/... on its own address)
+make k8s-deploy     # render the overlay, kubectl apply -k, wait for the pods; prints the address
+make k8s-status     # deployments, pods, services, ingress
+```
+
+The first time, the load balancer needs a few minutes after `k8s-deploy` before the address
+answers (404 or 502 until then).
+
+**Scale by hand (M5.3):** `make k8s-scale N=5`, then `make k8s-scale N=1`. Each prints the API
+pods before and after; Autopilot adds capacity for new pods by itself.
+
+**Roll back:** `kubectl -n scriptcue rollout undo deployment/api-service` (or `deployment/web`)
+goes back to the previous ReplicaSet; `make k8s-deploy GIT_COMMIT=<sha>` redeploys the images of
+an older commit.
+
+**Try the manifests locally** with kind (Kubernetes in Docker, lecture 19); stop `make app` first,
+it uses the same ports:
+
+```bash
+make kind-up kind-deploy    # then http://localhost:3000 (mock generator, no scorer)
+make kind-down
+```
+
+**Cost.** Autopilot bills the pods' requests while they run: the API pod 1 vCPU / 3 GiB, the web
+pod 0.25 vCPU / 0.5 GiB, about $0.07/h together, plus the load balancer's forwarding rule, about
+$0.03/h: roughly $2.5 a day. The cluster fee is inside GKE's free tier for one cluster. Five API
+pods during the scaling demo cost about $0.3/h more while they run. `make k8s-down` deletes the
+cluster and releases the IP (it asks first).
+
+| Symptom | Cause and fix |
+|---|---|
+| The address gives 404 or 502 right after the first deploy | the load balancer and its health checks are still being set up; wait a few minutes, `make k8s-status` |
+| A generate ends with a 502 after 30 s | the BackendConfig is not attached: the annotation on Service `api-service` (`k8s/overlays/gke`) |
+| `/health` shows `model_ready: false` with a 403 or a token error, and variants come unscored | Workload Identity: the `iam.workloadIdentityUser` binding (`make k8s-iam`, by the owner) or the annotation on the `api-service` service account; then restart the API pods |
+| Every visitor gets 429 at once | the API takes the wrong `X-Forwarded-For` entry: `PROXY_ENTRIES_AFTER_CLIENT=1` in the API's ConfigMap |
+| Pods stop at `ErrImagePull` / `ImagePullBackOff`, "403 Forbidden" from the registry | the nodes' service account cannot read Artifact Registry: `make k8s-iam` (owner) |
+| kubectl: "gke-gcloud-auth-plugin not found" | `gcloud components install gke-gcloud-auth-plugin` |
