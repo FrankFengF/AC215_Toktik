@@ -10,7 +10,7 @@ push to main (data pointer or training code)
        submit the Vertex AI pipeline and wait
             preprocess -> train scorer (W&B) -> evaluate gate
   -> gate passes: copy scorer/<run_tag>/ to scorer/production/,
-                  redeploy scriptcue-api (it loads production/ at startup)
+                  restart the API on Cloud Run and on GKE (it loads production/ at startup)
      gate fails:  the Actions job fails; nothing is deployed
 ```
 
@@ -52,10 +52,15 @@ value in the run's Metrics panel.
 - A passing run copies `scorer/<run_tag>/` there (`model.joblib`, `metrics.json`,
   `manifest.json`) and writes `production/PROMOTED_FROM` with the run tag. Every run keeps its
   own `scorer/<run_tag>/`, so nothing is lost.
-- The workflow then updates `scriptcue-api` on Cloud Run: a new revision with
-  `SCORER_VERSION=production` and the label `scorer=<run_tag>`, which loads the new model at
-  startup. `GET /v1/models` reports `scorer: production`; the revision label and
-  `PROMOTED_FROM` say which run it is.
+- The workflow then restarts every copy of the API, which loads the new model at startup:
+  - Cloud Run `scriptcue-api`: a new revision with `SCORER_VERSION=production` and the label
+    `scorer=<run_tag>`.
+  - GKE (M5.2): `kubectl rollout restart deployment/api-service` in namespace `scriptcue` of
+    cluster `scriptcue`; its ConfigMap already sets `SCORER_VERSION` from
+    `serving.scorer_version`. The rollout replaces pods one by one, so the API stays up.
+  - Either step is skipped when its service or cluster does not exist.
+- `GET /v1/models` reports `scorer: production`; `PROMOTED_FROM` (and the Cloud Run revision
+  label) say which run it is.
 - The generator (SFT) is not part of this workflow: it trains on a Colab A100 (the project has
   no A100 quota) and is deployed by hand (docs/deploy.md).
 
@@ -86,6 +91,7 @@ For retraining and deploying, `github-deployer` needs:
 - `roles/iam.serviceAccountUser` on `scriptcue-pipeline@` (the pipeline runs as that account,
   which already reads and writes the bucket and the W&B secret)
 - `roles/storage.objectAdmin` on the bucket (copy the scorer to `scorer/production/`)
+- `roles/container.developer` (restart the API on GKE; already there for CD)
 - `roles/run.developer` and `roles/iam.serviceAccountUser` on `scriptcue-api@` (update the API;
   it runs as that account)
 

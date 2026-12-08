@@ -233,14 +233,19 @@ def test_retrain_deploys_only_after_the_gate_and_never_a_sample(retrain):
     names = [s.get("name") for s in steps]
     run = next(s for s in steps if s.get("id") == "pipeline")
     promote = by_name["Promote the scorer to scorer/production/"]
-    deploy = by_name["Deploy the API with the new scorer"]
+    deploy = by_name["Deploy the new scorer to the API on Cloud Run"]
+    gke = by_name["Deploy the new scorer to the API on GKE"]
     assert "pipeline.py run" in run["run"] and "--wait" in run["run"]
     # a failed gate fails the pipeline step, so the later steps never run
     assert names.index(run["name"]) < names.index(promote["name"]) < names.index(deploy["name"])
-    for step in (promote, deploy):
+    assert names.index(deploy["name"]) < names.index(gke["name"])
+    for step in (promote, deploy, gke):
         assert "always()" not in step["if"] and step["if"] == "env.SAMPLE != 'true'"
     assert '"$SCORERS/production"' in promote["run"] and "PROMOTED_FROM" in promote["run"]
     assert "SCORER_VERSION=production" in deploy["run"]
+    assert "rollout restart deployment/api-service" in gke["run"]
+    # each target is skipped, not failed, when it does not exist (before / after M5.2)
+    assert "exit 0" in deploy["run"] and "exit 0" in gke["run"]
 
 
 def test_the_api_serves_the_promoted_scorer():

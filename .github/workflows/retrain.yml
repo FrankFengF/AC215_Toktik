@@ -60,6 +60,8 @@ jobs:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
           service_account: ${{ vars.GCP_DEPLOY_SA }}
       - uses: google-github-actions/setup-gcloud@v2
+        with:
+          install_components: gke-gcloud-auth-plugin   # kubectl login for the GKE step
 
       - name: Build and push the stage images (config/pipeline.yaml baked in)
         run: |
@@ -93,16 +95,33 @@ jobs:
             --delete-unmatched-destination-objects
           echo "$RUN_TAG" | gcloud storage cp - "$SCORERS/production/PROMOTED_FROM"
 
-      # A new revision loads the scorer at startup. SCORER_VERSION=production is what
-      # `make deploy-api` sets too (serving.scorer_version), so a manual deploy keeps it.
-      - name: Deploy the API with the new scorer
+      # The API loads the scorer at startup, so each copy of it is restarted. Both read
+      # SCORER_VERSION=production (serving.scorer_version), which a manual deploy keeps too.
+      # Each target is skipped when it does not exist, so the workflow works before and after
+      # the move to Kubernetes (M5.2).
+      - name: Deploy the new scorer to the API on Cloud Run
         if: env.SAMPLE != 'true'
         env:
           RUN_TAG: ${{ steps.pipeline.outputs.run_tag }}
-        run: >-
-          gcloud run services update scriptcue-api --region "$REGION"
-          --update-env-vars SCORER_VERSION=production
-          --update-labels "scorer=$RUN_TAG"
+        run: |
+          if ! gcloud run services describe scriptcue-api --region "$REGION" >/dev/null 2>&1; then
+            echo "no Cloud Run service scriptcue-api: skipped"; exit 0
+          fi
+          gcloud run services update scriptcue-api --region "$REGION" \
+            --update-env-vars SCORER_VERSION=production --update-labels "scorer=$RUN_TAG"
+
+      - name: Deploy the new scorer to the API on GKE
+        if: env.SAMPLE != 'true'
+        env:
+          CLUSTER: scriptcue        # config/pipeline.yaml k8s.cluster
+          NAMESPACE: scriptcue      # k8s.namespace
+        run: |
+          if ! gcloud container clusters describe "$CLUSTER" --region "$REGION" >/dev/null 2>&1; then
+            echo "no GKE cluster $CLUSTER: skipped"; exit 0
+          fi
+          gcloud container clusters get-credentials "$CLUSTER" --region "$REGION"
+          kubectl -n "$NAMESPACE" rollout restart deployment/api-service
+          kubectl -n "$NAMESPACE" rollout status deployment/api-service --timeout=10m
 
       - name: Summary
         if: always()
@@ -112,6 +131,6 @@ jobs:
             echo "- images: \`preprocess:$TAG\`, \`scorer:$TAG\`"
             echo "- run tag: \`${{ steps.pipeline.outputs.run_tag }}\`"
             echo "- pipeline and gate: ${{ steps.pipeline.outcome }}"
-            echo "- deployed to scriptcue-api: ${{ env.SAMPLE == 'true' && 'no (sample run)' || job.status }}"
+            echo "- deployed to the API (Cloud Run, GKE): ${{ env.SAMPLE == 'true' && 'no (sample run)' || job.status }}"
             echo "- Vertex AI > Pipelines > Runs (us-central1) has the graph, logs and gate metrics"
           } >> "$GITHUB_STEP_SUMMARY"
