@@ -2,7 +2,14 @@
 # scorer on a synthetic raw table, docker compose starts api_service + frontend with it
 # (MODEL_MODE=mock: no model download, no credentials), and tests/system/ drives the running
 # app over HTTP and in a headless Chromium. Not filtered by path: it tests how the parts fit,
-# so it runs on every pull request and every push to main (plus by hand).
+# so it runs on every pull request and every push to main (plus by hand). A pull request that
+# changes only documentation skips the test itself (the `changes` job below).
+#
+# Speed (docs/testing.md section 5): the four images are built from docker-compose.yml by
+# docker buildx bake with the GitHub Actions layer cache, so an unchanged Dockerfile or lockfile
+# does not download torch and MiniLM again. `make system-test SYSTEM_BUILD=0` then runs exactly
+# what `make system-test` runs locally, without building. Playwright's browsers are cached per
+# Playwright version.
 name: system
 
 on:
@@ -10,6 +17,11 @@ on:
     branches: [main, milestone4]
   pull_request:
   workflow_dispatch:
+    inputs:
+      no-cache:
+        description: "Build the images without the layer cache (a cold build; refreshes the cache)"
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -19,7 +31,32 @@ permissions:
   contents: read
 
 jobs:
+  # Does this pull request change anything besides docs/ and *.md files? Pushes and manual runs
+  # always test (deploy.yml waits for this workflow on main). Not `paths-ignore:` on the trigger:
+  # system-test is a required check on main, and a workflow that never starts leaves a required
+  # check pending, while a job skipped by its `if:` counts as passed.
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      code: ${{ github.event_name != 'pull_request' || steps.filter.outputs.code == 'true' }}
+    steps:
+      - uses: dorny/paths-filter@v3
+        id: filter
+        if: github.event_name == 'pull_request'
+        with:
+          predicate-quantifier: every
+          filters: |
+            code:
+              - "**"
+              - "!docs/**"
+              - "!**/*.md"
+
   system-test:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -28,12 +65,60 @@ jobs:
         with:
           version: "0.12.12"
           enable-cache: true
-      - name: Install the root dev environment and Chromium for Playwright
+      - name: Install the root dev environment, resolve the Playwright version
+        id: playwright
         run: |
           uv sync --frozen
-          uv run --with "playwright>=1.48" playwright install --with-deps chromium
+          version=$(uv run --with "playwright>=1.48" python -c \
+            "from importlib.metadata import version; print(version('playwright'))")
+          echo "version=$version" | tee -a "$GITHUB_OUTPUT"
+      # Each Playwright version downloads its own browser build, so the version is the key.
+      - name: Cache Playwright's browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ms-playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      # The system packages Chromium needs come from apt on every run (--with-deps); the browser
+      # download is skipped when the cache restored it.
+      - name: Install Chromium for Playwright
+        env:
+          PLAYWRIGHT_VERSION: ${{ steps.playwright.outputs.version }}
+        run: uv run --with "playwright==$PLAYWRIGHT_VERSION" playwright install --with-deps chromium
+
+      # The images `make system-test` would build, from the same docker-compose.yml, loaded into
+      # Docker under the same names (scriptcue/<service>:latest). One cache scope per image, the
+      # same scopes as the image builds in api.yml, pipeline.yml and frontend.yml: they build
+      # these Dockerfiles with the same arguments, so each workflow reuses the others' layers.
+      - name: Create .env from .env.example (docker-compose.yml reads it)
+        run: make .env
+      # The `docker` driver builds inside the Docker daemon, so the images land where docker
+      # compose looks for them. The default `docker-container` driver streamed each image into
+      # the daemon as a tarball instead, ~80 s for these four. The daemon can read and write the
+      # gha cache because the runner's Docker uses the containerd image store; with the classic
+      # store the build stops with "Cache export is not supported for the docker driver".
+      - uses: docker/setup-buildx-action@v3
+        with:
+          driver: docker
+      - name: Build the preprocess, scorer, api_service and frontend images (layer cache)
+        uses: docker/bake-action@v7
+        with:
+          source: .
+          files: docker-compose.yml
+          targets: preprocess,scorer,api_service,frontend
+          load: true
+          no-cache: ${{ inputs.no-cache == true }}
+          set: |
+            preprocess.cache-from=type=gha,scope=preprocess
+            preprocess.cache-to=type=gha,mode=max,scope=preprocess
+            scorer.cache-from=type=gha,scope=scorer
+            scorer.cache-to=type=gha,mode=max,scope=scorer
+            api_service.cache-from=type=gha,scope=api_service
+            api_service.cache-to=type=gha,mode=max,scope=api_service
+            frontend.cache-from=type=gha,scope=frontend
+            frontend.cache-to=type=gha,mode=max,scope=frontend
+
       - name: Train scorer/ci, start the app, run tests/system, stop the app
-        run: make system-test
+        run: make system-test SYSTEM_BUILD=0
       - name: Container logs
         if: failure()
         run: docker compose --profile app logs --no-color --tail=200 || true

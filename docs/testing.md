@@ -138,11 +138,61 @@ so changing the frontend does not rebuild the model service or rerun the pipelin
 | `pipeline.yml` | `src/{data_ingestion,preprocess,scorer,brief_builder,preference_builder,trainer,workflow,shared}/`, `config/`, the pipeline tests | ruff → pytest (unit + integration), coverage of those packages → build each stage image (matrix) |
 | `model_server.yml` | `src/model_server/` | build the Ollama image with a ~100 MB model instead of the deployed one, start it, check `/api/tags` and one `/api/chat` |
 | `frontend.yml` | `src/frontend/` | `npm ci` → ESLint → Prettier → Vitest → `tsc` + `vite build` → build the nginx image |
-| `system.yml` | every pull request, pushes to `main` and `milestone4` | `make system-test`: the whole app, section 1 |
+| `system.yml` | every pull request (one that changes only `docs/` and `*.md` files skips the test), pushes to `main` and `milestone4` | build the four app images with the layer cache → `make system-test SYSTEM_BUILD=0`: the whole app, section 1 |
 
 Every workflow can also be started by hand (Actions → the workflow → Run workflow). Images are
 built but never pushed; CI uses no secrets and no GCP. Deploying stays manual (`make deploy`)
 until Milestone 5.
+
+**How `system.yml` is kept fast.** Building its four images (preprocess, scorer, api_service,
+frontend) from scratch took about 3 of its 5–6 minutes, because every run downloaded torch and
+the MiniLM snapshot again. Three things avoid repeated work:
+
+- *Docker layer cache.* `docker/bake-action` builds the images from `docker-compose.yml` (the
+  same Dockerfiles, build arguments and image names as `make system-test`) and keeps every layer
+  in the GitHub Actions cache (`type=gha,mode=max`, one scope per image). A layer is reused when
+  its Dockerfile instruction and everything it depends on are unchanged: the files it copies,
+  `uv.lock`, the layers before it, the base image. Otherwise it and every later layer are rebuilt,
+  so editing `src/api_service/main.py` rebuilds only the last layers of the API image, while
+  editing `src/api_service/uv.lock` downloads torch again. The scopes (`preprocess`, `scorer`,
+  `api_service`, `frontend`) are the ones the image builds in `api.yml`, `pipeline.yml` and
+  `frontend.yml` use for the same Dockerfiles, so these workflows reuse each other's layers.
+  The build runs inside the Docker daemon (buildx's `docker` driver), so the images land where
+  `docker compose` looks for them; `make system-test SYSTEM_BUILD=0` then runs the same steps as
+  locally without building anything. The default `docker-container` driver would stream each
+  image into the daemon as a tarball, about 80 s more for these four. The daemon can use the
+  GitHub Actions cache only because the runner's Docker (29) uses the containerd image store.
+  Locally, `make system-test` still builds with `docker compose`.
+- *Playwright's browsers* (`~/.cache/ms-playwright`) are cached under the Playwright version,
+  since each version downloads its own Chromium build. The system packages Chromium needs are
+  still installed with apt on every run (`--with-deps`, about 20 s).
+- *Pull requests that change only documentation* (`docs/`, `*.md`) skip the test. A first
+  `changes` job looks at the changed files, and `system-test` is then skipped by its `if:`,
+  which GitHub counts as passed. This is not `paths-ignore:` on the trigger: `system-test` is set
+  as a required check on `main`, and a required check whose workflow never started stays
+  pending. Pushes to `main` and `milestone4` always run the test.
+
+Measured on PR #57 (2026-12-08): 194–243 s over three runs with a warm cache, against 307–364 s
+before. Of that, 55–70 s is downloading and unpacking the cached layers, and the tests alone
+varied from 52 to 90 s. A cold run (the "no-cache" option) took 410 s, longer than before,
+because it also writes the ~1.2 GB of layers to the cache.
+
+Limits of the layer cache:
+
+- GitHub keeps at most 10 GB of cache per repository, shared by every workflow, and deletes the
+  least recently used entries when it is over, as well as any entry unused for 7 days. The
+  four images take about 1.2 GB of it (compressed); the largest layers are the `uv sync` layers
+  with torch, about 410 MB (scorer) and 330 MB (api_service). `model_server.yml` alone keeps a
+  ~3 GB Ollama layer. When a layer has been evicted, it is rebuilt: that run is as slow as a
+  cold one, but its result is the same.
+- A run can read the cache of its own branch and of `main`. A pull request starts from `main`'s
+  layers; the layers it changes are saved for that pull request only, until it is merged and a
+  run on `main` saves them.
+- The base images (`python:3.11-slim`, `node:24-alpine`, `nginx:alpine`) are tags, not digests,
+  so a new release of one rebuilds every layer above it, once.
+- Not cached: the apt packages for Chromium, training `scorer/ci` (~25 s) and the tests (~50 s).
+- To build without the cache (a layer you suspect, or to time a cold build): Actions → system →
+  Run workflow, with "no-cache" ticked. That run saves fresh layers to the cache.
 
 **What fails the pipeline:** a ruff, ESLint or Prettier error; any failing test; coverage
 below 50% (`--cov-fail-under=50` in `api.yml` and `pipeline.yml`); a TypeScript or Vite build
