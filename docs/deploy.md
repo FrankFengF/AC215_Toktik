@@ -227,9 +227,10 @@ API pods (Kubernetes SA api-service = GCP SA scriptcue-api, Workload Identity)
 | File | What it holds |
 |---|---|
 | `k8s/base/` | Namespace `scriptcue`; Deployments, Services and probes for `api-service` and `web`; the API's ConfigMap; the API's Kubernetes service account |
-| `k8s/overlays/gke/` | Ingress, BackendConfig (load balancer timeout 900 s, health check `/health`), real generator (`MODEL_MODE=remote`), scorer from the bucket |
+| `k8s/overlays/gke/` | Ingress, BackendConfig (load balancer timeout 900 s, health check `/health`), real generator (`MODEL_MODE=remote`), scorer from the bucket, autoscaler `hpa.yaml` (API 1–5 pods at 60% CPU, `k8s.hpa` in the config) |
 | `k8s/overlays/kind/` | the same objects on a local kind cluster: compose images, mock generator, NodePorts on localhost:3000 and :9000 |
 | `k8s/render.py` | writes this deploy's values (image tags, model server URL, static IP, GCP service account) into the git-ignored `k8s/.generated/gke/` |
+| `k8s/load/score.json` | the request `make k8s-load` sends: one real script for `/v1/score` |
 
 **First time** (~10 min; needs the Cloud Run setup above, which created the service accounts):
 
@@ -258,14 +259,25 @@ deployment/api-service`).
 make push-api       # the API image, the same one Cloud Run runs
 make k8s-push-web   # the web image for one origin (VITE_API_URL empty: calls /v1/... on its own address)
 make k8s-deploy     # render the overlay, kubectl apply -k, wait for the pods; prints the address
-make k8s-status     # deployments, pods, services, ingress
+make k8s-status     # deployments, pods, services, ingress, autoscaler
 ```
 
 The first time, the load balancer needs a few minutes after `k8s-deploy` before the address
 answers (404 or 502 until then).
 
-**Scale by hand (M5.3):** `make k8s-scale N=5`, then `make k8s-scale N=1`. Each prints the API
-pods before and after; Autopilot adds capacity for new pods by itself.
+**Scale (M5.3; commands, logs and measurements in [ms5/scaling/](ms5/scaling/)):**
+
+- By hand: `make k8s-scale N=5`, then `make k8s-scale N=1`. Each prints the API pods before and
+  after; Autopilot adds capacity for new pods by itself. A new pod takes traffic about 80 s later
+  (scorer loaded, then the load balancer's health check; the pod's readiness gate shows `1/1`).
+- Load: `make k8s-load C=16 T=120` sends 16 parallel `/v1/score` requests for 2 minutes with `ab`
+  (ApacheBench). `/v1/score` is CPU work in the API pods, has no per-IP limit and does not call the
+  model server. ab counts responses of a different length as "Failed requests (Length)"; the
+  bodies differ in `latency_ms`, so only a `Non-2xx responses` line means real errors.
+- Automatically: the autoscaler adds API pods while their average CPU is above 60% of the 1-CPU
+  request, up to 5, and removes them after 2 minutes of low CPU. Watch it with
+  `kubectl -n scriptcue get hpa,pods -w`. A count set by hand holds until those 2 minutes have
+  passed; `make k8s-scale N=0` still stops the API (an autoscaler leaves 0 alone).
 
 **Roll back:** `kubectl -n scriptcue rollout undo deployment/api-service` (or `deployment/web`)
 goes back to the previous ReplicaSet; `make k8s-deploy GIT_COMMIT=<sha>` redeploys the images of
@@ -282,7 +294,7 @@ make kind-down
 **Cost.** Autopilot bills the pods' requests while they run: the API pod 1 vCPU / 3 GiB, the web
 pod 0.25 vCPU / 0.5 GiB, about $0.07/h together, plus the load balancer's forwarding rule, about
 $0.03/h: roughly $2.5 a day. The cluster fee is inside GKE's free tier for one cluster. Five API
-pods during the scaling demo cost about $0.3/h more while they run. `make k8s-down` deletes the
+pods (the scaling demo, or the autoscaler under load) cost about $0.3/h more while they run. `make k8s-down` deletes the
 cluster and releases the IP (it asks first).
 
 | Symptom | Cause and fix |
@@ -293,3 +305,4 @@ cluster and releases the IP (it asks first).
 | Every visitor gets 429 at once | the API takes the wrong `X-Forwarded-For` entry: `PROXY_ENTRIES_AFTER_CLIENT=1` in the API's ConfigMap |
 | Pods stop at `ErrImagePull` / `ImagePullBackOff`, "403 Forbidden" from the registry | the nodes' service account cannot read Artifact Registry: `make k8s-iam` (owner) |
 | kubectl: "gke-gcloud-auth-plugin not found" | `gcloud components install gke-gcloud-auth-plugin` |
+| The autoscaler shows `cpu: <unknown>/60%` | normal for the first minute after the API starts; it stays unknown while the Deployment is at 0 replicas |

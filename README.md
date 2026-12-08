@@ -94,7 +94,8 @@ src/<component>/       one container per pipeline stage / service (Dockerfile + 
 src/workflow/          Vertex AI pipeline definition (M3.6); compiles and submits, not a container
 src/model_server/      Ollama image with the model baked in (M3.7), deployed as a private Cloud Run service
 config/monitoring/     log-based metrics and the Cloud Monitoring dashboard (M3.9)
-k8s/                   Kubernetes manifests for web + API (M5.2): base/, overlays/kind (local), overlays/gke
+k8s/                   Kubernetes manifests for web + API (M5.2): base/, overlays/kind (local), overlays/gke;
+                       load/score.json (the scaling demo's request)
 tests/                 unit / integration / system; deployed/ = smoke tests against the live services
 docs/                  setup, status, decisions, experiments, per-milestone evidence; plan PDFs in docs/plan/
 ```
@@ -447,21 +448,23 @@ make deploy-model deploy-api deploy-web     # first time: make deploy-setup afte
 make test-deployed                          # 9 smoke tests against the live URLs
 ```
 
-## Kubernetes (M5.2)
+## Kubernetes (M5.2, M5.3)
 
 The web app and the API also run on a GKE Autopilot cluster, behind one public address (an
 Ingress on a reserved static IP): `/v1`, `/health`, `/docs` go to the API pods, everything else
 to the web pods, so the page calls the API on its own origin. The model server stays the private
 Cloud Run service, called with the `scriptcue-api` service account's ID token through Workload
-Identity. The same manifests run on a local kind cluster. Details, costs and troubleshooting:
-[docs/deploy.md](docs/deploy.md) "Kubernetes on GKE".
+Identity. An autoscaler keeps the API between 1 and 5 pods by CPU. The same manifests run on a
+local kind cluster. Details, costs and troubleshooting: [docs/deploy.md](docs/deploy.md)
+"Kubernetes on GKE"; the scaling demo with its measurements: [docs/ms5/scaling/](docs/ms5/scaling/).
 
 ```bash
 make k8s-cluster                         # first time: cluster, static IP, kubectl context (~10 min)
 make k8s-iam                             # first time, project owner only: image pulls + Workload Identity
 make push-api k8s-push-web k8s-deploy    # images for this commit, then kubectl apply -k
-make k8s-status                          # pods, services, ingress
+make k8s-status                          # pods, services, ingress, autoscaler
 make k8s-scale N=5                       # scaling demo (M5.3); N=1 to scale back
+make k8s-load C=16 T=120                 # load /v1/score through the Ingress (ab) and see it scale
 make kind-up kind-deploy                 # the same manifests locally: http://localhost:3000
 ```
 

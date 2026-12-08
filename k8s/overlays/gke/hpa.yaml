@@ -1,0 +1,40 @@
+# hpa.yaml - autoscaler for the API on GKE (M5.2, optional step; demo in docs/ms5/scaling/)
+#
+# Purpose: keeps api-service between minReplicas and maxReplicas pods, adding pods while their
+#          average CPU is above averageUtilization percent of the pod's CPU request (1 CPU in
+#          base/api.yaml). The values are k8s.hpa in config/pipeline.yaml (tests/unit/test_k8s.py).
+# Inputs:  CPU usage of the api-service pods (GKE collects it; kind has no metrics server, so
+#          this file is only in the GKE overlay)
+# Outputs: HorizontalPodAutoscaler `api-service`
+# Run:     part of k8s/overlays/gke (make k8s-deploy); watch it with make k8s-status
+#
+# Notes:
+# - `make k8s-scale N=0` still stops the API: an autoscaler leaves a Deployment at 0 alone.
+# - A manual `make k8s-scale N=5` holds until the scale-down window below has passed with low
+#   CPU; then the autoscaler takes the count back down.
+# - Each deploy (`make k8s-deploy`, or deploy.yml on a merge) sets replicas back to 1
+#   (base/api.yaml), so it also brings a stopped API back; under load the autoscaler adds pods
+#   again within a minute.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: api-service
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: api-service
+  minReplicas: 1               # = k8s.hpa.min_replicas
+  maxReplicas: 5               # = k8s.hpa.max_replicas (Autopilot bills each pod's 1 CPU + 3 GiB)
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 60   # = k8s.hpa.cpu_percent
+  behavior:
+    # Remove pods after 2 minutes of low CPU instead of Kubernetes' default 5, so a demo shows
+    # the way down too; a new API pod needs about a minute to load the scorer.
+    scaleDown:
+      stabilizationWindowSeconds: 120

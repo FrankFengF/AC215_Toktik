@@ -24,6 +24,7 @@
 #   make k8s-cluster       M5.2 one-time GKE Autopilot cluster + static IP (k8s-iam: owner, once)
 #   make k8s-push-web / k8s-deploy   web image for the cluster, then apply k8s/ (after push-api)
 #   make k8s-status / k8s-scale N=5 / k8s-down   look, scale the API (M5.3), delete the cluster
+#   make k8s-load C=16 T=120   load /v1/score through the Ingress (ab), for the scaling demo
 #   make kind-up / kind-deploy / kind-down   the same manifests on a local kind cluster
 #   make monitoring-setup  log-based metrics + Cloud Monitoring dashboard (docs/monitoring.md)
 
@@ -33,7 +34,7 @@ export GIT_COMMIT := $(shell git rev-parse --short HEAD)
 # Own "sample" version so it never overwrites v1; local only.
 SAMPLE_ENV := -e SAMPLE_N=500 -e DATA_VERSION=sample -e STORAGE_MODE=local
 
-.PHONY: pipeline pipeline-sample upload scorer-permutation scorer-reward-probe briefs briefs-mock prefs app down run local-model model-files test lint system-up system-test vertex-pipeline vertex-pipeline-sample model-server-image model-server push-model push-api push-web deploy-setup cd-setup deploy-model deploy-api deploy-web deploy test-deployed k8s-cluster k8s-iam k8s-push-web k8s-deploy k8s-status k8s-scale k8s-down kind-up kind-deploy kind-down monitoring-setup
+.PHONY: pipeline pipeline-sample upload scorer-permutation scorer-reward-probe briefs briefs-mock prefs app down run local-model model-files test lint system-up system-test vertex-pipeline vertex-pipeline-sample model-server-image model-server push-model push-api push-web deploy-setup cd-setup deploy-model deploy-api deploy-web deploy test-deployed k8s-cluster k8s-iam k8s-push-web k8s-deploy k8s-status k8s-scale k8s-load k8s-down kind-up kind-deploy kind-down monitoring-setup
 
 .env:
 	cp .env.example .env
@@ -431,14 +432,25 @@ k8s-deploy:
 	@echo "ScriptCue on GKE: http://$(K8S_ADDRESS) (the Ingress takes a few minutes the first time)"
 
 k8s-status:
-	$(KUBECTL) -n $(K8S_NS) get deployments,pods,services,ingress -o wide
+	$(KUBECTL) -n $(K8S_NS) get deployments,pods,services,ingress,hpa -o wide
 
-# M5.3 scaling demo: make k8s-scale N=5, then N=1. Shows the pods before and after.
+# M5.3 scaling demo: make k8s-scale N=5, then N=1. Shows the pods before and after. With the
+# autoscaler on (overlays/gke/hpa.yaml) a hand-set count holds until 2 minutes of low CPU.
 k8s-scale:
 	$(KUBECTL) -n $(K8S_NS) get pods -l app=api-service -o wide
 	$(KUBECTL) -n $(K8S_NS) scale deployment/api-service --replicas=$(N)
 	$(KUBECTL) -n $(K8S_NS) rollout status deployment/api-service --timeout=10m
 	$(KUBECTL) -n $(K8S_NS) get pods -l app=api-service -o wide
+
+# M5.3 load: C clients POST one script (k8s/load/score.json) to /v1/score for T seconds through
+# the Ingress, with ab (ApacheBench: on macOS, or apt install apache2-utils). /v1/score and not
+# /v1/generate: scoring is CPU work in the API pods, has no per-IP limit and does not call the
+# model server, so it is what the autoscaler reacts to. Results: docs/ms5/scaling/.
+C ?= 16
+T ?= 120
+k8s-load:
+	ab -t $(T) -n 1000000 -c $(C) -T application/json -p k8s/load/score.json \
+		http://$(K8S_ADDRESS)/v1/score
 
 # Stops the cost: deletes the cluster and releases the static IP (gcloud asks to confirm each).
 k8s-down:
