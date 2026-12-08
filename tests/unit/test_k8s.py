@@ -5,9 +5,11 @@ Purpose: The manifests must agree with config/pipeline.yaml and the Dockerfiles 
          service account, ports), give every container resources and probes, send the API's
          paths to the API and the rest to the page, and keep Google's load balancer from cutting
          a 60-100 s generate. The overlay render.py writes for a deploy must carry this commit's
-         images, the model server's URL, the GCP service account and the static IP. With kubectl
+         images, the model server's URL, the GCP service account and the static IP. The CD's GKE job
+         must wait for both backends behind the Ingress before its smoke tests. With kubectl
          installed (it is on GitHub's runners), every overlay must also render.
-Inputs:  k8s/, config/pipeline.yaml, src/api_service/Dockerfile, src/frontend/nginx.conf
+Inputs:  k8s/, config/pipeline.yaml, src/api_service/Dockerfile, src/frontend/nginx.conf,
+         .github/workflows/deploy.yml
 Outputs: pytest results
 Run:     uv run pytest -q tests/unit/test_k8s.py
 """
@@ -157,6 +159,17 @@ def test_deploy_overlay_needs_the_model_servers_https_url(tmp_path):
     with pytest.raises(SystemExit):
         render.main(["--out", str(tmp_path), "--registry", REGISTRY, "--commit", "abc1234",
                      "--project", "scriptcue-ac215", "--model-url", "http://localhost:8080"])
+
+
+def test_cd_waits_for_both_backends_before_the_smoke_tests():
+    # A pod in a zone the load balancer has not served yet counts as ready before the load
+    # balancer reaches it (2026-12-08: the page gave 502 while /health answered), so the CD
+    # waits for the page as well as the API before it runs tests/deployed.
+    jobs = yaml.safe_load((ROOT / ".github" / "workflows" / "deploy.yml").read_text())["jobs"]
+    [step] = [s for s in jobs["deploy-gke"]["steps"] if s.get("name", "").startswith("Smoke tests")]
+    wait = step["run"].split("pytest")[0]
+    assert '"$URL/health"' in wait
+    assert '"$URL/"' in wait
 
 
 # ---- 4. everything renders (needs kubectl) ---------------------------------------------
