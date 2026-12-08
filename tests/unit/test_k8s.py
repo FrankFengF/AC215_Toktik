@@ -125,6 +125,16 @@ def test_deploy_overlay_carries_this_deploys_values(tmp_path):
     assert f"value: {CFG['k8s']['static_ip']}" in patches
 
 
+def test_deploy_overlay_keeps_the_running_image_of_a_service_it_did_not_rebuild(tmp_path):
+    # CD (deploy.yml) rebuilds only what a merge changed; the other service keeps its tag
+    render.main(["--out", str(tmp_path), "--registry", REGISTRY, "--commit", "abc1234",
+                 "--project", "scriptcue-ac215", "--model-url", MODEL_URL,
+                 "--web-tag", "k8s-0000000"])
+    kust = yaml.safe_load((tmp_path / "kustomization.yaml").read_text())
+    tags = {i["name"]: i["newTag"] for i in kust["images"]}
+    assert tags == {"scriptcue/api_service": "abc1234", "scriptcue/frontend": "k8s-0000000"}
+
+
 def test_deploy_overlay_needs_the_model_servers_https_url(tmp_path):
     with pytest.raises(SystemExit):
         render.main(["--out", str(tmp_path), "--registry", REGISTRY, "--commit", "abc1234",

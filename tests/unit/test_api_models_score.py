@@ -181,3 +181,37 @@ def test_openapi_documents_the_new_endpoints(client):
     # error codes are listed in /docs, not only described in prose
     assert {"200", "422", "503"} <= set(paths["/v1/score"]["post"]["responses"])
     assert {"200", "422", "501", "502"} <= set(paths["/v1/generate"]["post"]["responses"])
+
+
+# ---- loading the scorer at startup (GKE: Workload Identity may not be ready yet) ----------
+def test_load_scorer_retries_a_load_that_raised(monkeypatch):
+    from api_service import scoring
+
+    calls, waits = [], []
+
+    def flaky_exists(path):
+        calls.append(path)
+        if len(calls) < 3:
+            raise RuntimeError("Invalid Credentials, 401")  # what gcsfs raised on GKE
+        return False  # third attempt reaches the bucket: no model there
+
+    monkeypatch.setenv("SCORER_LOAD_ATTEMPTS", "4")
+    monkeypatch.setenv("SCORER_LOAD_RETRY_S", "2")
+    monkeypatch.setattr(scoring, "exists", flaky_exists)
+    assert scoring.load_scorer(sleep=waits.append) == (None, None)
+    assert len(calls) == 3 and waits == [2.0, 2.0]
+
+
+def test_load_scorer_tries_once_by_default(monkeypatch):
+    from api_service import scoring
+
+    calls = []
+
+    def failing_exists(path):
+        calls.append(path)
+        raise RuntimeError("no credentials")
+
+    monkeypatch.delenv("SCORER_LOAD_ATTEMPTS", raising=False)
+    monkeypatch.setattr(scoring, "exists", failing_exists)
+    assert scoring.load_scorer(sleep=lambda s: pytest.fail("must not wait")) == (None, None)
+    assert len(calls) == 1
