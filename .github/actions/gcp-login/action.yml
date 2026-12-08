@@ -1,0 +1,54 @@
+name: GCP login
+description: >-
+  Log in to GCP as the deploy service account and let Docker push to Artifact Registry.
+  Keyless (Workload Identity Federation) when wif-provider is set, else a JSON key.
+  The calling job needs `permissions: id-token: write` for the keyless path.
+
+inputs:
+  wif-provider:
+    description: Full name of the workload identity provider (repository variable GCP_WIF_PROVIDER)
+    required: false
+    default: ""
+  service-account:
+    description: Deploy service account e-mail (repository variable GCP_DEPLOY_SA)
+    required: false
+    default: ""
+  sa-key:
+    description: JSON key of the deploy service account (secret GCP_SA_KEY), fallback only
+    required: false
+    default: ""
+  registry-host:
+    description: Artifact Registry host, e.g. us-central1-docker.pkg.dev
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Check that a login method is configured
+      shell: bash
+      env:
+        WIF: ${{ inputs.wif-provider }}
+        SA: ${{ inputs.service-account }}
+        KEY: ${{ inputs.sa-key }}
+      run: |
+        if [ -n "$WIF" ] && [ -n "$SA" ]; then echo "GCP login: Workload Identity Federation as $SA"
+        elif [ -n "$KEY" ]; then echo "GCP login: service account key (secret GCP_SA_KEY)"
+        else
+          echo "::error::No GCP login configured: set the repository variables GCP_WIF_PROVIDER and GCP_DEPLOY_SA (docs/deploy.md, Continuous deployment)"
+          exit 1
+        fi
+    - name: Keyless login (Workload Identity Federation)
+      if: inputs.wif-provider != '' && inputs.service-account != ''
+      uses: google-github-actions/auth@v2
+      with:
+        workload_identity_provider: ${{ inputs.wif-provider }}
+        service_account: ${{ inputs.service-account }}
+    - name: Login with a service account key
+      if: inputs.wif-provider == '' || inputs.service-account == ''
+      uses: google-github-actions/auth@v2
+      with:
+        credentials_json: ${{ inputs.sa-key }}
+    - uses: google-github-actions/setup-gcloud@v2
+    - name: Let Docker push to Artifact Registry
+      shell: bash
+      run: gcloud auth configure-docker "${{ inputs.registry-host }}" --quiet
