@@ -91,7 +91,14 @@ jobs:
       # these Dockerfiles with the same arguments, so each workflow reuses the others' layers.
       - name: Create .env from .env.example (docker-compose.yml reads it)
         run: make .env
+      # The `docker` driver builds inside the Docker daemon, so the images land where docker
+      # compose looks for them. The default `docker-container` driver streamed each image into
+      # the daemon as a tarball instead, ~80 s for these four. The daemon can read and write the
+      # gha cache because the runner's Docker uses the containerd image store; with the classic
+      # store the build stops with "Cache export is not supported for the docker driver".
       - uses: docker/setup-buildx-action@v3
+        with:
+          driver: docker
       - name: Build the preprocess, scorer, api_service and frontend images (layer cache)
         uses: docker/bake-action@v7
         with:
