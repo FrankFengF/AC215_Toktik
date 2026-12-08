@@ -172,9 +172,10 @@ the MiniLM snapshot again. Three things avoid repeated work:
   as a required check on `main`, and a required check whose workflow never started stays
   pending. Pushes to `main` and `milestone4` always run the test.
 
-Measured on PR #57 (2026-12-08): 194–207 s with a warm cache (about 70 s of it downloading and
-unpacking the cached layers), against 307–364 s before. A cold run (the "no-cache" option) took
-410 s, longer than before, because it also writes the ~1.2 GB of layers to the cache.
+Measured on PR #57 (2026-12-08): 194–243 s over three runs with a warm cache, against 307–364 s
+before. Of that, 55–70 s is downloading and unpacking the cached layers, and the tests alone
+varied from 52 to 90 s. A cold run (the "no-cache" option) took 410 s, longer than before,
+because it also writes the ~1.2 GB of layers to the cache.
 
 Limits of the layer cache:
 
