@@ -333,3 +333,10 @@ k8s:
   namespace: scriptcue             # every ScriptCue object lives here
   static_ip: scriptcue-ip          # global address the Ingress (one public origin) uses
   api_service_account: api-service # Kubernetes SA, bound to the scriptcue-api GCP SA
+  # Autoscaler for api-service on GKE (k8s/overlays/gke/hpa.yaml): adds pods while their average
+  # CPU is above cpu_percent of the 1-CPU request. Scoring (MiniLM + ridge) is the API's CPU work;
+  # generate mostly waits on the model server. Measured in docs/ms5/scaling/ (M5.3).
+  hpa:
+    min_replicas: 1
+    max_replicas: 5
+    cpu_percent: 60

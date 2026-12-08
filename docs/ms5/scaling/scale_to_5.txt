@@ -1,0 +1,21 @@
+start 15:23:54
+kubectl --context=gke_scriptcue-ac215_us-central1_scriptcue -n scriptcue get pods -l app=api-service -o wide
+NAME                           READY   STATUS    RESTARTS   AGE     IP              NODE                                       NOMINATED NODE   READINESS GATES
+api-service-7996749464-tt4ns   1/1     Running   0          4m31s   10.64.129.131   gk3-scriptcue-nap-10opmkln-816dea65-c2vq   <none>           1/1
+kubectl --context=gke_scriptcue-ac215_us-central1_scriptcue -n scriptcue scale deployment/api-service --replicas=5
+deployment.apps/api-service scaled
+kubectl --context=gke_scriptcue-ac215_us-central1_scriptcue -n scriptcue rollout status deployment/api-service --timeout=10m
+Waiting for deployment "api-service" rollout to finish: 1 out of 5 new replicas have been updated...
+Waiting for deployment "api-service" rollout to finish: 1 of 5 updated replicas are available...
+Waiting for deployment "api-service" rollout to finish: 2 of 5 updated replicas are available...
+Waiting for deployment "api-service" rollout to finish: 3 of 5 updated replicas are available...
+Waiting for deployment "api-service" rollout to finish: 4 of 5 updated replicas are available...
+deployment "api-service" successfully rolled out
+kubectl --context=gke_scriptcue-ac215_us-central1_scriptcue -n scriptcue get pods -l app=api-service -o wide
+NAME                           READY   STATUS    RESTARTS   AGE     IP              NODE                                       NOMINATED NODE   READINESS GATES
+api-service-7996749464-g2n9d   1/1     Running   0          77s     10.64.129.135   gk3-scriptcue-nap-10opmkln-816dea65-c2vq   <none>           1/1
+api-service-7996749464-hdbjq   1/1     Running   0          77s     10.64.129.23    gk3-scriptcue-nap-10opmkln-9fcc4755-pfdn   <none>           1/1
+api-service-7996749464-lh88n   1/1     Running   0          77s     10.64.129.24    gk3-scriptcue-nap-10opmkln-9fcc4755-pfdn   <none>           1/1
+api-service-7996749464-tt4ns   1/1     Running   0          5m49s   10.64.129.131   gk3-scriptcue-nap-10opmkln-816dea65-c2vq   <none>           1/1
+api-service-7996749464-x4tkf   1/1     Running   0          77s     10.64.129.136   gk3-scriptcue-nap-10opmkln-816dea65-c2vq   <none>           1/1
+end 15:25:12

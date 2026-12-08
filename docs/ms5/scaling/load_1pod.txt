@@ -1,0 +1,53 @@
+start 15:21:40
+NAME                           READY   STATUS    RESTARTS   AGE     IP              NODE                                       NOMINATED NODE   READINESS GATES
+api-service-7996749464-tt4ns   1/1     Running   0          2m18s   10.64.129.131   gk3-scriptcue-nap-10opmkln-816dea65-c2vq   <none>           1/1
+
+ab -t 120 -n 1000000 -c 16 -T application/json -p k8s/load/score.json \
+		http://34.8.220.108/v1/score
+This is ApacheBench, Version 2.3 <$Revision: 1923142 $>
+Copyright 1996 Adam Twiss, Zeus Technology Ltd, http://www.zeustech.net/
+Licensed to The Apache Software Foundation, http://www.apache.org/
+
+Benchmarking 34.8.220.108 (be patient)
+Finished 535 requests
+
+Server Software:        uvicorn
+Server Hostname:        34.8.220.108
+Server Port:            80
+
+Document Path:          /v1/score
+Document Length:        213 bytes
+
+Concurrency Level:      16
+Time taken for tests:   120.001 seconds
+Complete requests:      535
+Failed requests:        534
+   (Connect: 0, Receive: 0, Length: 534, Exceptions: 0)
+Total transferred:      213464 bytes
+Total body sent:        1025962
+HTML transferred:       114489 bytes
+Requests per second:    4.46 [#/sec] (mean)
+Time per request:       3588.801 [ms] (mean)
+Time per request:       224.300 [ms] (mean, across all concurrent requests)
+Transfer rate:          1.74 [Kbytes/sec] received
+                        8.35 kb/s sent
+                        10.09 kb/s total
+
+Connection Times (ms)
+              min  mean[+/-sd] median   max
+Connect:       20   36  66.2     27    1074
+Processing:   301 3485 328.4   3421    4692
+Waiting:      298 3479 327.2   3411    4615
+Total:        413 3521 342.8   3459    5493
+
+Percentage of the requests served within a certain time (ms)
+  50%   3458
+  66%   3592
+  75%   3687
+  80%   3778
+  90%   3925
+  95%   4096
+  98%   4358
+  99%   4528
+ 100%   5493 (longest request)
+end 15:23:42

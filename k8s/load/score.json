@@ -1,0 +1,65 @@
+{
+ "script": {
+  "hook": {
+   "start_s": 0.0,
+   "end_s": 3.0,
+   "text": "Stop pouring water daily! #"
+  },
+  "scenes": [
+   {
+    "start_s": 3.0,
+    "end_s": 8.0,
+    "id": 1,
+    "shot": "Close-up of cold drink swirling in the bottle, slight motion blur",
+    "voiceover": "Your morning coffee is toast if you leave it sitting!",
+    "on_screen_text": "Cold: 24 hrs 🥶"
+   },
+   {
+    "start_s": 8.0,
+    "end_s": 13.0,
+    "id": 2,
+    "shot": "Student student holding bottle while sneaking a treat at night",
+    "voiceover": "But wait... I found the secret weapon!",
+    "on_screen_text": "Secret weapon? 💡"
+   },
+   {
+    "start_s": 13.0,
+    "end_s": 16.0,
+    "id": 3,
+    "shot": "Bottle glowing softly with ambient light effect, then transitioning to student smiling",
+    "voiceover": "This 24-hour cool lock keeps your drink ice cold all night long.",
+    "on_screen_text": "24 hrs! 🔥"
+   },
+   {
+    "start_s": 16.0,
+    "end_s": 20.0,
+    "id": 4,
+    "shot": "Close up of empty bottle sitting on a dorm desk, then text fades in",
+    "voiceover": "Game changer for students who never want to refill.",
+    "on_screen_text": "Never refill again 🚫"
+   },
+   {
+    "start_s": 20.0,
+    "end_s": 30.0,
+    "id": 5,
+    "shot": "Student holding bottle confidently, pointing at camera",
+    "voiceover": "Drop this link in your bio and stay frozen until tomorrow. No excuses!",
+    "on_screen_text": "Link in Bio 👇"
+   }
+  ],
+  "cta": {
+   "start_s": 30.0,
+   "end_s": 40.0,
+   "text": "Get yours NOW!"
+  },
+  "estimated_duration_s": 30.0,
+  "hashtags": [
+   "#CollegeLife",
+   "#StayingFrozen",
+   "#BottleHack",
+   "#SustainableLiving",
+   "#StudentGoals"
+  ]
+ },
+ "optimize_for": "shares"
+}

@@ -1,0 +1,51 @@
+start 15:25:18
+
+ab -t 120 -n 1000000 -c 16 -T application/json -p k8s/load/score.json \
+		http://34.8.220.108/v1/score
+This is ApacheBench, Version 2.3 <$Revision: 1923142 $>
+Copyright 1996 Adam Twiss, Zeus Technology Ltd, http://www.zeustech.net/
+Licensed to The Apache Software Foundation, http://www.apache.org/
+
+Benchmarking 34.8.220.108 (be patient)
+Finished 1466 requests
+
+Server Software:        uvicorn
+Server Hostname:        34.8.220.108
+Server Port:            80
+
+Document Path:          /v1/score
+Document Length:        213 bytes
+
+Concurrency Level:      16
+Time taken for tests:   120.016 seconds
+Complete requests:      1466
+Failed requests:        719
+   (Connect: 0, Receive: 0, Length: 719, Exceptions: 0)
+Total transferred:      584187 bytes
+Total body sent:        2759484
+HTML transferred:       312977 bytes
+Requests per second:    12.21 [#/sec] (mean)
+Time per request:       1309.866 [ms] (mean)
+Time per request:       81.867 [ms] (mean, across all concurrent requests)
+Transfer rate:          4.75 [Kbytes/sec] received
+                        22.45 kb/s sent
+                        27.21 kb/s total
+
+Connection Times (ms)
+              min  mean[+/-sd] median   max
+Connect:       19   34  32.1     28    1031
+Processing:   259 1265 734.9   1075    3627
+Waiting:      259 1263 733.8   1075    3621
+Total:        287 1299 735.1   1112    3656
+
+Percentage of the requests served within a certain time (ms)
+  50%   1112
+  66%   1537
+  75%   1763
+  80%   1916
+  90%   2417
+  95%   2758
+  98%   3043
+  99%   3323
+ 100%   3656 (longest request)
+end 15:27:20
