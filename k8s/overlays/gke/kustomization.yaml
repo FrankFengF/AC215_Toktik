@@ -29,6 +29,10 @@ configMapGenerator:
       # Google's load balancer appends "client, load balancer" to X-Forwarded-For, so the
       # per-IP rate limit must take the entry before the last (api_service/rate_limit.py).
       - PROXY_ENTRIES_AFTER_CLIENT=1
+      # A new pod can start before Workload Identity gives it credentials: the bucket then
+      # answers 401 and, loaded only once, the scorer stayed missing (2026-12-08). Retry it.
+      - SCORER_LOAD_ATTEMPTS=6
+      - SCORER_LOAD_RETRY_S=5
 
 # Container-native load balancing (the load balancer sends requests straight to pod IPs), and
 # the API's own load balancer settings from backendconfig.yaml.

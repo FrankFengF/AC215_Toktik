@@ -1,14 +1,15 @@
-# M5 continuous deployment: every merge into main builds the images of the services it changed
-# and pushes them to Artifact Registry, tagged with the commit (the same <registry>/<image>:<sha>
-# names as `make push-*`, docs/deploy.md). This replaces building on the dev VM.
+# M5 continuous deployment: every merge into main that changes the app goes live on GKE.
 #
-# Nothing is deployed unless CI passed: the first job waits for the CI workflows that run on
-# this commit (api, pipeline, frontend, model_server, system) and stops the deploy if any of
-# them failed. Branch protection cannot do this for us: it is not enforced on a private
-# repository of a free account.
+#   ci-gate      wait for this commit's CI runs; stop here unless all of them passed
+#   plan         which images to rebuild (only the services the merge changed)
+#   build-*      build and push <registry>/<image>:<sha> (the names of `make push-api` and
+#                `make k8s-push-web`)
+#   deploy-gke   render the overlay (k8s/render.py), kubectl apply, wait for the rollout, run
+#                tests/deployed against the Ingress; if anything fails, roll back
 #
-# The GKE rollout (kubectl set image + rollout status + tests/deployed + rollback on failure)
-# is added as a last job once the cluster and the k8s/ manifests exist.
+# Nothing is deployed unless CI passed: branch protection cannot enforce that for us, it is not
+# enforced on a private repository of a free account. The model server stays on private Cloud
+# Run (decisions.md 2026-12-06); its image is built here on request only.
 #
 # One-time setup (docs/deploy.md, "Continuous deployment"): `make cd-setup`, then the repository
 # variables GCP_WIF_PROVIDER and GCP_DEPLOY_SA (Settings > Secrets and variables > Actions).
@@ -20,10 +21,10 @@ on:
   workflow_dispatch:
     inputs:
       services:
-        description: "Images to build and push"
+        description: "Images to rebuild, then deploy to GKE (deploy-only: rebuild nothing)"
         type: choice
         default: api+web
-        options: [api+web, all, api, web, model]
+        options: [api+web, api, web, deploy-only, model]
 
 # Never two deploys at once, and never cancel one half-way.
 concurrency:
@@ -38,9 +39,6 @@ env:
   GCP_PROJECT: scriptcue-ac215
   GCP_REGION: us-central1
   REGISTRY: us-central1-docker.pkg.dev/scriptcue-ac215/scriptcue
-  # Baked into the frontend bundle at build time. Defaults to the Cloud Run API; set the
-  # repository variable API_PUBLIC_URL to the GKE address once the app is served from there.
-  API_PUBLIC_URL: ${{ vars.API_PUBLIC_URL || 'https://scriptcue-api-389187412016.us-central1.run.app' }}
 
 jobs:
   # The deploy gate. The CI workflows start on the same push as this one; wait until all of
@@ -60,7 +58,7 @@ jobs:
           SHA: ${{ github.sha }}
           # The CI workflows only (their `name:`); other workflows on main, such as retraining,
           # neither block nor delay a deploy.
-          CI_WORKFLOWS: '["api", "pipeline", "frontend", "model_server", "system"]'
+          CI_WORKFLOWS: '["api", "pipeline", "frontend", "model_server", "system", "k8s"]'
         run: |
           sleep 20   # let GitHub register the CI runs of the push
           while true; do
@@ -92,8 +90,9 @@ jobs:
           echo "All CI runs passed."
 
   # Which images to build: on a merge, the services whose files changed; by hand, the input.
-  # The model image (several GB, the SFT GGUF baked in) is built only when src/model_server/
-  # changes or on request: after changing serving.model, run this workflow with "model".
+  # deploy: whether GKE gets a new rollout (an image or the manifests changed). The model image
+  # (several GB, the SFT GGUF baked in) is built only when src/model_server/ changes or on
+  # request; it runs on Cloud Run, so building it deploys nothing.
   plan:
     needs: ci-gate
     runs-on: ubuntu-latest
@@ -101,6 +100,7 @@ jobs:
       api: ${{ steps.pick.outputs.api }}
       web: ${{ steps.pick.outputs.web }}
       model: ${{ steps.pick.outputs.model }}
+      deploy: ${{ steps.pick.outputs.deploy }}
       tag: ${{ steps.pick.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
@@ -119,6 +119,8 @@ jobs:
               - "src/frontend/**"
             model:
               - "src/model_server/**"
+            k8s:
+              - "k8s/**"
       - id: pick
         env:
           EVENT: ${{ github.event_name }}
@@ -126,22 +128,25 @@ jobs:
           API: ${{ steps.changes.outputs.api }}
           WEB: ${{ steps.changes.outputs.web }}
           MODEL: ${{ steps.changes.outputs.model }}
+          K8S: ${{ steps.changes.outputs.k8s }}
         run: |
           if [ "$EVENT" = "workflow_dispatch" ]; then
-            API=false; WEB=false; MODEL=false
+            API=false; WEB=false; MODEL=false; K8S=false
             case "$INPUT" in
-              all)     API=true; WEB=true; MODEL=true ;;
-              api+web) API=true; WEB=true ;;
-              api)     API=true ;;
-              web)     WEB=true ;;
-              model)   MODEL=true ;;
+              api+web)     API=true; WEB=true ;;
+              api)         API=true ;;
+              web)         WEB=true ;;
+              deploy-only) K8S=true ;;
+              model)       MODEL=true ;;
             esac
           fi
+          DEPLOY=false
+          if [ "$API" = true ] || [ "$WEB" = true ] || [ "$K8S" = true ]; then DEPLOY=true; fi
           # Same short sha as `git rev-parse --short HEAD` in the Makefile.
           TAG=$(git rev-parse --short HEAD)
           {
             echo "api=${API:-false}"; echo "web=${WEB:-false}"; echo "model=${MODEL:-false}"
-            echo "tag=$TAG"
+            echo "deploy=$DEPLOY"; echo "tag=$TAG"
           } | tee -a "$GITHUB_OUTPUT"
 
   build-api:
@@ -193,16 +198,19 @@ jobs:
           sa-key: ${{ secrets.GCP_SA_KEY }}
           registry-host: ${{ env.GCP_REGION }}-docker.pkg.dev
       - uses: docker/setup-buildx-action@v3
-      - name: Build and push the frontend image (API URL baked in)
+      # The GKE build, as `make k8s-push-web`: the page and the API share the Ingress address,
+      # so VITE_API_URL is empty and the bundle calls /v1/... on the origin it was loaded from.
+      # (The Cloud Run fallback's bundle, with the Cloud Run API's URL, is `make push-web`.)
+      - name: Build and push the frontend image for GKE
         uses: docker/build-push-action@v6
         with:
           context: src/frontend
           platforms: linux/amd64
-          build-args: VITE_API_URL=${{ env.API_PUBLIC_URL }}
-          tags: ${{ env.REGISTRY }}/frontend:${{ needs.plan.outputs.tag }}
+          build-args: VITE_API_URL=
+          tags: ${{ env.REGISTRY }}/frontend:k8s-${{ needs.plan.outputs.tag }}
           push: true
-          cache-from: type=gha,scope=frontend-deploy
-          cache-to: type=gha,mode=max,scope=frontend-deploy
+          cache-from: type=gha,scope=frontend-k8s
+          cache-to: type=gha,mode=max,scope=frontend-k8s
 
   build-model:
     needs: plan
@@ -259,28 +267,171 @@ jobs:
           tags: ${{ env.REGISTRY }}/model_server:${{ needs.plan.outputs.tag }}
           push: true
 
+  # Roll out to GKE (the same steps as `make k8s-deploy`), check the live app, undo on failure.
+  # Runs when an image or the manifests changed and no build failed. A service whose image was
+  # not rebuilt keeps the tag it runs now, read from the cluster.
+  deploy-gke:
+    needs: [plan, build-api, build-web]
+    if: >-
+      always() && needs.plan.result == 'success' && needs.plan.outputs.deploy == 'true'
+      && contains(fromJSON('["success", "skipped"]'), needs.build-api.result)
+      && contains(fromJSON('["success", "skipped"]'), needs.build-web.result)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment:
+      name: gke
+      url: ${{ steps.address.outputs.url }}
+    env:
+      TAG: ${{ needs.plan.outputs.tag }}
+      API_BUILT: ${{ needs.build-api.result == 'success' }}
+      WEB_BUILT: ${{ needs.build-web.result == 'success' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/gcp-login
+        with:
+          wif-provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service-account: ${{ vars.GCP_DEPLOY_SA }}
+          sa-key: ${{ secrets.GCP_SA_KEY }}
+          registry-host: ${{ env.GCP_REGION }}-docker.pkg.dev
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.12.12"
+          enable-cache: true
+      - name: Install the root environment (render.py, tests/deployed)
+        run: uv sync --frozen
+      # Names from the k8s: section of config/pipeline.yaml, as the Makefile reads them.
+      - name: Cluster settings from the config
+        id: cfg
+        run: |
+          for key in cluster namespace; do
+            value=$(uv run --quiet python -c \
+              "import yaml; print(yaml.safe_load(open('config/pipeline.yaml'))['k8s']['$key'])")
+            echo "$key=$value"
+          done | tee -a "$GITHUB_OUTPUT"
+      - uses: google-github-actions/get-gke-credentials@v2
+        with:
+          cluster_name: ${{ steps.cfg.outputs.cluster }}
+          location: ${{ env.GCP_REGION }}
+      # What runs now: its revisions (to undo only what this deploy changed) and its image tags
+      # (kept by a service this deploy did not rebuild).
+      - name: Record what runs now
+        id: before
+        env:
+          NS: ${{ steps.cfg.outputs.namespace }}
+        run: |
+          for d in api-service web; do
+            rev=$(kubectl -n "$NS" get deployment "$d" \
+              -o jsonpath='{.metadata.annotations.deployment\.kubernetes\.io/revision}' 2>/dev/null || true)
+            img=$(kubectl -n "$NS" get deployment "$d" \
+              -o jsonpath='{.spec.template.spec.containers[0].image}' 2>/dev/null || true)
+            echo "${d//-/_}_rev=$rev"
+            echo "${d//-/_}_tag=${img##*:}"
+          done | tee -a "$GITHUB_OUTPUT"
+      - name: Image tags for this deploy
+        id: tags
+        env:
+          RUNNING_API: ${{ steps.before.outputs.api_service_tag }}
+          RUNNING_WEB: ${{ steps.before.outputs.web_tag }}
+        run: |
+          if [ "$API_BUILT" = true ]; then api="$TAG"; else api="$RUNNING_API"; fi
+          if [ "$WEB_BUILT" = true ]; then web="k8s-$TAG"; else web="$RUNNING_WEB"; fi
+          if [ -z "$api" ] || [ -z "$web" ]; then
+            echo "::error::A service that is not running yet has no new image: run this workflow by hand with api+web"
+            exit 1
+          fi
+          echo "api=$api" | tee -a "$GITHUB_OUTPUT"
+          echo "web=$web" | tee -a "$GITHUB_OUTPUT"
+      - name: Render the GKE overlay (k8s/render.py)
+        env:
+          API_TAG: ${{ steps.tags.outputs.api }}
+          WEB_TAG: ${{ steps.tags.outputs.web }}
+        run: |
+          MODEL_URL=$(gcloud run services describe scriptcue-model --project="$GCP_PROJECT" \
+            --region="$GCP_REGION" --format='value(status.url)')
+          uv run --quiet python k8s/render.py --out k8s/.generated/gke --registry "$REGISTRY" \
+            --commit "$TAG" --project "$GCP_PROJECT" --model-url "$MODEL_URL" \
+            --api-tag "$API_TAG" --web-tag "$WEB_TAG"
+          cat k8s/.generated/gke/kustomization.yaml
+      - name: Apply
+        id: apply
+        run: kubectl apply -k k8s/.generated/gke
+      - name: Wait for the rollout
+        env:
+          NS: ${{ steps.cfg.outputs.namespace }}
+        run: |
+          kubectl -n "$NS" rollout status deployment/api-service --timeout=10m
+          kubectl -n "$NS" rollout status deployment/web --timeout=5m
+          kubectl -n "$NS" get deployments,pods -o wide
+      - name: Public address (the Ingress)
+        id: address
+        env:
+          NS: ${{ steps.cfg.outputs.namespace }}
+        run: |
+          ip=$(kubectl -n "$NS" get ingress scriptcue -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
+          echo "url=http://$ip" | tee -a "$GITHUB_OUTPUT"
+      # tests/deployed against the live app: the configured model and scorer, one real
+      # generate through the private model server (~1.5 cents), a 422, and the page served.
+      # The load balancer may need a minute to send traffic to the new pods: wait for /health.
+      - name: Smoke tests against the live app (tests/deployed)
+        env:
+          URL: ${{ steps.address.outputs.url }}
+        run: |
+          for i in $(seq 1 30); do
+            curl -sf "$URL/health" >/dev/null && break
+            sleep 10
+          done
+          SCRIPTCUE_MODEL_URL=$(gcloud run services describe scriptcue-model \
+            --project="$GCP_PROJECT" --region="$GCP_REGION" --format='value(status.url)')
+          export SCRIPTCUE_MODEL_URL SCRIPTCUE_API_URL="$URL" SCRIPTCUE_WEB_URL="$URL"
+          uv run pytest -q -rs tests/deployed
+      # Undo only the deployments this run changed; a failed first deploy has nothing to undo.
+      - name: Roll back on failure
+        if: failure() && steps.apply.outcome != 'skipped'
+        env:
+          NS: ${{ steps.cfg.outputs.namespace }}
+          API_REV: ${{ steps.before.outputs.api_service_rev }}
+          WEB_REV: ${{ steps.before.outputs.web_rev }}
+        run: |
+          for pair in "api-service:$API_REV" "web:$WEB_REV"; do
+            d=${pair%%:*}
+            before=${pair#*:}
+            now=$(kubectl -n "$NS" get deployment "$d" \
+              -o jsonpath='{.metadata.annotations.deployment\.kubernetes\.io/revision}')
+            if [ -n "$before" ] && [ "$now" != "$before" ]; then
+              echo "::warning::rolling $d back from revision $now to $before"
+              kubectl -n "$NS" rollout undo "deployment/$d" --to-revision="$before"
+              kubectl -n "$NS" rollout status "deployment/$d" --timeout=10m
+            fi
+          done
+          {
+            echo "## Rolled back"
+            echo "The deploy of \`$TAG\` failed; the deployments it changed are back on the revisions they ran before."
+          } >> "$GITHUB_STEP_SUMMARY"
+
   summary:
-    needs: [plan, build-api, build-web, build-model]
+    needs: [plan, build-api, build-web, build-model, deploy-gke]
     if: always() && needs.plan.result == 'success'
     runs-on: ubuntu-latest
     steps:
-      - name: Pushed images in the job summary
+      - name: Images and deploy in the job summary
         env:
           TAG: ${{ needs.plan.outputs.tag }}
           API: ${{ needs.build-api.result }}
           WEB: ${{ needs.build-web.result }}
           MODEL: ${{ needs.build-model.result }}
+          DEPLOY: ${{ needs.deploy-gke.result }}
         run: |
           {
-            echo "## Images for commit \`$TAG\`"
-            echo "| Image | Result |"
+            echo "## Commit \`$TAG\`"
+            echo "| Step | Result |"
             echo "|---|---|"
-            echo "| \`$REGISTRY/api_service:$TAG\` | $API |"
-            echo "| \`$REGISTRY/frontend:$TAG\` | $WEB |"
-            echo "| \`$REGISTRY/model_server:$TAG\` | $MODEL |"
+            echo "| build \`$REGISTRY/api_service:$TAG\` | $API |"
+            echo "| build \`$REGISTRY/frontend:k8s-$TAG\` | $WEB |"
+            echo "| build \`$REGISTRY/model_server:$TAG\` (Cloud Run, not deployed here) | $MODEL |"
+            echo "| deploy to GKE, smoke tests | $DEPLOY |"
           } >> "$GITHUB_STEP_SUMMARY"
-          # A skipped build is fine (nothing changed); a failed one fails the deploy.
-          for r in "$API" "$WEB" "$MODEL"; do
+          # Skipped is fine (nothing changed); a failure anywhere fails the run.
+          for r in "$API" "$WEB" "$MODEL" "$DEPLOY"; do
             [ "$r" = "failure" ] || [ "$r" = "cancelled" ] && exit 1
           done
           exit 0

@@ -278,7 +278,8 @@ deploy-setup:
 # github-deployer service account that GitHub Actions of this repository only can impersonate,
 # keyless (Workload Identity Federation). Needs IAM admin on the project. Re-runnable.
 #   artifactregistry.writer: push the images      storage.objectViewer: read the model GGUF
-#   container.developer:     roll out to GKE (used once the GKE job is added)
+#   container.developer:     roll out to GKE    run.developer: read the model server's URL
+#   serviceAccountUser on scriptcue-api: the API pods it deploys run as that account
 GITHUB_REPO ?= FrankFengF/AC215_Toktik
 DEPLOY_SA = github-deployer@$(GCP_PROJECT).iam.gserviceaccount.com
 WIF_POOL = projects/$(PROJECT_NUMBER)/locations/global/workloadIdentityPools/github
@@ -289,6 +290,10 @@ cd-setup:
 		--member=serviceAccount:$(DEPLOY_SA) --role=roles/artifactregistry.writer
 	$(GCLOUD) projects add-iam-policy-binding $(GCP_PROJECT) --condition=None \
 		--member=serviceAccount:$(DEPLOY_SA) --role=roles/container.developer
+	$(GCLOUD) projects add-iam-policy-binding $(GCP_PROJECT) --condition=None \
+		--member=serviceAccount:$(DEPLOY_SA) --role=roles/run.developer
+	$(GCLOUD) iam service-accounts add-iam-policy-binding $(API_SA) \
+		--member=serviceAccount:$(DEPLOY_SA) --role=roles/iam.serviceAccountUser
 	gcloud storage buckets add-iam-policy-binding gs://$(GCS_BUCKET) --project=$(GCP_PROJECT) \
 		--member=serviceAccount:$(DEPLOY_SA) --role=roles/storage.objectViewer
 	-$(GCLOUD) iam workload-identity-pools create github --location=global \

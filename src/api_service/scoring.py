@@ -29,22 +29,37 @@ def scorer_version():
     return os.getenv("SCORER_VERSION", "").strip() or data_version(load_config())
 
 
-def load_scorer():
-    """Return (scorer, version), or (None, None) when no usable model can be loaded."""
+def load_scorer(sleep=time.sleep):
+    """Return (scorer, version), or (None, None) when no usable model can be loaded.
+
+    SCORER_LOAD_ATTEMPTS (default 1) retries a load that raised, SCORER_LOAD_RETRY_S apart.
+    On GKE a new pod can start before Workload Identity hands it credentials (the bucket
+    answers 401 for the first seconds), and the scorer is loaded only once, so the GKE overlay
+    sets a few attempts. A missing model file is not retried: it will not appear by waiting.
+    """
+    attempts = max(1, int(os.getenv("SCORER_LOAD_ATTEMPTS", "1") or 1))
+    delay_s = float(os.getenv("SCORER_LOAD_RETRY_S", "5") or 5)
     path = None
-    try:
-        version = scorer_version()
-        path = f"{data_path('scorer', version)}/{MODEL_FILE}"
-        if not exists(path):
-            log.warning("no scorer model at %s -- variants will be unscored", path)
-            return None, None
-        return EngagementScorer.load(path), version
-    # Nothing here may take the API down: a missing config, storage it cannot reach
-    # (e.g. STORAGE_MODE=gcs without a bucket or credentials), a corrupt pickle.
-    except Exception:
-        log.exception("could not load scorer from %s -- variants will be unscored",
-                      path or "(path not resolved)")
-        return None, None
+    for attempt in range(1, attempts + 1):
+        try:
+            version = scorer_version()
+            path = f"{data_path('scorer', version)}/{MODEL_FILE}"
+            if not exists(path):
+                log.warning("no scorer model at %s -- variants will be unscored", path)
+                return None, None
+            return EngagementScorer.load(path), version
+        # Nothing here may take the API down: a missing config, storage it cannot reach
+        # (e.g. STORAGE_MODE=gcs without a bucket or credentials), a corrupt pickle.
+        except Exception:
+            if attempt < attempts:
+                log.warning("could not load scorer from %s (attempt %d of %d), retrying in %.0f s",
+                            path or "(path not resolved)", attempt, attempts, delay_s,
+                            exc_info=True)
+                sleep(delay_s)
+                continue
+            log.exception("could not load scorer from %s -- variants will be unscored",
+                          path or "(path not resolved)")
+    return None, None
 
 
 def warm_up(scorer) -> float | None:

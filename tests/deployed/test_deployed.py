@@ -1,5 +1,5 @@
 """
-test_deployed.py - smoke tests against the services deployed on Cloud Run (M3.8).
+test_deployed.py - smoke tests against the deployed app, on Cloud Run (M3.8) or GKE (M5 CD).
 
 Purpose: After `make deploy`, check the real deployment end to end: the public API is up and
          reports the configured model and scorer, scores a script, generates one brief
@@ -126,9 +126,11 @@ def test_frontend_is_served_and_calls_this_api():
     assert status == 200 and '<div id="root">' in html
     bundle = html.split('src="')[1].split('"')[0]  # /assets/index-<hash>.js
     _, js = fetch_text(f"{WEB}{bundle}")
-    # VITE_API_URL is baked in at build time (push-web uses the API's project-number URL), not
-    # the local default http://localhost:9000
-    assert "https://scriptcue-api-" in js and ".run.app" in js
+    # VITE_API_URL is baked in at build time, never the local default http://localhost:9000.
+    # On Cloud Run it is the API's project-number URL (push-web). On GKE the page and the API
+    # share the Ingress address, so it is empty and the bundle calls /v1/... on its own origin.
+    if WEB != API:
+        assert "https://scriptcue-api-" in js and ".run.app" in js
     assert "localhost:9000" not in js
 
 

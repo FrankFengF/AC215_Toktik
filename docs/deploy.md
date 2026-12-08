@@ -67,39 +67,53 @@ under a minute on the VM; the first build of each image takes 5–10 minutes.
 
 ## Continuous deployment (M5)
 
-[`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) builds and pushes the images on
-every merge into `main`, so nobody builds on the dev VM any more. It builds only what the merge
-changed:
+[`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) puts every merge into `main`
+that changes the app live on GKE, with no one building or deploying by hand:
 
-| Files changed | Image pushed |
-|---|---|
-| `src/api_service/`, `src/scorer/`, `src/shared/`, `config/pipeline.yaml` | `api_service:<sha>` |
-| `src/frontend/` | `frontend:<sha>` |
-| `src/model_server/` | `model_server:<sha>` (several GB; also on request, below) |
+```
+merge into main
+  -> ci-gate     wait for this commit's CI runs (api, pipeline, frontend, model_server,
+                 system, k8s); stop unless every one that ran passed
+  -> build-*     build and push only the images the merge changed, tagged with the commit
+  -> deploy-gke  k8s/render.py + kubectl apply -k (as `make k8s-deploy`), wait for the rollout,
+                 run tests/deployed against the Ingress; on any failure, roll back
+```
 
-The tags are the same `<registry>/<image>:<short sha>` as `make push-*`. To build by hand, or the
-model image after changing `serving.model`: Actions > deploy > Run workflow, pick the services.
-Each run lists the pushed images in its summary.
+| Files changed | Image pushed | GKE rollout |
+|---|---|---|
+| `src/api_service/`, `src/scorer/`, `src/shared/`, `config/pipeline.yaml` | `api_service:<sha>` | yes |
+| `src/frontend/` | `frontend:k8s-<sha>` (same-origin bundle, as `make k8s-push-web`) | yes |
+| `k8s/` | none (the services keep the images they run) | yes |
+| `src/model_server/` | `model_server:<sha>` (several GB; Cloud Run, deployed by hand) | no |
 
-**Nothing untested is deployed.** The first job, `ci-gate`, waits for the CI workflows that run
-on the same commit (`api`, `pipeline`, `frontend`, `model_server`, `system`; the ones whose path
-filters did not match never start) and stops the deploy if any of them did not succeed. Its
+A service the merge did not touch keeps the image it runs: the job reads that tag from the
+cluster. By hand: Actions > deploy > Run workflow, then `api+web`, `api`, `web`, `deploy-only`
+(re-apply the manifests) or `model` (build the model image after changing `serving.model`).
+
+**Nothing untested is deployed.** `ci-gate` waits for the CI workflows of the same commit (the
+ones whose path filters did not match never start) and stops if any of them did not succeed; its
 summary links every CI run. Branch protection cannot do this here: GitHub does not enforce it on
 a private repository of a free account. After a flaky failure, re-run the failed CI job, then
-re-run the deploy. Other workflows on `main` (retraining) are not waited for. The rollout to GKE (`kubectl set image`, `rollout
-status`, `tests/deployed`, `rollout undo` on failure) is added as a last job once the cluster and
-its manifests exist.
+the deploy. Other workflows on `main` (retraining) are not waited for.
 
-**One-time setup** (needs IAM admin on the project):
+**Checked live, rolled back on failure.** After `kubectl rollout status`, the smoke tests
+(`tests/deployed`) run against the Ingress address: the configured model and scorer are loaded,
+one real generate through the private model server (~1.5 cents), a 422 for a bad brief, the
+model server refuses callers without a token, and the page is served. If the rollout or a test
+fails, `kubectl rollout undo` puts each deployment this run changed back on its previous
+revision. The run's summary lists the images, the deploy result and any rollback; the `gke`
+environment (repository > Environments) shows the deploy history with the live URL.
+
+**One-time setup** (needs IAM admin on the project; done 2026-12-06):
 
 1. `make cd-setup`: creates the `github-deployer` service account (Artifact Registry writer,
    GKE developer, read on the bucket for the model GGUF) and a Workload Identity Federation
    provider that only GitHub Actions of `FrankFengF/AC215_Toktik` can use. No key is created.
+   For the GKE job it also needs `run.developer` (to read the model server's URL) and
+   `iam.serviceAccountUser` on `scriptcue-api` (the pods run as it).
 2. GitHub > Settings > Secrets and variables > Actions > **Variables**: add the two values it
    prints, `GCP_WIF_PROVIDER` and `GCP_DEPLOY_SA`.
-3. Optional: `API_PUBLIC_URL`, the API address baked into the frontend. Unset = the Cloud Run
-   API; set it to the GKE address once the app is served from there.
-4. Optional: GitHub > Settings > Branches, protect `main` (not enforced on a private repository of a free account; the `ci-gate` job is what stops an untested deploy).
+3. The cluster's own one-time setup: `make k8s-cluster` and `make k8s-iam` (below).
 
 If keyless login is not possible, a JSON key of `github-deployer` in the secret `GCP_SA_KEY` works
 too (used only when the two variables are unset).

@@ -7,7 +7,8 @@ Purpose: k8s/overlays/gke holds what the cluster needs and never changes between
          API runs as (Workload Identity) and the name of the static IP the Ingress uses. Keeping
          them out of the committed YAML means no project ID, URL or tag is hard-coded there.
 Inputs:  config/pipeline.yaml (k8s: and serving: sections); values from the Makefile:
-         --registry, --commit, --project, --bucket, --model-url
+         --registry, --commit, --project, --bucket, --model-url; from CD (deploy.yml):
+         --api-tag / --web-tag, the image a service keeps when this deploy did not rebuild it
 Outputs: <out>/kustomization.yaml (git-ignored), applied with `kubectl apply -k <out>`
 Run:     make k8s-deploy
          (by hand: uv run python k8s/render.py --out k8s/.generated/gke \
@@ -33,8 +34,11 @@ HEADER = "# Written by k8s/render.py for one deploy (make k8s-deploy). Do not ed
 
 # ---- 1. the overlay, as a dict ----------------------------------------------------
 def build_kustomization(cfg: dict, *, out_dir: str, registry: str, commit: str, project: str,
-                        bucket: str, model_url: str) -> dict:
-    """The kustomization for one deploy, on top of k8s/overlays/gke."""
+                        bucket: str, model_url: str, api_tag: str | None = None,
+                        web_tag: str | None = None) -> dict:
+    """The kustomization for one deploy, on top of k8s/overlays/gke. By default both images
+    are this commit's; api_tag / web_tag keep a service on another tag (CD rebuilds only the
+    services a merge changed, so the other one stays on the image it runs)."""
     k8s, serving = cfg["k8s"], cfg["serving"]
     api_gsa = f"scriptcue-api@{project}.iam.gserviceaccount.com"  # created by make deploy-setup
     return {
@@ -45,8 +49,10 @@ def build_kustomization(cfg: dict, *, out_dir: str, registry: str, commit: str, 
         "resources": [os.path.relpath(os.path.realpath(GKE_OVERLAY), os.path.realpath(out_dir))],
         # the images push-api and k8s-push-web pushed for this commit
         "images": [
-            {"name": "scriptcue/api_service", "newName": f"{registry}/api_service", "newTag": commit},
-            {"name": "scriptcue/frontend", "newName": f"{registry}/frontend", "newTag": f"k8s-{commit}"},
+            {"name": "scriptcue/api_service", "newName": f"{registry}/api_service",
+             "newTag": api_tag or commit},
+            {"name": "scriptcue/frontend", "newName": f"{registry}/frontend",
+             "newTag": web_tag or f"k8s-{commit}"},
         ],
         # the same environment the API gets on Cloud Run (Makefile deploy-api)
         "configMapGenerator": [{
@@ -107,13 +113,16 @@ def main(argv=None):
     p.add_argument("--project", required=True, help="GCP project ID")
     p.add_argument("--bucket", default="scriptcue-ac215", help="GCS bucket with the scorer")
     p.add_argument("--model-url", required=True, help="https URL of the private model server")
+    p.add_argument("--api-tag", help="api_service image tag (default: --commit)")
+    p.add_argument("--web-tag", help="frontend image tag (default: k8s-<commit>)")
     args = p.parse_args(argv)
     if not args.model_url.startswith("https://"):
         p.error(f"--model-url must be the model server's https URL, got {args.model_url!r}")
     out_dir = os.path.abspath(args.out)
     kustomization = build_kustomization(
         load_config(), out_dir=out_dir, registry=args.registry, commit=args.commit,
-        project=args.project, bucket=args.bucket, model_url=args.model_url)
+        project=args.project, bucket=args.bucket, model_url=args.model_url,
+        api_tag=args.api_tag, web_tag=args.web_tag)
     print(f"wrote {write_kustomization(kustomization, out_dir)}")
 
 
