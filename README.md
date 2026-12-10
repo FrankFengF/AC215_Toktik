@@ -327,8 +327,12 @@ preprocess  ->  train scorer (W&B)  ->  evaluate gate
   `scorer/<run_tag>/` (`PROCESSED_VERSION` / `SCORER_VERSION`), so `processed/v1/` and
   `scorer/v1/` are never overwritten.
 - **evaluate gate** reads `scorer/<run_tag>/metrics.json`, shows val/test `rand_pair` and
-  `wc_pair` in the run's Metrics panel, and fails the run when test `rand_pair` < 0.55 or test
-  `wc_pair` < 0.5.
+  `wc_pair` in the run's Metrics panel, and fails the run when test `rand_pair` < 0.55, test
+  `wc_pair` < 0.5, or test `rand_pair` is more than 0.02 below the served scorer
+  (thresholds in `config/pipeline.yaml` `retrain:`).
+- **Automated (M5.5):** `.github/workflows/retrain.yml` runs this pipeline when new data or
+  training code reaches `main`, and deploys the scorer to the API only when the gate passes:
+  [docs/retrain.md](docs/retrain.md).
 - It starts from `raw/<version>/` already in the bucket (pinned and tracked by DVC), not
   from Hugging Face.
 - It is one way to train, not the only one: `make pipeline` and the custom job above still

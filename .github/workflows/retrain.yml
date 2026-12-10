@@ -1,0 +1,139 @@
+# M5.5 automated retraining (docs/retrain.md). When new data (a DVC pointer under data/raw/)
+# or the scorer's training code reaches main, build the preprocess and scorer images at this
+# commit, push them to Artifact Registry and run the Vertex AI pipeline
+# (preprocess -> train scorer -> evaluate gate) until it finishes. The job fails when the
+# gate fails (thresholds: config/pipeline.yaml retrain:) and nothing is deployed. A passing
+# run is copied to gs://scriptcue-ac215/scorer/production/ and the API is redeployed to load it.
+name: retrain
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "data/raw/*.dvc"
+      - "src/preprocess/**"
+      - "src/scorer/**"
+      - "src/shared/**"
+      - "src/workflow/**"
+      - "src/with-config.Dockerfile"
+      - "config/pipeline.yaml"
+      - ".github/workflows/retrain.yml"
+  workflow_dispatch:
+    inputs:
+      sample:
+        description: "500-row smoke run from raw/sample/ with no gate (a few minutes)"
+        type: boolean
+        default: true
+
+# One retrain at a time; a newer push waits instead of cancelling a paid run.
+concurrency:
+  group: retrain
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write   # Workload Identity Federation: GitHub's OIDC token, no key file
+
+env:
+  AR: us-central1-docker.pkg.dev/scriptcue-ac215/scriptcue
+  SCORERS: gs://scriptcue-ac215/scorer
+  REGION: us-central1
+  # A sample run (manual, the default there) trains on 500 rows, skips the gate, never deploys.
+  SAMPLE: ${{ github.event_name == 'workflow_dispatch' && inputs.sample }}
+
+jobs:
+  retrain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Image tag = short commit
+        run: echo "TAG=$(git rev-parse --short HEAD)" >> "$GITHUB_ENV"
+
+      # Workload Identity Federation: only this repo's Actions may act as github-deployer@
+      # (shared with CD), which can push images, submit pipelines and run them as
+      # scriptcue-pipeline@. No key file, no secret; both values are repo variables
+      # (docs/retrain.md, "One-time setup").
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SA }}
+      - uses: google-github-actions/setup-gcloud@v2
+        with:
+          install_components: gke-gcloud-auth-plugin   # kubectl login for the GKE step
+
+      - name: Build and push the stage images (config/pipeline.yaml baked in)
+        run: |
+          gcloud auth configure-docker us-central1-docker.pkg.dev --quiet
+          for s in preprocess scorer; do
+            docker build -f src/$s/Dockerfile -t $s-base:$TAG src
+            docker build -f src/with-config.Dockerfile --build-arg BASE_IMAGE=$s-base:$TAG \
+              -t $AR/$s:$TAG config
+            docker push $AR/$s:$TAG
+          done
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.12.12"
+          enable-cache: true
+
+      - name: Run the Vertex AI pipeline and wait for the gate
+        id: pipeline
+        run: >-
+          uv run --project src/workflow python src/workflow/pipeline.py run
+          --image-tag "$TAG" --wait
+          ${{ env.SAMPLE == 'true' && '--sample' || '' }}
+
+      # Only reached when the gate passed (the step above fails otherwise).
+      - name: Promote the scorer to scorer/production/
+        if: env.SAMPLE != 'true'
+        env:
+          RUN_TAG: ${{ steps.pipeline.outputs.run_tag }}
+        run: |
+          gcloud storage rsync "$SCORERS/$RUN_TAG" "$SCORERS/production" \
+            --delete-unmatched-destination-objects
+          echo "$RUN_TAG" | gcloud storage cp - "$SCORERS/production/PROMOTED_FROM"
+
+      # The API loads the scorer at startup, so each copy of it is restarted. Both read
+      # SCORER_VERSION=production (serving.scorer_version), which a manual deploy keeps too.
+      # Each target is skipped when it does not exist, so the workflow works before and after
+      # the move to Kubernetes (M5.2).
+      - name: Deploy the new scorer to the API on Cloud Run
+        if: env.SAMPLE != 'true'
+        env:
+          RUN_TAG: ${{ steps.pipeline.outputs.run_tag }}
+        run: |
+          if ! gcloud run services describe scriptcue-api --region "$REGION" >/dev/null 2>&1; then
+            echo "no Cloud Run service scriptcue-api: skipped"; exit 0
+          fi
+          gcloud run services update scriptcue-api --region "$REGION" \
+            --update-env-vars SCORER_VERSION=production --update-labels "scorer=$RUN_TAG"
+
+      - name: Deploy the new scorer to the API on GKE
+        if: env.SAMPLE != 'true'
+        env:
+          CLUSTER: scriptcue        # config/pipeline.yaml k8s.cluster
+          NAMESPACE: scriptcue      # k8s.namespace
+        run: |
+          if ! gcloud container clusters describe "$CLUSTER" --region "$REGION" >/dev/null 2>&1; then
+            echo "no GKE cluster $CLUSTER: skipped"; exit 0
+          fi
+          gcloud container clusters get-credentials "$CLUSTER" --region "$REGION"
+          if ! kubectl -n "$NAMESPACE" get deployment/api-service >/dev/null 2>&1; then
+            echo "no deployment api-service in $NAMESPACE: skipped"; exit 0
+          fi
+          kubectl -n "$NAMESPACE" rollout restart deployment/api-service
+          kubectl -n "$NAMESPACE" rollout status deployment/api-service --timeout=10m
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "## Retrain"
+            echo "- images: \`preprocess:$TAG\`, \`scorer:$TAG\`"
+            echo "- run tag: \`${{ steps.pipeline.outputs.run_tag }}\`"
+            echo "- pipeline and gate: ${{ steps.pipeline.outcome }}"
+            echo "- deployed to the API (Cloud Run, GKE): ${{ env.SAMPLE == 'true' && 'no (sample run)' || job.status }}"
+            echo "- Vertex AI > Pipelines > Runs (us-central1) has the graph, logs and gate metrics"
+          } >> "$GITHUB_STEP_SUMMARY"

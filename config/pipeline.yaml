@@ -273,6 +273,16 @@ scorer:
   # A PRODUCT decision, not a fitted quantity. Overridable per request.
   default_weights: {likes: 0.2, comments: 0.3, shares: 0.5}
 
+# ---- M5.5 automated retraining (.github/workflows/retrain.yml, docs/retrain.md) ----
+# Gate of the Vertex AI pipeline (src/workflow/pipeline.py), on the TEST split of the
+# selected scorer. A run that misses any of them fails and is never promoted.
+retrain:
+  min_rand_pair: 0.55             # absolute floor: clearly above chance (0.5)
+  min_wc_pair: 0.50               # within-creator accuracy must not fall below chance
+  # No regression: test rand_pair may be at most this much below the scorer the API serves
+  # (serving.scorer_version). Today that is v1-vertex at 0.612, so a new one needs >= 0.592.
+  max_rand_pair_drop: 0.02
+
 # ---- M2.10 baseline generation ----------------------------------------------
 baseline:
   base_model: Qwen/Qwen2.5-1.5B-Instruct
@@ -311,8 +321,10 @@ serving:
   # One generate takes ~60-100 s on CPU, so a person never gets near it; 10, not 5,
   # because a classroom behind one NAT shares an IP. Per instance (api_service/rate_limit.py).
   generate_per_ip_per_min: 10
-  # SCORER_VERSION of the deployed API: the scorer trained on Vertex AI (M3.3), read from the bucket
-  scorer_version: v1-vertex
+  # SCORER_VERSION of the deployed API, read from the bucket. production/ is the scorer the
+  # retrain workflow last promoted (M5.5, docs/retrain.md); production/PROMOTED_FROM names the
+  # run it came from. It started as a copy of v1-vertex, the scorer trained on Vertex AI (M3.3).
+  scorer_version: production
   # Cloud Run sizes; the measurements behind them are in docs/experiments.md section 5.
   # model_server runs on CPU: 8 vCPU (Cloud Run's most without a GPU), request-based billing, so
   # an idle instance costs nothing. max_instances 2: a second instance takes the overflow when
