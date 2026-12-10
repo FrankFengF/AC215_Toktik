@@ -1,7 +1,7 @@
 # Testing
 
 How ScriptCue is tested, which tools it uses, and how to run the tests on your own machine.
-Numbers are from `main` at `621436f` (2026-11-28).
+Numbers are from `main` at `f068903` (2026-12-09).
 
 ## 1. Strategy
 
@@ -9,11 +9,11 @@ Tests run in layers. Each layer checks something the layer below cannot.
 
 | Layer | What it checks | Where | Count |
 |---|---|---|---|
-| Unit | One function or module on small hand-made inputs: preprocess filters, scorer helpers, schemas, the content filter, the rate limit, prompts, the pipeline definition, the trainer's data code | `tests/unit/` | 380 |
+| Unit | One function or module on small hand-made inputs: preprocess filters, scorer helpers, schemas, the content filter, the rate limit, prompts, the pipeline definition, the trainer's data code | `tests/unit/` | 409 |
 | Integration | Several components together: the API through FastAPI's `TestClient`; preprocess → scorer training → scoring on a generated table | `tests/integration/` | 57 |
 | Frontend | React components and the API client (Vitest + Testing Library, jsdom) | `src/frontend/tests/` | ~70 |
 | System | The running app (`docker compose`, with a scorer the real preprocess and scorer containers trained on synthetic data) over HTTP and in a headless Chromium: generate, score, 422 / 429, CORS; fill in a brief, generate, switch versions, copy, History, the error state | `tests/system/` | 11 |
-| Deployed smoke | The live Cloud Run services: health, docs, generate, score, a private model server, CORS | `tests/deployed/` | 8 |
+| Deployed smoke | The live app (GKE, or the Cloud Run fallback): health, docs, generate, score, a private model server, the page; CORS on Cloud Run. Run by CD after every rollout to GKE | `tests/deployed/` | 8 |
 
 The tests do not use the cloud, real models or real data:
 
@@ -31,7 +31,9 @@ which is what lets it run in CI on every push. The system tests use the same rul
 generator is `mock`, and the scorer is trained on a synthetic table by the real containers.
 
 The deployed smoke tests are the one exception. They call the real services, cost about 1.5
-cents per generate, and are skipped unless their URLs are set (`make test-deployed`).
+cents per generate, and are skipped unless their URLs are set. The CD workflow sets them after
+each rollout to GKE and rolls the rollout back if one fails (section 5); by hand,
+`make test-deployed` runs them against Cloud Run.
 
 What the tests do not measure is model quality. That lives in `metrics.json`, W&B, the
 pipeline's evaluate gate and `docs/experiments.md`.
@@ -52,7 +54,8 @@ pipeline's evaluate gate and `docs/experiments.md`.
 
 ## 3. Coverage
 
-The requirement is at least 50% on the API and backend.
+The requirement is at least 70% of lines on the API and backend (Milestone 5). CI enforces it:
+`api.yml` and `pipeline.yml` fail below 70% (`--cov-fail-under=70`).
 
 | Scope | Coverage | Reported by |
 |---|---|---|
@@ -60,12 +63,36 @@ The requirement is at least 50% on the API and backend.
 | Pipeline packages: `data_ingestion`, `preprocess`, `scorer`, `brief_builder`, `preference_builder`, `trainer`, `workflow`, `shared` | 71% | `pipeline.yml` |
 | `preprocess`, `scorer`, `api_service`, `shared` (`make coverage`, locally) | 87% | — |
 
-The CI numbers are from the first CI runs on `feat/M4.5-ci` (`2ab02d4`); each run's job summary
-has the current table per file.
+The pipeline figure is from the `pipeline.yml` run on `feat/M5-cd` (2026-12-06): 3,976
+statements, 1,144 not run, 71%. Each run's job summary has the current table per file. The
+margin over the gate is small: about 50 more untested lines in these packages would fail CI.
 
-The lowest-covered files are research scripts and the GPU training scripts, which run on
-Colab or a cluster rather than in tests: `trainer/sft.py` and `trainer/dpo.py` (0%),
-`trainer/merge.py` (21%), `scorer/reward_probe.py` (0%) and `scorer/permutation_test.py` (34%).
+### What is not tested, and why
+
+The files below 70% are code that needs a GPU, a trained model or real data, or that is a
+one-off research script. Each row says how that code is checked instead.
+
+| File | Lines covered | Why it is not unit-tested | Checked instead by |
+|---|---|---|---|
+| `trainer/sft.py` | 0% | SFT of Qwen3.5-2B with LoRA: needs the model and a GPU (Colab, FASRC) | the training runs and their eval (`docs/experiments.md`); its data code is tested in `test_trainer_data.py` and `test_train_format.py` |
+| `trainer/dpo.py` | 0% | DPO on preference pairs on top of the SFT model: same as above | the DPO run and its evaluation (`docs/ms4/dpo_plan.md`) |
+| `trainer/merge.py` | 21% | folds a LoRA adapter into the base checkpoint; needs the real weights | the GGUF export built from the merged checkpoint |
+| `trainer/sample.py` | 42% | samples rejected scripts from the SFT model for DPO pairs (arm B); needs the model | the preference pairs it produced |
+| `trainer/eval_pairs.py` | 45% | pair accuracy of held-out DPO pairs: needs the model's log-probabilities | the statistics it reports (`trainer/eval_stats.py`, 99%) |
+| `trainer/export_gguf.py` | 50% | runs llama.cpp's converter and quantizer on a merged checkpoint | the `model_server` image built from its export |
+| `trainer/eval_generate.py` | 68% | generating with a real backend needs a model | the format, length and diversity measures are unit-tested |
+| `scorer/reward_probe.py` | 0% | one-off M2.9 study of what the scorer may be used for (`make scorer-reward-probe`), on the real data | its report in `data/scorer/v1/reward_probe.json` |
+| `scorer/permutation_test.py` | 34% | leakage check of the deployed scorer, refit on the real data (`make scorer-permutation`) | its report in `data/scorer/v1/permutation.json` |
+
+Outside the coverage numbers:
+
+- **`model_server`** (an Ollama image, no Python of ours) has a smoke test, not unit tests:
+  `model_server.yml` builds it with a small model and checks that it serves a chat request.
+- **The frontend** has Vitest tests (section 1) but no coverage gate; the requirement covers the
+  API and backend only.
+- **The Kubernetes manifests and `k8s/render.py`** are checked by `tests/unit/test_k8s.py`
+  (`k8s.yml`), and the live deployment by `tests/deployed` after every rollout.
+- **Model quality** is not a test: the Vertex pipeline's evaluate gate and `docs/experiments.md`.
 
 ## 4. Running the tests manually
 
@@ -138,11 +165,22 @@ so changing the frontend does not rebuild the model service or rerun the pipelin
 | `pipeline.yml` | `src/{data_ingestion,preprocess,scorer,brief_builder,preference_builder,trainer,workflow,shared}/`, `config/`, the pipeline tests | ruff → pytest (unit + integration), coverage of those packages → build each stage image (matrix) |
 | `model_server.yml` | `src/model_server/` | build the Ollama image with a ~100 MB model instead of the deployed one, start it, check `/api/tags` and one `/api/chat` |
 | `frontend.yml` | `src/frontend/` | `npm ci` → ESLint → Prettier → Vitest → `tsc` + `vite build` → build the nginx image |
+| `k8s.yml` | `k8s/`, `config/`, the files the manifests are checked against | ruff → `tests/unit/test_k8s.py`: names and ports agree with the config and Dockerfiles, every overlay renders with `kubectl kustomize` |
 | `system.yml` | every pull request (one that changes only `docs/` and `*.md` files skips the test), pushes to `main` and `milestone4` | build the four app images with the layer cache → `make system-test SYSTEM_BUILD=0`: the whole app, section 1 |
 
-Every workflow can also be started by hand (Actions → the workflow → Run workflow). Images are
-built but never pushed; CI uses no secrets and no GCP. Deploying stays manual (`make deploy`)
-until Milestone 5.
+Every workflow can also be started by hand (Actions → the workflow → Run workflow). These CI
+workflows build images but never push them, and use no secrets and no GCP.
+
+**Continuous deployment** (`deploy.yml`, details in [`docs/deploy.md`](deploy.md)) runs on every
+push to `main`, after CI:
+
+1. `ci-gate` waits for this commit's runs of the workflows above and stops unless all of them
+   passed. Branch protection cannot enforce this, because the repository is private on a free
+   account.
+2. It builds and pushes only the images the merge changed, tagged with the commit, logging in to
+   GCP without a key (Workload Identity Federation).
+3. It rolls them out to GKE, waits for the rollout, and runs `tests/deployed` against the live
+   app. If the rollout or a test fails, it rolls back with `kubectl rollout undo`.
 
 **How `system.yml` is kept fast.** Building its four images (preprocess, scorer, api_service,
 frontend) from scratch took about 3 of its 5–6 minutes, because every run downloaded torch and
@@ -195,7 +233,7 @@ Limits of the layer cache:
   Run workflow, with "no-cache" ticked. That run saves fresh layers to the cache.
 
 **What fails the pipeline:** a ruff, ESLint or Prettier error; any failing test; coverage
-below 50% (`--cov-fail-under=50` in `api.yml` and `pipeline.yml`); a TypeScript or Vite build
+below 70% (`--cov-fail-under=70` in `api.yml` and `pipeline.yml`); a TypeScript or Vite build
 error; a Docker image that does not build; the model server not serving its model; the app
 not becoming healthy in `system.yml`.
 
