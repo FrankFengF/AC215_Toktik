@@ -8,7 +8,7 @@ Teammate onboarding guide: shared separately in the team chat (not tracked in th
 | Resource | Value | Purpose |
 |---|---|---|
 | GCP project | `scriptcue-ac215` (org `frankfeng1202-org`) | Everything below lives here |
-| Billing | Free-trial billing account, budget alerts at $50/$100/$200/$250 | Credits; trial expires ~2026-12-09 |
+| Billing | Free-trial billing account until 2026-12-09, then the Billing Account for Education (course credit) | Credits; the trial credit expired 2026-12-09 |
 | Region / zone | `us-central1` / `us-central1-a` | Widest GPU availability |
 | GCS bucket | `gs://scriptcue-ac215` (uniform bucket-level access) | Versioned data, models, eval reports |
 | Artifact Registry | `us-central1-docker.pkg.dev/scriptcue-ac215/scriptcue` | Docker images for Vertex AI / Cloud Run |
@@ -97,5 +97,8 @@ publish a new version: README, "Data versioning".
 - Stop the VM when nobody uses it (check `who` first — it is shared):
   `gcloud compute instances stop scriptcue-dev --zone=us-central1-a`
 - Running e2-standard-4 ≈ $0.13/h; a stopped VM still pays for its 100 GB disk.
-- GPU: not available on the free trial. Upgrade the billing account and request
-  `NVIDIA_L4_GPUS` (us-central1) + `GPUS_ALL_REGIONS` ≥ 1 before MS3 (~10/20).
+- GPU: billing was upgraded and Compute Engine and Vertex training L4 quota granted
+  (2026-10-26); the Cloud Run L4 request was denied (2026-11-10), so serving runs on CPU.
+- After the course: `make k8s-down` deletes the GKE cluster, and
+  `gcloud run services delete scriptcue-web scriptcue-api scriptcue-model --region us-central1`
+  removes the Cloud Run services. The bucket keeps the data and models.
