@@ -61,8 +61,9 @@ value in the run's Metrics panel.
   - Either step is skipped when its service, cluster or deployment does not exist.
 - `GET /v1/models` reports `scorer: production`; `PROMOTED_FROM` (and the Cloud Run revision
   label) say which run it is.
-- The generator (SFT) is not part of this workflow: it trains on a Colab A100 (the project has
-  no A100 quota) and is deployed by hand (docs/deploy.md).
+- The generator is not part of this workflow. The served model is zero-shot
+  `qwen3.5:2b-q4_K_M` (decisions.md 2026-12-06); the SFT model trains on a Colab A100 (the
+  project has no A100 quota) and would be deployed by hand (docs/deploy.md).
 
 Rollback to the previous scorer, e.g. `v1-vertex`:
 
