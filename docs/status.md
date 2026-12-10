@@ -293,15 +293,23 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
       (`make k8s-load`): 1 pod 4.5 req/s, median 3.5 s; 5 pods by hand (`make k8s-scale`) 12.2 req/s,
       median 1.1 s. Plus an autoscaler (`k8s/overlays/gke/hpa.yaml`, 1–5 pods at 60% CPU): 1 → 5
       pods in 2 min under load, back to 1 2.5 min after it. Commands, logs, chart: `docs/ms5/scaling/`
-- [ ] M5.4 CI/CD (coverage ≥ 70%)
-  - [ ] Unit tests in every container and integration tests over the API on every pull request —
-        mostly in place since M4.5: one workflow per component, plus `system.yml` on every PR;
-        `model_server` has a smoke test, not unit tests
-  - [ ] Deploy to the cluster on merge to `main`. GitHub Actions needs a keyless identity in GCP
-        (Workload Identity Federation), since we use no service-account key files
-  - [ ] Line coverage ≥ 70% for API and backend code, enforced in CI (today `--cov-fail-under=50`;
-        `api_service` 99%, pipeline packages 71% at M4.5)
-  - [ ] Document which functions and modules lack tests (`docs/testing.md`)
+- [x] M5.4 CI/CD (coverage ≥ 70%) — 2026-12-09, Frank (CD), Nate (k8s CI, system CI cache, CD
+      page wait); `docs/testing.md` section 5, `docs/deploy.md` "Continuous deployment"
+  - [x] Unit tests in every container and integration tests over the API on every pull request —
+        one workflow per component (`api`, `pipeline`, `frontend`, `model_server`, `k8s`), plus
+        `system.yml` on every PR; `model_server` has a smoke test, not unit tests
+  - [x] Deploy to the cluster on merge to `main` — 2026-12-08: `deploy.yml` (PRs #58, #61):
+        `ci-gate` waits for the commit's CI runs (branch protection is not enforced on a private
+        repository of a free account), builds only the changed images, rolls out to GKE, runs
+        `tests/deployed` against the Ingress and rolls back on failure. Keyless login: Workload
+        Identity Federation (pool `github`, provider `github-repo`, only this repository) as
+        `github-deployer`. First rollout 2026-12-08 (`3e61e42`): new API pod, scorer `v1-vertex`
+        loaded, no rollback
+  - [x] Line coverage ≥ 70% for API and backend code, enforced in CI — `--cov-fail-under=70` in
+        `api.yml` and `pipeline.yml` (2026-12-06); `api_service` 99%, pipeline packages 71%
+  - [x] Document which functions and modules lack tests — `docs/testing.md` section 3, "What is
+        not tested, and why": the GPU training scripts and one-off research scripts, each with
+        what checks it instead
 - [ ] M5.5 Auto-retrain & gate
   - [ ] Preprocess, training and evaluation in one pipeline — in place since M3.6 (Vertex AI
         pipeline; gate: test `rand_pair` ≥ 0.55 and `wc_pair` ≥ 0.5)
