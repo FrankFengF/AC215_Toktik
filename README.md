@@ -8,7 +8,7 @@ optimize (likes, comments or shares). ScriptCue writes three short-video scripts
 (hook, storyboard scenes with voiceover and on-screen text, call to action, hashtags), scores each
 one with an engagement model trained on 8,919 real TikTok videos, and returns them best first.
 
-**Live app:** http://34.8.220.108 (GKE). API docs: http://34.8.220.108/docs.
+**Live app:** https://scriptcue.duckdns.org (GKE). API docs: https://scriptcue.duckdns.org/docs.
 One generation takes 1–2 minutes, because the model runs on CPU (see [Known issues](#known-issues-and-limitations)).
 
 ## Contents
@@ -30,7 +30,7 @@ One generation takes 1–2 minutes, because the model runs on CPU (see [Known is
 
 | MS5 requirement | Where |
 |---|---|
-| Kubernetes deployment (GKE) | [Deployment](#deployment), [k8s/](k8s/), [docs/deploy.md](docs/deploy.md) "Kubernetes on GKE"; live at http://34.8.220.108 |
+| Kubernetes deployment (GKE) | [Deployment](#deployment), [k8s/](k8s/), [docs/deploy.md](docs/deploy.md) "Kubernetes on GKE"; live at https://scriptcue.duckdns.org |
 | Scaling demo: scale the API up and down, with logs | [docs/ms5/scaling/](docs/ms5/scaling/) (commands, logs, chart): 1 pod 4.5 req/s → 5 pods 12.2 req/s, plus an autoscaler (1–5 pods) |
 | CI: unit and integration tests in every component on every pull request | [.github/workflows/](.github/workflows/), [docs/testing.md](docs/testing.md) §5 |
 | CD: deploy to the cluster on every merge to `main` | [.github/workflows/deploy.yml](.github/workflows/deploy.yml): CI gate → build → roll out → smoke test → roll back on failure; [docs/deploy.md](docs/deploy.md) "Continuous deployment" |
@@ -42,7 +42,7 @@ One generation takes 1–2 minutes, because the model runs on CPU (see [Known is
 
 ```
                         GKE Autopilot (namespace scriptcue)
-browser ──> Ingress (static IP 34.8.220.108)
+browser ──> Ingress (https://scriptcue.duckdns.org, static IP 34.8.220.108)
               ├── /           ──> web          nginx + React app
               └── /v1, /docs  ──> api-service  FastAPI + engagement scorer, 1–5 pods (autoscaler)
                                      │  ID token (Workload Identity)
@@ -203,8 +203,8 @@ The data and models in `gs://scriptcue-ac215` stay.
 
 ### In the browser
 
-1. Open http://34.8.220.108 and complete the sentence: *"A 30-second, playful video about
-   [product] for [audience], ranked by shares."* Length, tone and metric are menus.
+1. Open https://scriptcue.duckdns.org and complete the sentence: *"A 30-second, playful video
+   about [product] for [audience], ranked by shares."* Length, tone and metric are menus.
 2. Press generate. A card shows progress while three scripts are written and scored (1–2 minutes).
 3. Read the best script first: hook, scenes (shot, voiceover, on-screen text), CTA, hashtags,
    and its score with the percentile per metric. Switch between versions A, B and C. If
@@ -217,7 +217,7 @@ Screenshots of every state: [docs/ms4/screenshots/](docs/ms4/screenshots/), e.g.
 ### Through the API
 
 ```bash
-API=http://34.8.220.108
+API=https://scriptcue.duckdns.org
 curl $API/health          # {"status":"ok","model":"qwen3.5:2b-q4_K_M","model_ready":true,"scorer":"production"}
 curl $API/v1/models       # model, candidates per brief, scorer metrics, git commit
 
@@ -263,7 +263,7 @@ curl -X POST $API/v1/generate -H "Content-Type: application/json" -d '{
 toward the metric you chose. To score your own script, send it to `POST /v1/score` as
 `{"script": {...}, "optimize_for": "shares"}`. A brief with blocked words gets a 422 that names
 the field; more than 10 generations a minute from one IP get a 429. All fields:
-http://34.8.220.108/docs and [src/api_service/README.md](src/api_service/README.md).
+https://scriptcue.duckdns.org/docs and [src/api_service/README.md](src/api_service/README.md).
 
 ### Locally
 
@@ -306,9 +306,11 @@ Strategy, tools, coverage per module and what is deliberately not tested:
   less varied ones, so the zero-shot model is served; the SFT model is kept and can be switched
   in (`config/pipeline.yaml` lists the three values). DPO learned a shortcut in our pair
   construction and is a negative result ([docs/experiments.md](docs/experiments.md) §12).
-- **No HTTPS and no accounts on the GKE address.** It is a bare IP over HTTP; anyone with the
-  link can use it. Cost is guarded only by the per-IP rate limit (10 generations a minute, counted
-  per pod).
+- **No accounts on the GKE address.** Anyone with the link can use it; cost is guarded only by the
+  per-IP rate limit (10 generations a minute, counted per pod).
+- **The https name depends on DuckDNS**, a free service whose record we set by hand. If it is down
+  or the static IP changes, https://scriptcue.duckdns.org stops resolving; plain http on the
+  static IP keeps working.
 - **The content filter is a word list.** It can refuse legitimate briefs ("safe sex" campaigns)
   and miss paraphrases.
 - **History is per browser** (localStorage); there is no server-side storage of briefs or scripts.
@@ -673,8 +675,8 @@ to the web pods, so the page calls the API on its own origin. The model server s
 Cloud Run service, called with the `scriptcue-api` service account's ID token through Workload
 Identity. An autoscaler keeps the API between 1 and 5 pods by CPU. The same manifests run on a
 local kind cluster. Address: **https://scriptcue.duckdns.org** (a free DuckDNS name with a
-Google-managed certificate; http on the static IP works too). Details, costs and troubleshooting: [docs/deploy.md](docs/deploy.md)
-"Kubernetes on GKE"; the scaling demo with its measurements: [docs/ms5/scaling/](docs/ms5/scaling/).
+Google-managed certificate; http on the static IP works too). Details, costs and
+troubleshooting: [docs/deploy.md](docs/deploy.md) "Kubernetes on GKE"; the scaling demo with its measurements: [docs/ms5/scaling/](docs/ms5/scaling/).
 
 ```bash
 make k8s-cluster                         # first time: cluster, static IP, kubectl context (~10 min)
