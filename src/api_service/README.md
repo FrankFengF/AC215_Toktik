@@ -28,8 +28,9 @@ The request log records categories only, never the text: `content_blocked` for a
 
 - `model_client.py`: where scripts come from. `MODEL_MODE=mock` (default) returns sample output:
   templates filled from the brief (tone, length and optimize-for each change it); `local` asks
-  Ollama on the host (`OLLAMA_URL`, `OLLAMA_MODEL`, default `serving.model`: the SFT model, which
-  `make local-model` creates from its GGUF); `remote` asks the model_server on Cloud Run
+  Ollama on the host (`OLLAMA_URL`, `OLLAMA_MODEL`, default `serving.model`: the zero-shot
+  `qwen3.5:2b-q4_K_M` that is served, which `make local-model` pulls; with `serving.model_gguf` set
+  it creates the SFT model from its GGUF instead); `remote` asks the model_server on Cloud Run
   (`src/model_server/`, model `serving.model`), sending a Google ID token for `MODEL_SERVER_URL`
   and retrying Cloud Run's 429 / 500 / 503 twice. local and remote share everything else: the
   prompt of `serving.prompt_version` (v2 = `shared/prompt_template.py`, the SFT model's training

@@ -311,20 +311,27 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
   - [x] Document which functions and modules lack tests — `docs/testing.md` section 3, "What is
         not tested, and why": the GPU training scripts and one-off research scripts, each with
         what checks it instead
-- [ ] M5.5 Auto-retrain & gate
-  - [ ] Preprocess, training and evaluation in one pipeline — in place since M3.6 (Vertex AI
+- [x] M5.5 Auto-retrain & gate — 2026-12-10, Krystal (PR #56); `docs/retrain.md`
+  - [x] Preprocess, training and evaluation in one pipeline — in place since M3.6 (Vertex AI
         pipeline; gate: test `rand_pair` ≥ 0.55 and `wc_pair` ≥ 0.5)
-  - [ ] Retrain and deploy automatically when the data or the code changes, deploying only a model
-        that passes the gate. Today the pipeline is started by hand and a pass deploys nothing
-  - [ ] Document the metrics and thresholds (README)
-- [ ] M5.6 Final README — prerequisites and setup, deployment, usage with examples, known issues
-      and limitations; `main` is the submitted branch
+  - [x] Retrain and deploy automatically when the data or the code changes, deploying only a model
+        that passes the gate — `.github/workflows/retrain.yml`: new `data/raw/*.dvc` or training
+        code on `main` runs the pipeline; a pass copies the run to `scorer/production/` and
+        restarts the API on Cloud Run and GKE. First automatic run `pipeline-20261210-015706`
+        (`8bf6d16`): test `rand_pair` 0.612, `wc_pair` 0.602, promoted; the live API reports
+        `scorer: production`
+  - [x] Document the metrics and thresholds — README "Retraining the scorer", `docs/retrain.md`
+- [x] M5.6 Final README — 2026-12-10: README rewritten for the final submission: MS5
+      deliverables, how it works, prerequisites, setup, deployment (CD, first-time setup, by
+      hand, retraining, teardown), usage with a real API response, testing, known issues and
+      limitations; earlier milestones under "Milestone history". `main` is the submitted branch
 - [ ] M5.7 6-min video — MP4, at least 720p: problem and solution, technical architecture and key
       components, live demo, challenges and how we solved them
 - [ ] M5.8 Medium blog — 600–800 words for a general audience (problem, solution, technical
       approach, impact), with visuals or diagrams
 - [ ] M5.9 Showcase prep — 12/14, a one-hour booth slot. The app must be fully working on GCP at a
-      public URL, with a QR code that links to it. GCP billing must be upgraded before the free
-      trial ends (~2026-12-09, decisions 2026-10-12), or the app goes down before the Showcase
+      public URL, with a QR code that links to it. Billing moved to the Billing Account for
+      Education on 2026-12-09 (the free-trial credit expired), so the app stays up; warm the
+      model server before the booth slot
 - [ ] M5.10 Submission — repository link, video (MP4), blog link and the self and peer review forms
       through the course portal by 12/15 22:00 ET; no late submissions

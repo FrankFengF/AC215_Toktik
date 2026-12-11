@@ -1,117 +1,331 @@
 # ScriptCue
 
-**Engagement-guided short-form video script generation** — AC215 Fall 2026 team project
+**Engagement-guided short-form video script generation**: AC215 Fall 2026 team project
 (Frank Feng, Kaiyuan Huang, Nate Hu, Krystal Qiu).
 
-A user enters a campaign brief (product, audience, tone, length, metric to optimize). ScriptCue
-returns a structured short-video script: hook, storyboard scenes, voiceover, on-screen text, CTA and
-estimated duration. We build preference pairs from historical TikTok engagement
-([Shofo/shofo-tiktok-general-small](https://huggingface.co/datasets/Shofo/shofo-tiktok-general-small))
-and fine-tune an open-source LLM (Qwen2.5-1.5B-Instruct) with SFT → DPO.
+A user describes a campaign in one sentence: product, audience, tone, length and the metric to
+optimize (likes, comments or shares). ScriptCue writes three short-video scripts with an open LLM
+(hook, storyboard scenes with voiceover and on-screen text, call to action, hashtags), scores each
+one with an engagement model trained on 8,919 real TikTok videos, and returns them best first.
 
-## Milestone 4 deliverables
+**Live app:** http://34.8.220.108 (GKE). API docs: http://34.8.220.108/docs.
+One generation takes 1–2 minutes, because the model runs on CPU (see [Known issues](#known-issues-and-limitations)).
 
-| MS4 requirement | Where |
+## Contents
+
+- [Milestone 5 deliverables](#milestone-5-deliverables)
+- [How it works](#how-it-works)
+- [Repository layout](#repository-layout)
+- [Prerequisites](#prerequisites)
+- [Setup](#setup)
+- [Deployment](#deployment)
+- [Usage and examples](#usage-and-examples)
+- [Testing and CI/CD](#testing-and-cicd)
+- [Known issues and limitations](#known-issues-and-limitations)
+- [Technical reference](#technical-reference): data versioning, data pipeline, app, cloud training,
+  Vertex AI pipeline, Cloud Run serving, Kubernetes
+- [Milestone history](#milestone-history) (MS2–MS4 deliverables) and [References](#references)
+
+## Milestone 5 deliverables
+
+| MS5 requirement | Where |
 |---|---|
-| Application design document: UI mockups and user flow, solution and technical architecture, data flow, sequence diagram, API contract, code organization | [docs/design/design_doc.md](docs/design/design_doc.md) |
-| Frontend and API, containerized, one command | `make app` → frontend http://localhost:3000, API http://localhost:9000 (OpenAPI at `/docs`); [App](#app-m213), [src/frontend/README.md](src/frontend/README.md), [src/api_service/README.md](src/api_service/README.md); screenshots [docs/ms4/screenshots/](docs/ms4/screenshots/) |
-| CI (GitHub Actions): build, lint and tests on every push and pull request, each component on its own | [.github/workflows/](.github/workflows/) (`api`, `pipeline`, `model_server`, `frontend`, `system`); what runs when: [docs/testing.md §5](docs/testing.md#5-continuous-integration) |
-| Unit, integration and system tests; coverage ≥ 50% on the API and backend, reported in CI | [tests/unit/](tests/unit/), [tests/integration/](tests/integration/), [tests/system/](tests/system/), [src/frontend/tests/](src/frontend/tests/); coverage in each CI run's job summary ([docs/testing.md §3](docs/testing.md#3-coverage)) |
-| Test documentation: strategy, tools, running the tests by hand | [docs/testing.md](docs/testing.md) |
+| Kubernetes deployment (GKE) | [Deployment](#deployment), [k8s/](k8s/), [docs/deploy.md](docs/deploy.md) "Kubernetes on GKE"; live at http://34.8.220.108 |
+| Scaling demo: scale the API up and down, with logs | [docs/ms5/scaling/](docs/ms5/scaling/) (commands, logs, chart): 1 pod 4.5 req/s → 5 pods 12.2 req/s, plus an autoscaler (1–5 pods) |
+| CI: unit and integration tests in every component on every pull request | [.github/workflows/](.github/workflows/), [docs/testing.md](docs/testing.md) §5 |
+| CD: deploy to the cluster on every merge to `main` | [.github/workflows/deploy.yml](.github/workflows/deploy.yml): CI gate → build → roll out → smoke test → roll back on failure; [docs/deploy.md](docs/deploy.md) "Continuous deployment" |
+| Line coverage ≥ 70%, enforced in CI; untested code documented | `--cov-fail-under=70` in `api.yml` and `pipeline.yml` (API 99%, pipeline 71%); [docs/testing.md](docs/testing.md) §3 "What is not tested, and why" |
+| ML workflow: retrain on new data or code, deploy only a model that passes the gate | [.github/workflows/retrain.yml](.github/workflows/retrain.yml), [docs/retrain.md](docs/retrain.md); thresholds below in [Deployment](#retraining-the-scorer) |
+| README: prerequisites, setup, deployment, usage, known issues | This file |
 
-## Milestone 3 deliverables
+## How it works
 
-Changes since Milestone 2, by MS3 requirement. Rows marked *in progress* are not done yet.
+```
+                        GKE Autopilot (namespace scriptcue)
+browser ──> Ingress (static IP 34.8.220.108)
+              ├── /           ──> web          nginx + React app
+              └── /v1, /docs  ──> api-service  FastAPI + engagement scorer, 1–5 pods (autoscaler)
+                                     │  ID token (Workload Identity)
+                                     ▼
+                              scriptcue-model  private Cloud Run: Ollama, Qwen3.5-2B 4-bit, 8 vCPU
 
-| MS3 requirement | What changed since MS2 | Where |
+Cloud Storage gs://scriptcue-ac215   data (DVC), scorer models (scorer/production/ is served)
+Vertex AI Pipelines                  preprocess → train scorer (W&B) → evaluate gate
+Artifact Registry                    one image per component, tagged with the git commit
+GitHub Actions                       CI on every PR; deploy.yml and retrain.yml on main
+```
+
+| Component | What it does | Code |
 |---|---|---|
-| 1. Experiment tracking (W&B) and serverless training on Vertex AI | Final scorer (TF-IDF + frozen MiniLM ridge) trained as a Vertex AI custom job; config, metrics, the 14-config comparison table and the model are logged to W&B | [Cloud training](#cloud-training-m33), [config/vertex_scorer.yaml](config/vertex_scorer.yaml), [src/scorer/tracking.py](src/scorer/tracking.py); screenshots [docs/ms3/screenshots/](docs/ms3/screenshots/); W&B project [scriptcue-scorer](https://forge.coreweave.com/wandb/krystalqjx-harvard-university/scriptcue-scorer) (team-only) |
-| 2. Serverless deployment (Cloud Run) | Three Cloud Run services: the public app and API, and a private model server (Ollama, zero-shot Qwen3.5-2B 4-bit) called with the API's own identity token. Each brief: 3 candidates generated on CPU (8 vCPU), scored and returned best first (5 → best 3 once a GPU is available). Least-privilege service accounts, a per-IP rate limit, smoke tests against the live URLs (9/9) | [Serving on Cloud Run](#serving-on-cloud-run-m37m39), [docs/deploy.md](docs/deploy.md), [src/model_server/](src/model_server/), [Makefile](Makefile); app https://scriptcue-web-389187412016.us-central1.run.app; screenshot [docs/ms3/screenshots/cloud_run_services.jpg](docs/ms3/screenshots/cloud_run_services.jpg) |
-| 3. ML workflow on Vertex AI Pipelines | New pipeline: preprocess → train scorer → evaluate gate, from the raw data in GCS | [Vertex AI pipeline](#vertex-ai-pipeline-m36), [src/workflow/](src/workflow/) |
-| 4. Production monitoring | One structured log line per API request (valid candidates, JSON failures, decode speed, model and scoring time, best score, rate limiting), 8 log-based metrics and a 12-tile Cloud Monitoring dashboard next to Cloud Run's own metrics (instances, billable time, GPU, cold starts), all kept as files | [docs/monitoring.md](docs/monitoring.md), [config/monitoring/](config/monitoring/), [src/api_service/request_log.py](src/api_service/request_log.py); screenshots [dashboard](docs/ms3/screenshots/monitoring_dashboard.jpg), [logs](docs/ms3/screenshots/monitoring_logs.jpg) |
-| 5. Working API: documentation and tests | Tests: integration test of preprocess → train → score, unit tests for scorer inputs and W&B tracking; coverage of preprocess 99%, scorer training 95%, scoring 94% (`make coverage`). API: OpenAPI docs served at `/docs`, endpoint reference, unit tests of the new endpoints, the remote model client, the rate limit and the request log, and smoke tests of the deployment | [tests/integration/test_pipeline_stages.py](tests/integration/test_pipeline_stages.py), [tests/unit/test_scorer_helpers.py](tests/unit/test_scorer_helpers.py), [Makefile](Makefile); API: [src/api_service/README.md](src/api_service/README.md), https://scriptcue-api-389187412016.us-central1.run.app/docs (screenshot [docs/ms3/screenshots/api_docs.jpg](docs/ms3/screenshots/api_docs.jpg)), [tests/unit/](tests/unit/), [tests/deployed/](tests/deployed/) |
+| Data pipeline | Hugging Face TikTok metadata (57,960 rows, pinned revision) → 34,525 cleaned videos → 8,919 with transcripts, versioned with DVC | [src/data_ingestion/](src/data_ingestion/), [src/preprocess/](src/preprocess/) |
+| Engagement scorer | TF-IDF + frozen MiniLM embeddings → ridge regression; predicts likes, comments and shares per view relative to the creator; picks the more engaging of two test videos 61% of the time (chance 50%) | [src/scorer/](src/scorer/) |
+| Generator | Qwen3.5-2B (4-bit, Ollama), zero-shot, three candidates per brief, each decoded under the `Script` JSON schema | [src/model_server/](src/model_server/), [src/api_service/model_client.py](src/api_service/model_client.py) |
+| Fine-tuning (research) | 5,890 brief → script pairs (Qwen3-14B on Harvard FASRC), SFT and DPO of Qwen3.5-2B; not served, see [Known issues](#known-issues-and-limitations) | [src/brief_builder/](src/brief_builder/), [src/preference_builder/](src/preference_builder/), [src/trainer/](src/trainer/) |
+| API | `POST /v1/generate`, `POST /v1/score`, `GET /v1/models`, `GET /health`; content filter, per-IP rate limit, structured request logs | [src/api_service/](src/api_service/) |
+| Frontend | One-sentence brief, live progress, three ranked scripts with their scores, history | [src/frontend/](src/frontend/) |
+| ML workflow | Vertex AI pipeline with a quality gate, run automatically on new data or code | [src/workflow/](src/workflow/), [docs/retrain.md](docs/retrain.md) |
 
-Other MS3 changes: the final scorer model and its composite metric ([src/scorer/README.md](src/scorer/README.md);
-why this model was chosen: [docs/ms3/scorer_selection.md](docs/ms3/scorer_selection.md);
-the research runs are in W&B project `scriptcue-scorer`, screenshots
-[runs](docs/ms3/screenshots/wandb_research_runs.png),
-[trade-off plot](docs/ms3/screenshots/wandb_research_tradeoff.png),
-[comparison table](docs/ms3/screenshots/wandb_research_summary_table.png)), the brief generator (below), and the
-decisions behind the re-scoped plan ([docs/decisions.md](docs/decisions.md)).
-
-### Brief generator: Harvard HPC and a content filter
-
-brief_builder turns real videos into the `(Brief, Script)` pairs the generator will be
-fine-tuned on (SFT). Two changes since MS2:
-
-- **Generated on Harvard HPC, not only Gemini.** Vertex AI Gemini access for the project was
-  restricted twice (2026-10-23 and 2026-11-03), most likely because of caption content. The
-  stage gained a `local` backend (same prompt and response schema, any OpenAI-compatible
-  server), and 5,665 of the 5,890 briefs in `briefs/v1` were written by `Qwen/Qwen3-14B` on
-  vLLM, one A100 80 GB on the **Harvard FASRC Cannon cluster** (Slurm job
-  `src/brief_builder/cluster/run_briefs.sbatch`, ~80 min, no GCP cost). The other 225 are the
-  Gemini rows written before the restriction; every row records which model wrote it.
-  Setup, the exact job, what went wrong and how the data moves to and from the cluster:
-  [src/brief_builder/cluster/README.md](src/brief_builder/cluster/README.md).
-- **A content filter before any text is sent to a model.** `shared/content_filter.py`
-  screens each video's caption, hashtags and transcript before sampling: a video that hits a
-  blocking category (sexual, hate, extremism, self-harm, hard drugs) is skipped and never
-  sent to Gemini or any other generator, and emails, phone numbers, URLs and @handles are
-  masked in what is sent. Skipped videos are listed in `briefs/<version>/filtered.jsonl`
-  (category only, never the words). `POST /v1/generate` uses a stricter scope of the same
-  filter (config `content_filter.api`): it also refuses swearing and suggestive words ("sex",
-  "nsfw", ...), and it screens every script the model writes, dropping those that hit (422 if
-  all do). All of this is live since API revision `scriptcue-api-00008` (`4f7dade`,
-  2026-11-28). On v1 it would skip 193 of 8,919 modeling rows, so
-  the next brief run writes `briefs/v2`. Details: [src/brief_builder/README.md](src/brief_builder/README.md#content-filter-what-is-screened-before-anything-is-sent-to-the-llm),
-  [docs/decisions.md](docs/decisions.md) (2026-11-11); tests:
-  [tests/unit/test_content_filter.py](tests/unit/test_content_filter.py).
-
-## Milestone 2 deliverables
-
-| Deliverable | Where |
-|---|---|
-| Slides | [docs/ms2/slides/ScriptCue_MS2.pdf](docs/ms2/slides/ScriptCue_MS2.pdf) |
-| Virtual environment: setup docs and screenshots of the running VM | [docs/setup.md](docs/setup.md), [docs/ms2/screenshots/Running-vm.png](docs/ms2/screenshots/Running-vm.png), [docs/ms2/screenshots/vm_docker_ps.png](docs/ms2/screenshots/vm_docker_ps.png) |
-| One container per component: `Dockerfile` + `pyproject.toml` / `uv.lock` (frontend: `package.json`) | [src/data_ingestion/](src/data_ingestion/), [src/preprocess/](src/preprocess/), [src/scorer/](src/scorer/), [src/api_service/](src/api_service/), [src/frontend/](src/frontend/) |
-| One-command pipeline | [Makefile](Makefile) (`make pipeline`, `make run`), [docker-compose.yml](docker-compose.yml); run instructions in [Data pipeline](#data-pipeline-m25m26-m29) below |
-| Data versioning (which data version each container uses) | [Data versioning](#data-versioning) below, `data/*.dvc` |
-| Logs from end-to-end runs | [docs/ms2/logs/](docs/ms2/logs/) (clean-VM run: `pipeline_run_2026-10-20.log`, `make_run_2026-10-20.log`; full v1 data: `data_ingestion_v1.log`, `preprocess_v1.log`), [docs/ms2/scorer/train_run.log](docs/ms2/scorer/train_run.log) |
-| Sample input → output | [docs/ms2/sample_io/api_generate.json](docs/ms2/sample_io/api_generate.json) (brief → three scored scripts) |
-| Ingestion and preprocessing | [src/data_ingestion/README.md](src/data_ingestion/README.md), [src/preprocess/README.md](src/preprocess/README.md) |
-| EDA (rate distributions, creator effect) | [notebooks/01_eda.ipynb](notebooks/01_eda.ipynb), figures in [docs/ms2/eda/](docs/ms2/eda/) |
-| Baseline reward model: datasets, hyperparameters, model versions | [src/scorer/README.md](src/scorer/README.md), results in [docs/ms2/scorer/](docs/ms2/scorer/) |
-| Experiment log and next iteration | [docs/experiments.md](docs/experiments.md) |
-| App: wireframe and working skeleton | [docs/design/wireframe/](docs/design/wireframe/), [docs/ms2/app_design.md](docs/ms2/app_design.md), screenshots `docs/ms2/screenshots/app_*.png`; run with `make app` |
-| Design decisions | [docs/decisions.md](docs/decisions.md) |
+Design document (UI flow, architecture, data flow, sequence diagram, API contract):
+[docs/design/design_doc.md](docs/design/design_doc.md). Every non-obvious choice is dated in
+[docs/decisions.md](docs/decisions.md); experiments and results in [docs/experiments.md](docs/experiments.md).
 
 ## Repository layout
 
 ```
-config/pipeline.yaml   thresholds, model names, hyperparameters
-src/shared/            schemas (Brief/Script/PreferencePair/Manifest), io_utils, manifest
-src/<component>/       one container per pipeline stage / service (Dockerfile + pyproject.toml + uv.lock)
-src/workflow/          Vertex AI pipeline definition (M3.6); compiles and submits, not a container
-src/model_server/      Ollama image with the model baked in (M3.7), deployed as a private Cloud Run service
-config/monitoring/     log-based metrics and the Cloud Monitoring dashboard (M3.9)
-k8s/                   Kubernetes manifests for web + API (M5.2): base/, overlays/kind (local), overlays/gke;
-                       load/score.json (the scaling demo's request)
-tests/                 unit / integration / system; deployed/ = smoke tests against the live services
-docs/                  setup, status, decisions, experiments, per-milestone evidence; plan PDFs in docs/plan/
+config/pipeline.yaml   one config for every stage: thresholds, model names, serving sizes, gate
+src/shared/            schemas (Brief / Script / ...), io_utils, manifest, content filter
+src/<component>/       one container per stage or service (Dockerfile + pyproject.toml + uv.lock)
+src/workflow/          Vertex AI pipeline definition; compiles and submits, not a container
+src/model_server/      Ollama image with the model baked in, deployed as a private Cloud Run service
+k8s/                   Kubernetes manifests (kustomize): base/, overlays/kind (local), overlays/gke
+config/monitoring/     log-based metrics and the Cloud Monitoring dashboard
+.github/workflows/     CI per component, system tests, k8s checks, deploy.yml (CD), retrain.yml
+tests/                 unit / integration / system; deployed/ = smoke tests against the live app
+notebooks/             EDA, Colab training notebooks (SFT / DPO)
+docs/                  setup, deploy, testing, retrain, monitoring, decisions, experiments,
+                       per-milestone evidence (docs/ms2 … docs/ms5)
 ```
 
-## Getting started
+## Prerequisites
 
-- Cloud + VM setup and new-member onboarding: [docs/setup.md](docs/setup.md)
-- Local dev environment:
+**To run it locally**
+
+- Git, Docker with Compose v2, GNU Make (on Windows: WSL 2 or Git Bash)
+- [uv](https://docs.astral.sh/uv/) (installs Python 3.11 for you)
+- Optional: Node.js 24 (frontend dev server and tests), [Ollama](https://ollama.com) (a real model
+  on your machine, `MODEL_MODE=local`), kind + kubectl (the Kubernetes manifests locally)
+
+**To deploy or train in the cloud**
+
+- Google Cloud SDK (`gcloud`) with `kubectl` and `gke-gcloud-auth-plugin`
+  (`gcloud components install kubectl gke-gcloud-auth-plugin`)
+- Access to GCP project `scriptcue-ac215`: Editor for deploys, Owner for the one-time IAM targets
+  (`make deploy-setup`, `make k8s-iam`, `make cd-setup`). Team onboarding: [docs/setup.md](docs/setup.md)
+- An amd64 machine to build the model and API images (the shared VM `scriptcue-dev`; Apple
+  silicon builds them slowly under emulation). The CD workflow builds them on GitHub's runners
+- A W&B API key in Secret Manager (`wandb-api-key`) for training runs
+- ApacheBench (`ab`) for the load test of the scaling demo; it ships with macOS
+
+## Setup
 
 ```bash
-cp .env.example .env
-uv sync
-uv run pytest -q
+git clone https://github.com/FrankFengF/AC215_Toktik.git && cd AC215_Toktik
+cp .env.example .env          # defaults: local storage, mock generator
+uv sync                       # Python dev environment
+uv run pytest -q              # unit and integration tests, about a minute
 ```
 
-## Data versioning
+Get the data and the served scorer without re-running the pipeline (laptop: run
+`gcloud auth application-default login` once first):
+
+```bash
+uv run dvc pull data/raw/sample.dvc data/processed/sample.dvc   # small sample, for tests
+uv run dvc pull                                                 # everything tracked (v1 + sample)
+```
+
+Or rebuild them: `make pipeline-sample` (500 rows, a few minutes) or `make pipeline` (full v1).
+Details: [Data versioning](#data-versioning) and [Data pipeline](#data-pipeline-m25m26-m29).
+
+## Deployment
+
+### Automatic: every merge to `main`
+
+Nothing to run by hand. [.github/workflows/deploy.yml](.github/workflows/deploy.yml):
+
+1. **CI gate**: waits until every CI workflow of the same commit has passed.
+2. **Build**: rebuilds only the images whose code changed (API, web, model server), tagged with
+   the commit, and pushes them to Artifact Registry.
+3. **Roll out**: renders `k8s/overlays/gke` with the new tags and runs `kubectl apply -k`, then
+   waits for the rollout.
+4. **Smoke test**: `tests/deployed/` against the live address (page, `/health`, scorer loaded,
+   model ready).
+5. **Roll back** to the previous revision of every deployment it changed, if any step fails.
+
+Login is keyless (Workload Identity Federation, only this repository). The run summary lists
+the images, the revision and the address. *Actions > deploy > Run workflow* runs it by hand.
+
+### First-time setup of a new project
+
+In this order (each step is idempotent; details in [docs/deploy.md](docs/deploy.md)):
+
+```bash
+make push-model push-api GIT_COMMIT=$(git rev-parse --short HEAD)  # amd64 machine
+make deploy-model          # private model server on Cloud Run
+make deploy-setup          # service accounts and IAM (owner, once)
+make k8s-cluster           # GKE Autopilot cluster + static IP, about 10 minutes
+make k8s-iam               # image pulls + Workload Identity for the pods (owner, once)
+make k8s-push-web k8s-deploy
+make cd-setup              # GitHub Actions deploy account + keyless login (owner, once)
+make monitoring-setup      # log-based metrics + dashboard (docs/monitoring.md)
+```
+
+Then add the two values `make cd-setup` prints as GitHub repository variables
+(`GCP_WIF_PROVIDER`, `GCP_DEPLOY_SA`). From then on, merges deploy themselves.
+
+### By hand
+
+```bash
+make push-api k8s-push-web k8s-deploy   # build this commit's images, apply k8s/
+make k8s-status                         # pods, services, ingress, autoscaler
+make k8s-scale N=5                      # scale the API by hand; N=1 to go back
+make k8s-load C=16 T=120                # load /v1/score and watch the autoscaler
+make test-deployed                      # smoke tests against the live services
+make kind-up kind-deploy                # the same manifests on a local kind cluster
+```
+
+Rollback: re-run *deploy* on an older commit, or `kubectl rollout undo deployment/api-service -n scriptcue`.
+The public Cloud Run copy of the app (`make deploy`, [Serving on Cloud Run](#serving-on-cloud-run-m37m39))
+still works and shares the model server.
+
+### Retraining the scorer
+
+[.github/workflows/retrain.yml](.github/workflows/retrain.yml) runs the Vertex AI pipeline
+(preprocess → train scorer → evaluate gate) when new raw data (`data/raw/*.dvc`) or training
+code reaches `main`. Only a scorer that passes the gate is copied to `scorer/production/`, and
+then the API on GKE and Cloud Run restarts to load it.
+
+| Gate check (test split) | Threshold |
+|---|---|
+| `rand_pair`: share of random video pairs ranked correctly | ≥ 0.55 (chance is 0.50) |
+| `wc_pair`: the same, within one creator | ≥ 0.50 |
+| No regression | `rand_pair` ≥ served scorer − 0.02 |
+
+The latest automatic run (`pipeline-20261210-015706`, commit `8bf6d16`) passed the gate with
+test `rand_pair` 0.612 and `wc_pair` 0.602 and is the scorer the API serves. Rollback and one-time
+setup: [docs/retrain.md](docs/retrain.md).
+
+### Shutting it down
+
+`make k8s-down` deletes the cluster; `gcloud run services delete` removes the Cloud Run services.
+The data and models in `gs://scriptcue-ac215` stay.
+
+## Usage and examples
+
+### In the browser
+
+1. Open http://34.8.220.108 and complete the sentence: *"A 30-second, playful video about
+   [product] for [audience], ranked by shares."* Length, tone and metric are menus.
+2. Press generate. A card shows progress while three scripts are written and scored (1–2 minutes).
+3. Read the best script first: hook, scenes (shot, voiceover, on-screen text), CTA, hashtags,
+   and its score with the percentile per metric. Switch between versions A, B and C. If
+   something fails, the page says why and offers to retry or edit the brief.
+4. Past generations stay in the browser's History tab.
+
+Screenshots of every state: [docs/ms4/screenshots/](docs/ms4/screenshots/), e.g. the
+[brief](docs/ms4/screenshots/brief.jpg) and the [script page](docs/ms4/screenshots/script.png).
+
+### Through the API
+
+```bash
+API=http://34.8.220.108
+curl $API/health          # {"status":"ok","model":"qwen3.5:2b-q4_K_M","model_ready":true,"scorer":"production"}
+curl $API/v1/models       # model, candidates per brief, scorer metrics, git commit
+
+curl -X POST $API/v1/generate -H "Content-Type: application/json" -d '{
+  "product": "Cold brew coffee concentrate",
+  "target_audience": "college students during finals",
+  "tone": "playful", "length_s": 30, "optimize_for": "shares"}'
+```
+
+`tone` is one of `playful`, `informative`, `emotional`, `bold`, `custom` (with `tone_custom`);
+`length_s` is 15, 30 or 60; `optimize_for` is `likes`, `comments` or `shares`. A real response
+(2026-12-10, 113 s), shortened to the best of the three versions:
+
+```json
+{
+  "model": "qwen3.5:2b-q4_K_M", "scorer": "production", "candidates": 3, "latency_ms": 112823,
+  "variants": [
+    {"id": "A",
+     "script": {
+       "hook": {"start_s": 0.0, "end_s": 2.0,
+                "text": "Finals week? Your brain is fried, but your coffee machine isn't getting any less caffeinated."},
+       "scenes": [
+         {"id": 1, "start_s": 2.0, "end_s": 6.0,
+          "shot": "Close-up of a tired student staring at an empty desk with a glass of ice water,",
+          "voiceover": "You're ready to study, not just stare,", "on_screen_text": "Study Harder, Not Longer"},
+         {"id": 2, "start_s": 6.0, "end_s": 12.0,
+          "shot": "Quick montage: mixing the concentrate in a shaker bottle, shaking it vigorously with motion graphics,",
+          "voiceover": "This cold brew concentrate is pure energy. Zero chill, zero anxiety,", "on_screen_text": "Mix & Go!"},
+         "... scene 3 ..."],
+       "cta": {"start_s": 20.0, "end_s": 25.0, "text": "Get yours at the link in bio"},
+       "estimated_duration_s": 30.0,
+       "hashtags": ["#FreshCoffee", "#FinalsFuel", "#ColdBrewMagic", "#StudyMode", "#StudentLife"]},
+     "score": {"score": 0.6697,
+               "percentiles": {"likes": 0.4894, "comments": 0.6868, "shares": 0.6901},
+               "weights": {"likes": 0.1, "comments": 0.1, "shares": 0.8}}},
+    {"id": "B", "...": "score 0.3229"},
+    {"id": "C", "...": "score 0.2736"}
+  ]
+}
+```
+
+`score` is the weighted mean of the script's percentiles against the training videos, weighted
+toward the metric you chose. To score your own script, send it to `POST /v1/score` as
+`{"script": {...}, "optimize_for": "shares"}`. A brief with blocked words gets a 422 that names
+the field; more than 10 generations a minute from one IP get a 429. All fields:
+http://34.8.220.108/docs and [src/api_service/README.md](src/api_service/README.md).
+
+### Locally
+
+```bash
+make app        # frontend http://localhost:3000, API http://localhost:9000/docs (mock generator)
+make run        # sample pipeline first, then the app with a real (sample) scorer
+make down
+```
+
+For real scripts locally, install Ollama, run `make local-model`, set `MODEL_MODE=local` in
+`.env`, then `make app`. Other modes: [App](#app-m213).
+
+## Testing and CI/CD
+
+| Level | What | Run by hand |
+|---|---|---|
+| Unit | every component, schemas, config, k8s rendering, workflows | `uv run pytest -q tests/unit` |
+| Integration | API end to end with a mock model; pipeline stages on sample data | `make test` |
+| System | the app in Docker with a scorer trained on synthetic data | `make system-test` |
+| Deployed | smoke tests against the live app (run by CD after every rollout) | `make test-deployed` |
+| Frontend | component tests (Vitest) | `cd src/frontend && npm test` |
+
+CI runs one workflow per component on every pull request (`api`, `pipeline`, `frontend`,
+`model_server`, `k8s`, `system`); `api.yml` and `pipeline.yml` fail under 70% line coverage.
+Strategy, tools, coverage per module and what is deliberately not tested:
+[docs/testing.md](docs/testing.md).
+
+## Known issues and limitations
+
+- **Slow generation (1–2 minutes).** GCP denied our GPU quota for Cloud Run (2026-11-10), so the
+  model runs on 8 CPUs and writes three scripts in parallel at 5–14 tokens/s. With a GPU, the
+  same image runs on one L4 and generates five candidates (`serving.model_server.gpu: 1`).
+- **Cold starts.** The model server scales to zero to save money, so the first request after
+  idle waits longer while it starts. Warm it with one request before a demo, or deploy it with
+  `--min-instances=1` for the day.
+- **The scorer is a weak signal.** It ranks 61% of random test pairs correctly (chance 50%), and
+  14 fine-tuned encoders did no better. Use it to compare drafts, not to predict views. It also
+  rewards share-asking CTA wording (experiments.md §4A).
+- **The served generator is not fine-tuned.** SFT produced valid scripts 98.8% of the time but
+  less varied ones, so the zero-shot model is served; the SFT model is kept and can be switched
+  in (`config/pipeline.yaml` lists the three values). DPO learned a shortcut in our pair
+  construction and is a negative result ([docs/experiments.md](docs/experiments.md) §12).
+- **No HTTPS and no accounts on the GKE address.** It is a bare IP over HTTP; anyone with the
+  link can use it. Cost is guarded only by the per-IP rate limit (10 generations a minute, counted
+  per pod).
+- **The content filter is a word list.** It can refuse legitimate briefs ("safe sex" campaigns)
+  and miss paraphrases.
+- **History is per browser** (localStorage); there is no server-side storage of briefs or scripts.
+- **Data.** One public TikTok sample, mostly English, with engagement measured once per video;
+  briefs were written by an LLM from real videos, not by marketers.
+- **Model server outside the cluster.** It stays on private Cloud Run, billed per request, instead
+  of running in GKE (decisions.md 2026-12-06).
+- **W&B projects are team-only** (organization policy); screenshots are in `docs/ms3/screenshots/`.
+- **Developer notes:** three integration tests need symlinks and fail on Windows without
+  Developer Mode (CI runs on Linux); re-running the scorer changes the `model.joblib` hash even
+  when the model is identical ([Data versioning](#data-versioning)).
+
+## Technical reference
+
+Deeper documentation of each part, kept from the milestones that built it.
+
+### Data versioning
 
 Three layers, from coarse to fine:
 
@@ -194,7 +408,7 @@ Two things to know:
   `data/<stage>/`) is owned by root and `dvc add` fails with *Permission denied*. Fix with
   `docker run --rm -v "$PWD/data:/d" python:3.11-slim chown -R "$(id -u):$(id -g)" /d`.
 
-## Data pipeline (M2.5–M2.6, M2.9)
+### Data pipeline (M2.5–M2.6, M2.9)
 
 ```bash
 cp .env.example .env                          # STORAGE_MODE=local writes to ./data
@@ -237,7 +451,7 @@ make lint              # ruff
 `make pipeline-sample` writes to its own `sample` version and always runs locally, so it never
 overwrites the real `v1` data.
 
-## App (M2.13)
+### App (M2.13)
 
 ```bash
 make app     # frontend http://localhost:3000, API http://localhost:9000 (docs at /docs)
@@ -249,9 +463,9 @@ The frontend (`src/frontend/`, React + Vite + TypeScript, served by nginx) posts
 `api_service` (`src/api_service/`, FastAPI), which returns three script variants, scored by the
 M2.9 scorer when `data/scorer/v1/model.joblib` exists (`make pipeline` builds it) and sorted best
 first. The generator is chosen by `MODEL_MODE` in `.env`: `mock` (default; sample output filled
-from templates, labelled as such in the UI) or `local` (an untrained LLM served by Ollama on your
-machine, a placeholder for the zero-shot / fine-tuned model: install Ollama, `make local-model`,
-then set `MODEL_MODE=local` and `make app`), or `remote` (the model server on Cloud Run, next section).
+from templates, labelled as such in the UI) or `local` (the served model, `serving.model`, on
+Ollama on your machine: install Ollama, `make local-model`, then set `MODEL_MODE=local` and
+`make app`), or `remote` (the model server on Cloud Run, next section).
 Design, screenshots and the changes from the MS1 mock: [docs/ms2/app_design.md](docs/ms2/app_design.md).
 
 **M4.2 redesign:** the brief is one sentence you complete ("A 30-second, playful video about … for …,
@@ -262,7 +476,7 @@ code map: [src/frontend/README.md](src/frontend/README.md); screenshots of every
 [docs/ms4/screenshots/](docs/ms4/screenshots/), e.g. [the script page](docs/ms4/screenshots/script.png).
 
 
-## Cloud training (M3.3)
+### Cloud training (M3.3)
 
 The final scorer also trains as a Vertex AI custom job, tracked in W&B. The job reads
 `gs://scriptcue-ac215/processed/v1/`, writes `gs://scriptcue-ac215/scorer/v1-vertex/`, and
@@ -314,7 +528,7 @@ gcloud ai custom-jobs create --project=scriptcue-ac215 --region=us-central1 \
 - **Using this model:** set `SCORER_VERSION=v1-vertex` on `api_service`.
 
 
-## Vertex AI pipeline (M3.6)
+### Vertex AI pipeline (M3.6)
 
 One Vertex AI Pipelines (KFP v2) run chains three steps:
 
@@ -389,7 +603,7 @@ To rerun with those images instead of building new ones:
   which this project does not enable; the bucket is the project's own.
 
 
-## Serving on Cloud Run (M3.7–M3.9)
+### Serving on Cloud Run (M3.7–M3.9)
 
 **Try it:** https://scriptcue-web-389187412016.us-central1.run.app (API:
 https://scriptcue-api-389187412016.us-central1.run.app, OpenAPI docs at
@@ -397,13 +611,12 @@ https://scriptcue-api-389187412016.us-central1.run.app, OpenAPI docs at
 
 ```
 browser ──> scriptcue-web    public   nginx + the React app
-   └──────> scriptcue-api    public   FastAPI + the v1-vertex scorer (read from GCS)
+   └──────> scriptcue-api    public   FastAPI + the production scorer (read from GCS)
                └──> scriptcue-model   private  Ollama, qwen3.5:2b-q4_K_M weights in the image
 ```
 
 **CPU only for now.** The model server runs on Cloud Run CPU (8 vCPU), so a brief takes 1–1.5
-min. Getting a GPU is in progress: the first Cloud Run L4 quota request was denied on
-2026-11-10. With a GPU, the same image runs on one L4 (`serving.model_server.gpu: 1`) and
+min. No GPU: the Cloud Run L4 quota request was denied on 2026-11-10. With a GPU, the same image runs on one L4 (`serving.model_server.gpu: 1`) and
 generates 5 candidates per brief instead of 3.
 
 - **One brief:** the API asks the model server for 3 scripts in parallel, each decoded under the
@@ -452,7 +665,7 @@ make deploy-model deploy-api deploy-web     # first time: make deploy-setup afte
 make test-deployed                          # 9 smoke tests against the live URLs
 ```
 
-## Kubernetes (M5.2, M5.3)
+### Kubernetes (M5.2, M5.3)
 
 The web app and the API also run on a GKE Autopilot cluster, behind one public address (an
 Ingress on a reserved static IP): `/v1`, `/health`, `/docs` go to the API pods, everything else
@@ -476,6 +689,85 @@ make kind-up kind-deploy                 # the same manifests locally: http://lo
 Manifests: [k8s/](k8s/) (`base/` + `overlays/kind`, `overlays/gke`); checked in CI by
 `.github/workflows/k8s.yml` (`tests/unit/test_k8s.py` renders every overlay).
 
+## Milestone history
+
+What each earlier milestone delivered and where it lives. Paths are current.
+
+### Milestone 4 deliverables
+
+| MS4 requirement | Where |
+|---|---|
+| Application design document: UI mockups and user flow, solution and technical architecture, data flow, sequence diagram, API contract, code organization | [docs/design/design_doc.md](docs/design/design_doc.md) |
+| Frontend and API, containerized, one command | `make app` → frontend http://localhost:3000, API http://localhost:9000 (OpenAPI at `/docs`); [App](#app-m213), [src/frontend/README.md](src/frontend/README.md), [src/api_service/README.md](src/api_service/README.md); screenshots [docs/ms4/screenshots/](docs/ms4/screenshots/) |
+| CI (GitHub Actions): build, lint and tests on every push and pull request, each component on its own | [.github/workflows/](.github/workflows/) (`api`, `pipeline`, `model_server`, `frontend`, `system`); what runs when: [docs/testing.md §5](docs/testing.md#5-continuous-integration) |
+| Unit, integration and system tests; coverage ≥ 50% on the API and backend, reported in CI | [tests/unit/](tests/unit/), [tests/integration/](tests/integration/), [tests/system/](tests/system/), [src/frontend/tests/](src/frontend/tests/); coverage in each CI run's job summary ([docs/testing.md §3](docs/testing.md#3-coverage)) |
+| Test documentation: strategy, tools, running the tests by hand | [docs/testing.md](docs/testing.md) |
+
+### Milestone 3 deliverables
+
+Changes since Milestone 2, by MS3 requirement.
+
+| MS3 requirement | What changed since MS2 | Where |
+|---|---|---|
+| 1. Experiment tracking (W&B) and serverless training on Vertex AI | Final scorer (TF-IDF + frozen MiniLM ridge) trained as a Vertex AI custom job; config, metrics, the 14-config comparison table and the model are logged to W&B | [Cloud training](#cloud-training-m33), [config/vertex_scorer.yaml](config/vertex_scorer.yaml), [src/scorer/tracking.py](src/scorer/tracking.py); screenshots [docs/ms3/screenshots/](docs/ms3/screenshots/); W&B project [scriptcue-scorer](https://forge.coreweave.com/wandb/krystalqjx-harvard-university/scriptcue-scorer) (team-only) |
+| 2. Serverless deployment (Cloud Run) | Three Cloud Run services: the public app and API, and a private model server (Ollama, zero-shot Qwen3.5-2B 4-bit) called with the API's own identity token. Each brief: 3 candidates generated on CPU (8 vCPU), scored and returned best first (5 → best 3 once a GPU is available). Least-privilege service accounts, a per-IP rate limit, smoke tests against the live URLs (9/9) | [Serving on Cloud Run](#serving-on-cloud-run-m37m39), [docs/deploy.md](docs/deploy.md), [src/model_server/](src/model_server/), [Makefile](Makefile); app https://scriptcue-web-389187412016.us-central1.run.app; screenshot [docs/ms3/screenshots/cloud_run_services.jpg](docs/ms3/screenshots/cloud_run_services.jpg) |
+| 3. ML workflow on Vertex AI Pipelines | New pipeline: preprocess → train scorer → evaluate gate, from the raw data in GCS | [Vertex AI pipeline](#vertex-ai-pipeline-m36), [src/workflow/](src/workflow/) |
+| 4. Production monitoring | One structured log line per API request (valid candidates, JSON failures, decode speed, model and scoring time, best score, rate limiting), 8 log-based metrics and a 12-tile Cloud Monitoring dashboard next to Cloud Run's own metrics (instances, billable time, GPU, cold starts), all kept as files | [docs/monitoring.md](docs/monitoring.md), [config/monitoring/](config/monitoring/), [src/api_service/request_log.py](src/api_service/request_log.py); screenshots [dashboard](docs/ms3/screenshots/monitoring_dashboard.jpg), [logs](docs/ms3/screenshots/monitoring_logs.jpg) |
+| 5. Working API: documentation and tests | Tests: integration test of preprocess → train → score, unit tests for scorer inputs and W&B tracking; coverage of preprocess 99%, scorer training 95%, scoring 94% (`make coverage`). API: OpenAPI docs served at `/docs`, endpoint reference, unit tests of the new endpoints, the remote model client, the rate limit and the request log, and smoke tests of the deployment | [tests/integration/test_pipeline_stages.py](tests/integration/test_pipeline_stages.py), [tests/unit/test_scorer_helpers.py](tests/unit/test_scorer_helpers.py), [Makefile](Makefile); API: [src/api_service/README.md](src/api_service/README.md), https://scriptcue-api-389187412016.us-central1.run.app/docs (screenshot [docs/ms3/screenshots/api_docs.jpg](docs/ms3/screenshots/api_docs.jpg)), [tests/unit/](tests/unit/), [tests/deployed/](tests/deployed/) |
+
+Other MS3 changes: the final scorer model and its composite metric ([src/scorer/README.md](src/scorer/README.md);
+why this model was chosen: [docs/ms3/scorer_selection.md](docs/ms3/scorer_selection.md);
+the research runs are in W&B project `scriptcue-scorer`, screenshots
+[runs](docs/ms3/screenshots/wandb_research_runs.png),
+[trade-off plot](docs/ms3/screenshots/wandb_research_tradeoff.png),
+[comparison table](docs/ms3/screenshots/wandb_research_summary_table.png)), the brief generator (below), and the
+decisions behind the re-scoped plan ([docs/decisions.md](docs/decisions.md)).
+
+#### Brief generator: Harvard HPC and a content filter
+
+brief_builder turns real videos into the `(Brief, Script)` pairs the generator will be
+fine-tuned on (SFT). Two changes since MS2:
+
+- **Generated on Harvard HPC, not only Gemini.** Vertex AI Gemini access for the project was
+  restricted twice (2026-10-23 and 2026-11-03), most likely because of caption content. The
+  stage gained a `local` backend (same prompt and response schema, any OpenAI-compatible
+  server), and 5,665 of the 5,890 briefs in `briefs/v1` were written by `Qwen/Qwen3-14B` on
+  vLLM, one A100 80 GB on the **Harvard FASRC Cannon cluster** (Slurm job
+  `src/brief_builder/cluster/run_briefs.sbatch`, ~80 min, no GCP cost). The other 225 are the
+  Gemini rows written before the restriction; every row records which model wrote it.
+  Setup, the exact job, what went wrong and how the data moves to and from the cluster:
+  [src/brief_builder/cluster/README.md](src/brief_builder/cluster/README.md).
+- **A content filter before any text is sent to a model.** `shared/content_filter.py`
+  screens each video's caption, hashtags and transcript before sampling: a video that hits a
+  blocking category (sexual, hate, extremism, self-harm, hard drugs) is skipped and never
+  sent to Gemini or any other generator, and emails, phone numbers, URLs and @handles are
+  masked in what is sent. Skipped videos are listed in `briefs/<version>/filtered.jsonl`
+  (category only, never the words). `POST /v1/generate` uses a stricter scope of the same
+  filter (config `content_filter.api`): it also refuses swearing and suggestive words ("sex",
+  "nsfw", ...), and it screens every script the model writes, dropping those that hit (422 if
+  all do). All of this is live since API revision `scriptcue-api-00008` (`4f7dade`,
+  2026-11-28). On v1 it would skip 193 of 8,919 modeling rows, so
+  the next brief run writes `briefs/v2`. Details: [src/brief_builder/README.md](src/brief_builder/README.md#content-filter-what-is-screened-before-anything-is-sent-to-the-llm),
+  [docs/decisions.md](docs/decisions.md) (2026-11-11); tests:
+  [tests/unit/test_content_filter.py](tests/unit/test_content_filter.py).
+
+### Milestone 2 deliverables
+
+| Deliverable | Where |
+|---|---|
+| Slides | [docs/ms2/slides/ScriptCue_MS2.pdf](docs/ms2/slides/ScriptCue_MS2.pdf) |
+| Virtual environment: setup docs and screenshots of the running VM | [docs/setup.md](docs/setup.md), [docs/ms2/screenshots/Running-vm.png](docs/ms2/screenshots/Running-vm.png), [docs/ms2/screenshots/vm_docker_ps.png](docs/ms2/screenshots/vm_docker_ps.png) |
+| One container per component: `Dockerfile` + `pyproject.toml` / `uv.lock` (frontend: `package.json`) | [src/data_ingestion/](src/data_ingestion/), [src/preprocess/](src/preprocess/), [src/scorer/](src/scorer/), [src/api_service/](src/api_service/), [src/frontend/](src/frontend/) |
+| One-command pipeline | [Makefile](Makefile) (`make pipeline`, `make run`), [docker-compose.yml](docker-compose.yml); run instructions in [Data pipeline](#data-pipeline-m25m26-m29) below |
+| Data versioning (which data version each container uses) | [Data versioning](#data-versioning) below, `data/*.dvc` |
+| Logs from end-to-end runs | [docs/ms2/logs/](docs/ms2/logs/) (clean-VM run: `pipeline_run_2026-10-20.log`, `make_run_2026-10-20.log`; full v1 data: `data_ingestion_v1.log`, `preprocess_v1.log`), [docs/ms2/scorer/train_run.log](docs/ms2/scorer/train_run.log) |
+| Sample input → output | [docs/ms2/sample_io/api_generate.json](docs/ms2/sample_io/api_generate.json) (brief → three scored scripts) |
+| Ingestion and preprocessing | [src/data_ingestion/README.md](src/data_ingestion/README.md), [src/preprocess/README.md](src/preprocess/README.md) |
+| EDA (rate distributions, creator effect) | [notebooks/01_eda.ipynb](notebooks/01_eda.ipynb), figures in [docs/ms2/eda/](docs/ms2/eda/) |
+| Baseline reward model: datasets, hyperparameters, model versions | [src/scorer/README.md](src/scorer/README.md), results in [docs/ms2/scorer/](docs/ms2/scorer/) |
+| Experiment log and next iteration | [docs/experiments.md](docs/experiments.md) |
+| App: wireframe and working skeleton | [docs/design/wireframe/](docs/design/wireframe/), [docs/ms2/app_design.md](docs/ms2/app_design.md), screenshots `docs/ms2/screenshots/app_*.png`; run with `make app` |
+| Design decisions | [docs/decisions.md](docs/decisions.md) |
 
 ## References
 
