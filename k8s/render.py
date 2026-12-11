@@ -4,8 +4,9 @@ render.py - write this deploy's GKE overlay (M5.2)
 Purpose: k8s/overlays/gke holds what the cluster needs and never changes between deploys. This
          writes a small overlay on top of it with the values that do: the image tags of this
          commit, the private model server's URL, the scorer version, the GCP service account the
-         API runs as (Workload Identity) and the name of the static IP the Ingress uses. Keeping
-         them out of the committed YAML means no project ID, URL or tag is hard-coded there.
+         API runs as (Workload Identity), the name of the static IP the Ingress uses and the
+         domain its HTTPS certificate is for. Keeping them out of the committed YAML means no
+         project ID, URL or tag is hard-coded there.
 Inputs:  config/pipeline.yaml (k8s: and serving: sections); values from the Makefile:
          --registry, --commit, --project, --bucket, --model-url; from CD (deploy.yml):
          --api-tag / --web-tag, the image a service keeps when this deploy did not rebuild it
@@ -73,6 +74,11 @@ def build_kustomization(cfg: dict, *, out_dir: str, registry: str, commit: str, 
             # the Ingress takes the reserved global static IP (make k8s-cluster)
             _annotate("Ingress", "scriptcue",
                       "kubernetes.io/ingress.global-static-ip-name", k8s["static_ip"]),
+            # Google's HTTPS certificate is for the public name (k8s.domain)
+            {"target": {"kind": "ManagedCertificate", "name": "scriptcue-cert"},
+             "patch": Block(yaml.safe_dump(
+                 [{"op": "replace", "path": "/spec/domains", "value": [k8s["domain"]]}],
+                 sort_keys=False))},
         ],
     }
 

@@ -287,7 +287,8 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
       by `deploy.yml` (PR #58); a real generate there returned 200 with 3 scored variants. Plan
       (decisions 2026-12-06): the model server stays on private Cloud Run, billed per request, and
       joins the cluster as a private ClusterIP service for the Showcase, after one rehearsal (not done
-      yet). The Cloud Run model server stays deployed as the fallback
+      yet). The Cloud Run model server stays deployed as the fallback. 2026-12-09: https at
+      https://scriptcue.duckdns.org (free DuckDNS name, Google-managed certificate, `k8s.domain`)
 - [x] M5.3 Scaling demo — scale the replicas up and down by hand; document the commands, with
       screenshots or logs of the scaling — 2026-12-08: on GKE, 16 clients on `/v1/score`
       (`make k8s-load`): 1 pod 4.5 req/s, median 3.5 s; 5 pods by hand (`make k8s-scale`) 12.2 req/s,

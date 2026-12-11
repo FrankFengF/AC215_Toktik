@@ -5,8 +5,11 @@
 #          and API share one origin, so the frontend (built with VITE_API_URL empty) calls
 #          /v1/... on the address it was loaded from, and the browser needs no CORS.
 # Inputs:  Services api-service and web (k8s/base); the static IP's name, added by
-#          k8s/render.py from k8s.static_ip in config/pipeline.yaml
-# Outputs: Ingress `scriptcue` -> http://<static IP>/ (the address `make k8s-deploy` prints)
+#          k8s/render.py from k8s.static_ip in config/pipeline.yaml; the certificate
+#          `scriptcue-cert` (certificate.yaml)
+# Outputs: Ingress `scriptcue` -> https://<k8s.domain>/ and http://<static IP>/ (what
+#          `make k8s-deploy` prints). http is not redirected to https: the redirect would
+#          also send http://<static IP> to https://<static IP>, which no certificate covers.
 # Run:     part of overlays/gke. The load balancer takes a few minutes to appear the first time.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
@@ -16,6 +19,8 @@ metadata:
     # Google's external load balancer. kubectl warns that this annotation is deprecated in
     # Kubernetes; GKE's own Ingress controller still reads it, and GKE documents it this way.
     kubernetes.io/ingress.class: gce
+    # https on the same address, with Google's certificate for k8s.domain (certificate.yaml)
+    networking.gke.io/managed-certificates: scriptcue-cert
 spec:
   rules:
     - http:

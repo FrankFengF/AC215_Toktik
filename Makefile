@@ -377,6 +377,7 @@ K8S_CLUSTER = $(call k8s_cfg,cluster)
 K8S_NS = $(call k8s_cfg,namespace)
 K8S_KSA = $(call k8s_cfg,api_service_account)
 K8S_IP = $(call k8s_cfg,static_ip)
+K8S_DOMAIN = $(call k8s_cfg,domain)
 # The API image is the one push-api builds. The web image is built for one origin: the page and
 # the API share the Ingress address, so the bundle calls /v1/... on wherever it was loaded from
 # (VITE_API_URL empty) and no CORS is involved.
@@ -429,7 +430,7 @@ k8s-deploy:
 	$(KUBECTL) apply -k $(K8S_OUT)
 	$(KUBECTL) -n $(K8S_NS) rollout status deployment/api-service --timeout=10m
 	$(KUBECTL) -n $(K8S_NS) rollout status deployment/web --timeout=5m
-	@echo "ScriptCue on GKE: http://$(K8S_ADDRESS) (the Ingress takes a few minutes the first time)"
+	@echo "ScriptCue on GKE: https://$(K8S_DOMAIN) (also http://$(K8S_ADDRESS); the first time the Ingress takes minutes, the certificate up to an hour)"
 
 k8s-status:
 	$(KUBECTL) -n $(K8S_NS) get deployments,pods,services,ingress,hpa -o wide

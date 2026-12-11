@@ -344,6 +344,10 @@ k8s:
   cluster: scriptcue               # GKE Autopilot cluster in GCP_REGION
   namespace: scriptcue             # every ScriptCue object lives here
   static_ip: scriptcue-ip          # global address the Ingress (one public origin) uses
+  # Name people open (https://<domain>). Free DuckDNS subdomain, its A record set by hand at
+  # duckdns.org to the static IP; Google's managed certificate (k8s/overlays/gke/certificate.yaml)
+  # is issued for it, since certificates are issued for names only, never for a bare IP.
+  domain: scriptcue.duckdns.org
   api_service_account: api-service # Kubernetes SA, bound to the scriptcue-api GCP SA
   # Autoscaler for api-service on GKE (k8s/overlays/gke/hpa.yaml): adds pods while their average
   # CPU is above cpu_percent of the 1-CPU request. Scoring (MiniLM + ridge) is the API's CPU work;

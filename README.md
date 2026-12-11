@@ -459,7 +459,8 @@ Ingress on a reserved static IP): `/v1`, `/health`, `/docs` go to the API pods, 
 to the web pods, so the page calls the API on its own origin. The model server stays the private
 Cloud Run service, called with the `scriptcue-api` service account's ID token through Workload
 Identity. An autoscaler keeps the API between 1 and 5 pods by CPU. The same manifests run on a
-local kind cluster. Details, costs and troubleshooting: [docs/deploy.md](docs/deploy.md)
+local kind cluster. Address: **https://scriptcue.duckdns.org** (a free DuckDNS name with a
+Google-managed certificate; http on the static IP works too). Details, costs and troubleshooting: [docs/deploy.md](docs/deploy.md)
 "Kubernetes on GKE"; the scaling demo with its measurements: [docs/ms5/scaling/](docs/ms5/scaling/).
 
 ```bash
