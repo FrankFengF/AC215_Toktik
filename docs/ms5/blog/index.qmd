@@ -1,0 +1,115 @@
+---
+title: "ScriptCue"
+subtitle: "Three short-video scripts from a one-sentence brief, ranked by a model trained on real TikTok engagement"
+description: >-
+  Small brands need a steady stream of short videos, but they can't tell which script will land
+  until they post it. ScriptCue writes three scripts from a one-sentence brief with an open-source
+  language model, then ranks them with an engagement model trained on 8,919 real TikTok videos.
+author:
+  - name: Frank Feng
+    github: FrankFengF
+  - name: Kaiyuan Huang
+    github: MyssH
+  - name: Nate Hu
+    github: NateHu203
+  - name: Krystal Qiu
+    github: krystalqjx
+categories: [LLM, Fine-tuning, Kubernetes, Serverless]
+image: cover.jpg
+image-alt: "ScriptCue's brief screen on a pink gradient: 'A 30-second playful video about Brewly cold brew kit for college students, ranked by shares', with a Generate script button."
+other-links:
+  - text: Code on GitHub
+    icon: github
+    href: https://github.com/FrankFengF/AC215_Toktik
+  - text: Demo video
+    icon: play-btn
+    href: https://www.youtube.com/watch?v=YOUR-VIDEO-ID
+---
+
+## The problem
+
+A small brand that sells on TikTok needs new short videos every week, and each one starts with a
+script: a hook, a few shots, the words to say, a call to action. Writing them takes time, and you
+only learn whether a script worked after you post it. AI tools write scripts in seconds, but from
+general patterns, not from evidence of what people watch and share. We wanted a tool that brings
+some of that evidence in.
+
+## What ScriptCue does
+
+You describe the video in one sentence: the product, the audience, the tone, the length, and
+whether you care most about likes, comments or shares. ScriptCue writes three versions, each with a
+hook, timed scenes (shot, voiceover, on-screen text), a call to action and hashtags. They come back
+ranked, with a score that compares each one with real videos.
+
+![A real result: three versions for a cold brew kit, best first. Version A is open; the score compares it with real videos.](demo.png){fig-alt="ScriptCue's script page. A sidebar shows the brief, 'A 30-second, playful video about Brewly cold brew kit for college students, ranked by shares', and versions A, B and C with scores 55, 32 and 27. The main column shows version A: the hook 'Wake up early for your coffee, or stay at home?', then timed scenes, each with a voiceover line, a shot description and on-screen text."}
+
+## How it works
+
+Two models do the work: one writes, one judges.
+
+**The writer** is Qwen3.5-2B, a small open-source language model. From your brief it writes three
+scripts at once, each in a strict format, so every version has the same parts in the same order.
+
+**The judge** is an engagement model we trained on real TikToks. We started from 57,960 videos in a
+public research dataset (Shofo's *tiktok-general-small* on Hugging Face) and kept 8,919 English
+videos with enough spoken words to learn from. For each one we know its likes, comments and shares
+per view. Who posted a video turned out to explain about half of how well it does, so the model
+learns how a video did compared with its creator's other videos, and each creator's videos are used
+either for training or for testing, never both. The model itself is deliberately small: word
+counts and a compact pretrained sentence encoder, feeding a simple linear model.
+
+The judge scores the three drafts, puts the best first, and shows how each compares with real
+videos on the metric you chose.
+
+## How it is built
+
+![The app on Google Kubernetes Engine, the language model on Cloud Run, and the pipelines that test, deploy and retrain it.](architecture.png){fig-alt="Architecture diagram. Online: the browser reaches a load balancer on Google Kubernetes Engine, which routes to the web app and to the API; the API scales from one to five copies, holds the engagement model, and calls the language model on a private Cloud Run service. Offline: TikTok data is cleaned and versioned in Cloud Storage, and a Vertex AI pipeline retrains the engagement model and promotes it only if it passes a quality check. GitHub Actions tests every change, deploys every merge, checks the live app and rolls back on failure."}
+
+The web app and the API run on Google Kubernetes Engine. The API checks each brief, asks the
+language model for three scripts at once, drops any that break the format or our content rules, and
+ranks the rest. Under load it adds copies: five copies handled 2.7 times the requests of one, with
+no failures in 8,287 requests.
+
+Google kept denying our requests for a GPU, so the language model runs on CPUs in a private Cloud
+Run service, and a brief takes a minute or two.
+
+The rest is automated. Every change is tested, every merge is deployed and checked on the live
+site, and a failed check rolls it back. New data triggers a Vertex AI pipeline that retrains the
+engagement model and promotes it only if it passes a quality bar.
+
+## Results
+
+| What we measured | Baseline | ScriptCue |
+|------------------|----------|-----------|
+| Picks the more engaging of two unseen videos | 50% (coin flip) | 61% |
+| Time per brief on CPUs | 93–188 s (first setup) | 60–100 s |
+| Scoring requests per second | 4.5 (one copy) | 12.2 (five copies) |
+
+## Impact
+
+ScriptCue turns a one-sentence idea into three complete, ranked scripts in a minute or two, for
+about 1.5 cents of cloud computing per brief. Instead of guessing which draft to film, a small team
+gets a ranking based on how 8,919 real videos performed, along with how close the versions are. And
+because the system tests, deploys and retrains itself, the ranking can be refreshed with new data
+without anyone touching a server.
+
+## What we learned
+
+- **Split data by creator**, or a model learns accounts instead of scripts.
+- **Check cloud defaults**: a 30-second load-balancer timeout would have cut off every script.
+
+## Why we didn't fine-tune the writer
+
+We also tried to make the writer itself better. We turned 5,890 real videos into brief-and-script
+pairs and fine-tuned Qwen3.5-2B, first to imitate real scripts (SFT), then to prefer the more
+engaging of two (DPO). Neither reached the app. SFT learned our format but wrote more repetitive
+scripts. DPO scored 99% on its pairs, but by spotting a flaw in how we had built them, not by
+learning engagement. Underneath is a deeper limit: we have no fully reliable judge of a good
+script. Ours is right 61% of the time, and an early version rated a script that just said "share
+this" above 93.9% of real videos. A writer trained against it would learn to game it, and it cannot
+prove that a fine-tuned writer is better. Picking the best of three drafts asks far less of it.
+
+## Acknowledgments
+
+Thanks to Pavlos Protopapas and the AC215 teaching staff, especially Javier; to Harvard's FAS
+Research Computing for GPU time; and to Shofo for the dataset.
