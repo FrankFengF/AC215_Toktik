@@ -23,7 +23,7 @@ other-links:
     href: https://github.com/FrankFengF/AC215_Toktik
   - text: Demo video
     icon: play-btn
-    href: https://www.youtube.com/watch?v=YOUR-VIDEO-ID
+    href: https://github.com/FrankFengF/AC215_Toktik/releases/tag/ms5-video
 ---
 
 ## The problem
