@@ -131,3 +131,56 @@ test("blur cuts text that got past the limit (dropped or composed text)", () => 
   expect(field.textContent).toBe("0123456789");
   expect(onChange).toHaveBeenLastCalledWith("0123456789");
 });
+
+// ---- On phones and tablets the field is a plain <input> ----
+// Typing into the contenteditable span did nothing on iPhones (Safari and Chrome, 2026-12-14),
+// so touch devices get an <input>, which every on-screen keyboard can type into.
+describe("on a touch device", () => {
+  const original = window.matchMedia;
+  beforeEach(() => {
+    // the only media query that matches: the main pointer is a finger
+    window.matchMedia = ((query: string) => ({
+      matches: query === "(pointer: coarse)",
+      media: query,
+      addEventListener() {},
+      removeEventListener() {},
+    })) as unknown as typeof window.matchMedia;
+  });
+  afterEach(() => {
+    window.matchMedia = original;
+  });
+
+  test("the field is a plain input with the placeholder and the limit", () => {
+    const { field } = setup();
+    expect(field.tagName).toBe("INPUT");
+    expect(field).toHaveAttribute("placeholder", "your product");
+    expect(field).toHaveAttribute("maxlength", "200");
+  });
+
+  test("typing reports text up", () => {
+    const { field, onChange } = setup();
+    fireEvent.change(field, { target: { value: "Brewly" } });
+    expect(onChange).toHaveBeenLastCalledWith("Brewly");
+  });
+
+  test("Enter ends editing and does not submit the form", () => {
+    const { field } = setup({ value: "abc" });
+    field.focus();
+    const notCancelled = fireEvent.keyDown(field, { key: "Enter" });
+    expect(notCancelled).toBe(false); // default (submit the form) prevented
+    expect(document.activeElement).not.toBe(field);
+  });
+
+  test("blur collapses whitespace", () => {
+    const { field, onChange, onBlur } = setup({ value: "a  b " });
+    fireEvent.blur(field);
+    expect(onChange).toHaveBeenLastCalledWith("a b");
+    expect(onBlur).toHaveBeenLastCalledWith("a b");
+  });
+
+  test("the counter shows only near the limit", () => {
+    const { field, onCounter } = setup({ value: "x".repeat(179) });
+    fireEvent.change(field, { target: { value: "x".repeat(180) } });
+    expect(onCounter).toHaveBeenLastCalledWith("180 / 200");
+  });
+});
