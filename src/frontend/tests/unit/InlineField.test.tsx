@@ -157,6 +157,16 @@ describe("on a touch device", () => {
     expect(field).toHaveAttribute("maxlength", "200");
   });
 
+  test("the box is sized by its text, or by the placeholder while empty", () => {
+    // the input's wrapper holds an invisible copy of the text (data-text) that sets the width
+    const { field, rerender } = setup();
+    expect(field.parentElement).toHaveAttribute("data-text", "your product");
+    rerender(
+      <InlineField value="Brewly" label="Product" placeholder="your product" max={200} onChange={() => {}} />,
+    );
+    expect(field.parentElement).toHaveAttribute("data-text", "Brewly");
+  });
+
   test("typing reports text up", () => {
     const { field, onChange } = setup();
     fireEvent.change(field, { target: { value: "Brewly" } });
