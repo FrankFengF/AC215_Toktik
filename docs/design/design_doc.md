@@ -284,8 +284,9 @@ flowchart LR
 
 ## 4. Data flow
 
-From the public dataset to a script on screen. Solid lines are built; the dashed line, the
-fine-tuned model into serving, is not live yet.
+From the public dataset to a script on screen. Solid lines carry data; dotted lines are DVC
+versioning (each dataset and model directory is pushed to the DVC remote, and git keeps its
+pointer file); the dashed line, the fine-tuned model into serving, is not live.
 
 ```mermaid
 flowchart TB
@@ -299,7 +300,7 @@ flowchart TB
         pp --> mod[("processed/v1/modeling.parquet<br/>8,919 with transcript ≥ 15 words")]
     end
     subgraph s3["3 · Models (offline)"]
-        ts["train_scorer<br/>TF-IDF + MiniLM → ridge"] --> sc[("scorer/v1-vertex/model.joblib")]
+        ts["train_scorer on Vertex AI<br/>TF-IDF + MiniLM → ridge · quality gate<br/>retrains on new data or code (M5.5)"] --> sc[("scorer/production/model.joblib<br/>promoted run; first v1-vertex")]
         bb["brief_builder<br/>content filter, then an LLM restructures each video"] --> br[("briefs/v1/briefs.jsonl<br/>5,890 (Brief, Script) pairs")]
         br --> pb["preference_builder → trainer<br/>SFT with LoRA · DPO tried, not shipped"]
         pb --> ad[("models/export/…<br/>SFT model, Q4_K_M GGUF")]
@@ -314,18 +315,36 @@ flowchart TB
     mod --> ts
     mod --> bb
     sc -->|"loaded at startup"| api
-    ad -.->|"not served yet"| llm
+    ad -.->|"not served"| llm
+    subgraph s5["Versioning · DVC"]
+        dvc[("DVC remote gs://scriptcue-ac215/dvc<br/>content by md5")]
+        ptr["git: data/stage/version.dvc<br/>pointer files (md5, size)"]
+        ptr ---|"dvc pull restores<br/>the exact bytes"| dvc
+    end
+    raw -. "dvc add + push" .-> dvc
+    mod -. "dvc add + push" .-> dvc
+    sc -. "v1, v1-vertex" .-> dvc
+    br -. "dvc add + push" .-> dvc
 ```
 
 | Stage | Reads | Writes (local `data/…` = `gs://scriptcue-ac215/…`) | Versioned by |
 |---|---|---|---|
 | data_ingestion | HF dataset at a pinned revision | `raw/v1/metadata.parquet` (57,960 rows) | DVC `data/raw/v1.dvc`, manifest |
 | preprocess | `raw/v1/` | `processed/v1/videos.parquet` (34,525), `modeling.parquet` (8,919) | DVC `data/processed/v1.dvc`, manifest |
-| scorer training | `processed/v1/modeling.parquet` | `scorer/v1/` locally; `scorer/v1-vertex/` from Vertex AI (served) | DVC `data/scorer/v1.dvc`, manifest, W&B |
+| scorer training | `processed/v1/modeling.parquet` | `scorer/v1/` locally; `scorer/v1-vertex/` from Vertex AI; `scorer/<run_tag>/` from each retrain, the passing one copied to `scorer/production/` (served) | DVC `data/scorer/v1.dvc`, `data/scorer/v1-vertex.dvc`, manifest, W&B; `production/PROMOTED_FROM` names the run |
 | brief_builder | `processed/v1/modeling.parquet` | `briefs/v1/briefs.jsonl` (5,890), `filtered.jsonl` | DVC `data/briefs/v1.dvc`, manifest |
 | preference_builder, trainer | `briefs/v1/` | `prefs/v1/` (SFT 4,549 / 555 rows; arm A 1,001 / 79 / 59 pairs; arm B 1,820 chosen rows), `models/sft/<run>/`, `models/export/<run>/` (GGUF + Modelfile) | manifest, W&B project `scriptcue-generator` |
 | api_service (online) | user Brief; scorer model | nothing stored server-side; one log line per request (options only, never the brief's free text) | `GIT_COMMIT` and scorer version in `/v1/models` |
 | frontend (online) | `GenerateResponse` | browser `localStorage`: last 20 `{brief, response}` | — |
+
+**How DVC fits in.** A stage writes a versioned directory (`data/raw/v1/`, `data/processed/v1/`,
+...). `dvc add` hashes it into a small pointer file (`data/raw/v1.dvc`: md5, size, file count)
+that is committed to git, and `dvc push` uploads the content to the DVC remote
+`gs://scriptcue-ac215/dvc`. Checking out a commit and running `dvc pull` brings back exactly the
+data that commit used. Tracked today: `raw/{v1,sample}`, `processed/{v1,sample}`,
+`scorer/{v1,v1-vertex}`, `briefs/v1`. A new raw data version means a changed `data/raw/*.dvc`
+on `main`, which also starts the automatic retrain (docs/retrain.md). The fine-tuned models
+are not in DVC; they are kept by run id under `models/` with a W&B run.
 
 Engagement labels come only from **observed** engagement. The scorer's predictions rank
 candidates at serving time but are never used as training labels (decisions 2026-10-23,
