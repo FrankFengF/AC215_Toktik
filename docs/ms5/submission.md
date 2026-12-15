@@ -19,13 +19,13 @@ Medium: this term each team adds its page with one pull request
 
 ## 1. Before the blog pull request (Frank, as the repository owner)
 
-- [ ] Merge the pull request that adds this file (it also sets the blog's video link).
-- [ ] **Make this repository public**: Settings → General → Danger Zone → Change repository
+- [x] Merge the pull request that adds this file (it also sets the blog's video link).
+- [x] **Make this repository public**: Settings → General → Danger Zone → Change repository
       visibility → Public. The blog links to the code and to the video release, and the course
       requires both to open without signing in (a private repository shows readers a 404). A basic
       scan of the whole git history on 2026-12-12 found no `.env`, key files or key-like strings;
       have a look yourself before switching.
-- [ ] Open both links in a private browser window:
+- [x] Open both links in a private browser window:
       https://github.com/FrankFengF/AC215_Toktik and
       https://github.com/FrankFengF/AC215_Toktik/releases/tag/ms5-video
 - [ ] Everyone agrees to publish the page, and checks their name and GitHub username under

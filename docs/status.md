@@ -281,7 +281,8 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
 > (due 12/11, Showcase 12/10) are out of date. Grading: repository 10%, video 50%, blog 30%,
 > group flair 5%, peer evaluation 5%. The sub-items below are the course page's requirements.
 
-- [ ] M5.1 Pulumi IaC — a plan step; the course page does not require Pulumi
+- [ ] M5.1 Pulumi IaC — a plan step; the course page does not require Pulumi. Not done: the
+      cluster and Cloud Run are created by `gcloud` in Makefile targets instead (decisions 2026-12-06)
 - [x] M5.2 Kubernetes deployment — deploy the app to a Kubernetes cluster — 2026-12-08: web + API on
       GKE Autopilot behind one Ingress at http://34.8.220.108 (`k8s/`, PR #55), deployed on every merge
       by `deploy.yml` (PR #58); a real generate there returned 200 with 3 scored variants. Plan
@@ -328,15 +329,20 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
 - [x] M5.7 6-min video — MP4, at least 720p: problem and solution, technical architecture and key
       components, live demo, challenges and how we solved them — 2026-12-13:
       `ScriptCue_MS5_presentation.mp4` (5:40, 1080p) in the release `ms5-video`
-- [ ] M5.8 Blog — 600–800 words for a general audience (problem, solution, technical
+- [x] M5.8 Blog — 600–800 words for a general audience (problem, solution, technical
       approach, impact), with visuals or diagrams. This term it goes on the course's projects site
       (one pull request to Harvard-IACS/AC215-Projects), not Medium — 2026-12-13: written,
-      `docs/ms5/blog/` (PRs #65, #66), passes the site's check; the pull request to the course site
-      is still to open: [docs/ms5/submission.md](ms5/submission.md)
-- [ ] M5.9 Showcase prep — 12/14, a one-hour booth slot. The app must be fully working on GCP at a
+      `docs/ms5/blog/` (PRs #65, #66), passes the site's check. Published: pull request
+      Harvard-IACS/AC215-Projects#10 merged by staff, live at
+      https://harvard-iacs.github.io/AC215-Projects/projects/ac215-fall-2026/scriptcue/
+- [x] M5.9 Showcase prep — 12/14, a one-hour booth slot. The app must be fully working on GCP at a
       public URL, with a QR code that links to it. Billing moved to the Billing Account for
-      Education on 2026-12-09 (the free-trial credit expired), so the app stays up; warm the
-      model server before the booth slot
+      Education on 2026-12-09 (the free-trial credit expired), so the app stays up. Checked
+      2026-12-15: https://scriptcue.duckdns.org serves the page, `/health` reports the model ready
+      and scorer `production`
 - [ ] M5.10 Submission — repository link, video (MP4), blog link and the self and peer review forms
       through the course portal by 12/15 22:00 ET; no late submissions; steps in
-      [docs/ms5/submission.md](ms5/submission.md)
+      [docs/ms5/submission.md](ms5/submission.md). Ready 2026-12-15: the repository and the
+      `ms5-video` release open without signing in, the blog is published, and every workflow passes
+      on `main`. Left: the Canvas entry (commit hash of `main`, video link, blog link) and each
+      member's peer review
