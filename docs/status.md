@@ -325,13 +325,18 @@ Roles: A infra, B data, C synthetic data, D modeling & app (assign names below).
       deliverables, how it works, prerequisites, setup, deployment (CD, first-time setup, by
       hand, retraining, teardown), usage with a real API response, testing, known issues and
       limitations; earlier milestones under "Milestone history". `main` is the submitted branch
-- [ ] M5.7 6-min video — MP4, at least 720p: problem and solution, technical architecture and key
-      components, live demo, challenges and how we solved them
-- [ ] M5.8 Medium blog — 600–800 words for a general audience (problem, solution, technical
-      approach, impact), with visuals or diagrams
+- [x] M5.7 6-min video — MP4, at least 720p: problem and solution, technical architecture and key
+      components, live demo, challenges and how we solved them — 2026-12-13:
+      `ScriptCue_MS5_presentation.mp4` (5:40, 1080p) in the release `ms5-video`
+- [ ] M5.8 Blog — 600–800 words for a general audience (problem, solution, technical
+      approach, impact), with visuals or diagrams. This term it goes on the course's projects site
+      (one pull request to Harvard-IACS/AC215-Projects), not Medium — 2026-12-13: written,
+      `docs/ms5/blog/` (PRs #65, #66), passes the site's check; the pull request to the course site
+      is still to open: [docs/ms5/submission.md](ms5/submission.md)
 - [ ] M5.9 Showcase prep — 12/14, a one-hour booth slot. The app must be fully working on GCP at a
       public URL, with a QR code that links to it. Billing moved to the Billing Account for
       Education on 2026-12-09 (the free-trial credit expired), so the app stays up; warm the
       model server before the booth slot
 - [ ] M5.10 Submission — repository link, video (MP4), blog link and the self and peer review forms
-      through the course portal by 12/15 22:00 ET; no late submissions
+      through the course portal by 12/15 22:00 ET; no late submissions; steps in
+      [docs/ms5/submission.md](ms5/submission.md)

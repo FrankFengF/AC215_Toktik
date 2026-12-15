@@ -2,7 +2,9 @@
 // It is a contenteditable <span>, not an <input>: it wraps onto the next line like normal words,
 // and its pink background follows each line (box-decoration-break: clone), so long text never
 // makes a box grow taller. One line of meaning: Enter ends editing, pasted line breaks become spaces.
-import { useEffect, useLayoutEffect, useRef } from "react";
+// On phones and tablets it is a plain <input> instead (TouchField below): iPhones could not type
+// into the span.
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { COUNTER_FROM } from "@/lib/options";
 import { fitInsert, normalizeText } from "@/lib/text";
 import { cn } from "@/lib/utils";
@@ -19,7 +21,96 @@ interface Props {
   className?: string;
 }
 
-export default function InlineField({
+// True on phones and tablets: the main pointer is a finger.
+const TOUCH_QUERY = "(pointer: coarse)";
+
+export default function InlineField(props: Props) {
+  // Typing into the contenteditable span did nothing on iPhones (Safari and Chrome, showcase day
+  // 2026-12-14), so touch devices get an <input>, which every on-screen keyboard can type into.
+  // Read once: the main pointer does not change while the page is open.
+  const [touch] = useState(() => window.matchMedia(TOUCH_QUERY).matches);
+  return touch ? <TouchField {...props} /> : <SpanField {...props} />;
+}
+
+// ---- 1. Touch devices: a one-line <input> ----
+// It does not wrap onto the next line like the span: longer text scrolls inside it.
+// Size: an <input> does not grow with its text, so it sits in a one-cell grid together with an
+// invisible copy of the text (the wrapper's ::after, from data-text). The copy gives the cell the
+// width of the text, the input fills the cell. The line height is set here (1.2) because an
+// input's box is as tall as its line, and the sentence's lines are 1.9 tall.
+function TouchField({
+  value,
+  onChange,
+  label,
+  placeholder,
+  max,
+  onCounter,
+  autoFocus,
+  onBlur,
+  className,
+}: Props) {
+  const ref = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (autoFocus) ref.current?.focus();
+  }, [autoFocus]);
+
+  return (
+    <span
+      data-text={value || placeholder}
+      className={cn(
+        // one cell, never wider than the line
+        "inline-grid max-w-full grid-cols-[minmax(0,1fr)] align-baseline leading-[1.2]",
+        // the invisible copy: same font and padding as the input, plus room for the caret
+        "after:invisible after:overflow-hidden after:py-[.12em] after:pr-[.5em] after:pl-[.4em] after:font-semibold after:whitespace-pre after:content-[attr(data-text)] after:[grid-area:1/1]",
+      )}
+    >
+      <input
+        ref={ref}
+        type="text"
+        aria-label={label}
+        value={value}
+        placeholder={placeholder}
+        maxLength={max} // the browser keeps typing and pasting within the limit
+        size={1} // the grid cell sets the width, not this
+        enterKeyHint="done" // the keyboard's Enter key reads "done"
+        autoComplete="off"
+        spellCheck={false}
+        onChange={(e) => {
+          const text = e.currentTarget.value;
+          onChange(text);
+          onCounter?.(text.length >= max - COUNTER_FROM ? `${text.length} / ${max}` : null);
+        }}
+        onKeyDown={(e) => {
+          // Enter ends editing instead of submitting the form, except while an input method is composing
+          if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            e.currentTarget.blur();
+          }
+        }}
+        onBlur={(e) => {
+          // one line, without spaces at the ends
+          const text = normalizeText(e.currentTarget.value).slice(0, max);
+          onChange(text);
+          onCounter?.(null);
+          onBlur?.(text);
+        }}
+        className={cn(
+          "w-full min-w-0 rounded-[10px] bg-pill px-[.4em] py-[.12em] font-semibold caret-brand outline-none transition-[background-color,box-shadow] [grid-area:1/1]",
+          // empty: white with a dashed pink outline and the placeholder
+          "placeholder:font-medium placeholder:text-pill-placeholder",
+          "placeholder-shown:bg-white placeholder-shown:outline-[1.5px] placeholder-shown:outline-dashed placeholder-shown:outline-pill-dash",
+          // focused: white with a raspberry outline and ring
+          "focus:bg-white focus:outline-none focus:shadow-[0_0_0_1.5px_var(--color-brand),0_0_0_5px_rgba(185,35,82,.14)]",
+          className,
+        )}
+      />
+    </span>
+  );
+}
+
+// ---- 2. Mouse and keyboard: the contenteditable <span> ----
+function SpanField({
   value,
   onChange,
   label,
