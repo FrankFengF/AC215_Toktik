@@ -4,10 +4,11 @@ test_k8s.py - the Kubernetes manifests in k8s/ and the deploy overlay k8s/render
 Purpose: The manifests must agree with config/pipeline.yaml and the Dockerfiles (namespace,
          service account, ports), give every container resources and probes, send the API's
          paths to the API and the rest to the page, and keep Google's load balancer from cutting
-         a 60-100 s generate. The overlay render.py writes for a deploy must carry this commit's
-         images, the model server's URL, the GCP service account and the static IP. The CD's GKE job
-         must wait for both backends behind the Ingress before its smoke tests. With kubectl
-         installed (it is on GitHub's runners), every overlay must also render.
+         a 60-100 s generate. The Ingress serves https with a Google certificate for k8s.domain.
+         The overlay render.py writes for a deploy must carry this commit's images, the model
+         server's URL, the GCP service account, the static IP and the domain. The CD's GKE job
+         must wait for both backends behind the Ingress, then smoke-test the https address. With
+         kubectl installed (it is on GitHub's runners), every overlay must also render.
 Inputs:  k8s/, config/pipeline.yaml, src/api_service/Dockerfile, src/frontend/nginx.conf,
          .github/workflows/deploy.yml
 Outputs: pytest results
@@ -112,6 +113,17 @@ def test_api_autoscaler_follows_the_config():
     assert "cpu" in api["resources"]["requests"]
 
 
+def test_ingress_serves_https_with_a_google_managed_certificate():
+    kust = yaml.safe_load((K8S / "overlays" / "gke" / "kustomization.yaml").read_text())
+    assert "certificate.yaml" in kust["resources"]
+    cert = one(docs(K8S / "overlays" / "gke" / "certificate.yaml"), "ManagedCertificate")
+    annotations = one(GKE, "Ingress")["metadata"]["annotations"]
+    assert annotations["networking.gke.io/managed-certificates"] == cert["metadata"]["name"]
+    # Google issues certificates for a domain name only, never for the bare static IP
+    domain = CFG["k8s"]["domain"]
+    assert "." in domain and not re.fullmatch(r"[\d.]+", domain)
+
+
 def test_gke_overlay_uses_the_real_generator_behind_the_load_balancer():
     kust = yaml.safe_load((K8S / "overlays" / "gke" / "kustomization.yaml").read_text())
     literals = kust["configMapGenerator"][0]["literals"]
@@ -172,6 +184,16 @@ def test_cd_waits_for_both_backends_before_the_smoke_tests():
     assert '"$URL/"' in wait
 
 
+def test_cd_smoke_tests_the_https_address_people_open():
+    # the smoke tests go through the domain and its certificate, as a visitor does
+    jobs = yaml.safe_load((ROOT / ".github" / "workflows" / "deploy.yml").read_text())["jobs"]
+    steps = jobs["deploy-gke"]["steps"]
+    [cfg] = [s for s in steps if s.get("id") == "cfg"]
+    assert "domain" in cfg["run"].split("; do")[0]  # read from the k8s: section like the rest
+    [address] = [s for s in steps if s.get("id") == "address"]
+    assert "url=https://" in address["run"]
+
+
 # ---- 4. everything renders (needs kubectl) ---------------------------------------------
 needs_kubectl = pytest.mark.skipif(shutil.which("kubectl") is None, reason="kubectl not installed")
 
@@ -200,3 +222,7 @@ def test_deploy_overlay_renders_with_the_registry_images(tmp_path):
     assert images == {f"{REGISTRY}/api_service:abc1234", f"{REGISTRY}/frontend:k8s-abc1234"}
     sa = one(objs, "ServiceAccount")
     assert sa["metadata"]["annotations"]["iam.gke.io/gcp-service-account"].startswith("scriptcue-api@")
+    # the certificate is for the configured domain, in the Ingress's namespace
+    cert = one(objs, "ManagedCertificate")
+    assert cert["spec"]["domains"] == [CFG["k8s"]["domain"]]
+    assert cert["metadata"]["namespace"] == one(objs, "Ingress")["metadata"]["namespace"]

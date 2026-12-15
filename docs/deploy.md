@@ -216,7 +216,8 @@ service account's ID token (decisions.md, 2026-12-06 rows). Names come from the 
 [`config/pipeline.yaml`](../config/pipeline.yaml); the manifests are in [`k8s/`](../k8s/).
 
 ```
-browser ──> http://<static IP>/     Ingress = Google external Application Load Balancer
+browser ──> https://scriptcue.duckdns.org/  (or http://<static IP>/)
+              Ingress = Google external Application Load Balancer, certificate by Google
               ├── /v1 /health /docs /openapi.json ──> Service api-service ──> API pods (:9000)
               └── everything else ──────────────────> Service web ─────────> web pods (:3000)
 API pods (Kubernetes SA api-service = GCP SA scriptcue-api, Workload Identity)
@@ -227,9 +228,9 @@ API pods (Kubernetes SA api-service = GCP SA scriptcue-api, Workload Identity)
 | File | What it holds |
 |---|---|
 | `k8s/base/` | Namespace `scriptcue`; Deployments, Services and probes for `api-service` and `web`; the API's ConfigMap; the API's Kubernetes service account |
-| `k8s/overlays/gke/` | Ingress, BackendConfig (load balancer timeout 900 s, health check `/health`), real generator (`MODEL_MODE=remote`), scorer from the bucket, autoscaler `hpa.yaml` (API 1–5 pods at 60% CPU, `k8s.hpa` in the config) |
+| `k8s/overlays/gke/` | Ingress, its HTTPS certificate `certificate.yaml` (Google-managed, for `k8s.domain`), BackendConfig (load balancer timeout 900 s, health check `/health`), real generator (`MODEL_MODE=remote`), scorer from the bucket, autoscaler `hpa.yaml` (API 1–5 pods at 60% CPU, `k8s.hpa` in the config) |
 | `k8s/overlays/kind/` | the same objects on a local kind cluster: compose images, mock generator, NodePorts on localhost:3000 and :9000 |
-| `k8s/render.py` | writes this deploy's values (image tags, model server URL, static IP, GCP service account) into the git-ignored `k8s/.generated/gke/` |
+| `k8s/render.py` | writes this deploy's values (image tags, model server URL, static IP, domain, GCP service account) into the git-ignored `k8s/.generated/gke/` |
 | `k8s/load/score.json` | the request `make k8s-load` sends: one real script for `/v1/score` |
 
 **First time** (~10 min; needs the Cloud Run setup above, which created the service accounts):
@@ -253,6 +254,14 @@ make k8s-iam        # the project OWNER, once: image pulls and logs for the node
 Then `make k8s-deploy` (or restart the API pods: `kubectl -n scriptcue rollout restart
 deployment/api-service`).
 
+**The name** (`k8s.domain`, free): sign in at [duckdns.org](https://www.duckdns.org) (GitHub or
+Google), add the subdomain `scriptcue` and set its IP to the static IP (`gcloud compute addresses
+describe scriptcue-ip --global --format='value(address)'`). Google's certificate needs a name; it
+is never issued for a bare IP. Once the name resolves (`dig +short scriptcue.duckdns.org`), the
+certificate goes from `Provisioning` to `Active` in 15–60 min (`kubectl -n scriptcue get
+managedcertificate`) and Google renews it. http is not redirected to https (decisions.md,
+2026-12-09).
+
 **Deploy** (images tagged with the commit, like Cloud Run):
 
 ```bash
@@ -263,7 +272,7 @@ make k8s-status     # deployments, pods, services, ingress, autoscaler
 ```
 
 The first time, the load balancer needs a few minutes after `k8s-deploy` before the address
-answers (404 or 502 until then).
+answers (404 or 502 until then), and https needs the certificate (up to an hour, see above).
 
 **Scale (M5.3; commands, logs and measurements in [ms5/scaling/](ms5/scaling/)):**
 
@@ -306,4 +315,5 @@ cluster and releases the IP (it asks first).
 | Pods stop at `ErrImagePull` / `ImagePullBackOff`, "403 Forbidden" from the registry | the nodes' service account cannot read Artifact Registry: `make k8s-iam` (owner) |
 | kubectl: "gke-gcloud-auth-plugin not found" | `gcloud components install gke-gcloud-auth-plugin` |
 | Right after a deploy the page (or the API) gives 502 for a minute or two while the other answers | a pod landed in a zone the load balancer had not served before: GKE counts it ready before that zone's endpoint group is attached to the load balancer. It clears by itself; the CD's smoke tests wait for both `/health` and `/` first |
+| https://scriptcue.duckdns.org fails (connection reset or certificate error) while http://\<static IP\> answers | the certificate is not `Active`: `kubectl -n scriptcue describe managedcertificate scriptcue-cert`. `Provisioning`: wait up to an hour; `FailedNotVisible`: the name does not resolve to the static IP (`dig +short scriptcue.duckdns.org`), fix the IP at duckdns.org |
 | The autoscaler shows `cpu: <unknown>/60%` | normal for the first minute after the API starts; it stays unknown while the Deployment is at 0 replicas |

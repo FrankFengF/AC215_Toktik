@@ -1,0 +1,18 @@
+# certificate.yaml - the HTTPS certificate for ScriptCue's public name on GKE (M5.2)
+#
+# Purpose: Google issues and renews this certificate for the domain and puts it on the
+#          Ingress's load balancer, which then answers https://<domain> as well as http. A
+#          certificate is issued for a name only, so the bare static IP stays http.
+# Inputs:  the domain, added by k8s/render.py from k8s.domain in config/pipeline.yaml. Its
+#          DNS A record must point at the static IP first (set by hand at duckdns.org).
+# Outputs: ManagedCertificate `scriptcue-cert`, named by the Ingress's
+#          networking.gke.io/managed-certificates annotation (ingress.yaml)
+# Run:     part of overlays/gke. Once the name resolves to the static IP, the status goes from
+#          Provisioning to Active in 15-60 min:
+#          kubectl -n scriptcue get managedcertificate scriptcue-cert
+apiVersion: networking.gke.io/v1
+kind: ManagedCertificate
+metadata:
+  name: scriptcue-cert
+spec:
+  domains: []   # [k8s.domain], set by k8s/render.py

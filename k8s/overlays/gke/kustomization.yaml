@@ -1,25 +1,26 @@
 # kustomization.yaml (overlay gke) - k8s/base on GKE Autopilot (M5.2)
 #
 # Purpose: everything the GKE deploy needs that does not change between deploys: the Ingress
-#          (one public address for the page and the API), the load balancer's settings for the
-#          API, the real generator (the private model server on Cloud Run), the scorer from
-#          the bucket and the API's autoscaler. The values that do change (image tags, the
-#          model server's URL, the static IP and the GCP service account) are added by
-#          k8s/render.py.
-# Inputs:  ../../base, ingress.yaml, backendconfig.yaml, hpa.yaml
-# Outputs: the base objects + Ingress `scriptcue` + BackendConfig `api-backend` +
-#          HorizontalPodAutoscaler `api-service`
+#          (one public address for the page and the API) and its HTTPS certificate, the load
+#          balancer's settings for the API, the real generator (the private model server on
+#          Cloud Run), the scorer from the bucket and the API's autoscaler. The values that do
+#          change (image tags, the model server's URL, the static IP, the domain and the GCP
+#          service account) are added by k8s/render.py.
+# Inputs:  ../../base, ingress.yaml, certificate.yaml, backendconfig.yaml, hpa.yaml
+# Outputs: the base objects + Ingress `scriptcue` + ManagedCertificate `scriptcue-cert` +
+#          BackendConfig `api-backend` + HorizontalPodAutoscaler `api-service`
 # Run:     make k8s-deploy   (applies k8s/.generated/gke, an overlay of this one)
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
-# The base's `namespace:` only covers the base's own objects; the Ingress and the BackendConfig
-# must sit next to the Services they point at.
+# The base's `namespace:` only covers the base's own objects; the Ingress, its certificate and
+# the BackendConfig must sit next to the Services they point at.
 namespace: scriptcue
 
 resources:
   - ../../base
   - ingress.yaml
+  - certificate.yaml         # https for k8s.domain (the domain itself is added by render.py)
   - backendconfig.yaml
   - hpa.yaml                 # api-service between 1 and 5 pods by CPU (k8s.hpa in the config)
 

@@ -303,7 +303,7 @@ jobs:
       - name: Cluster settings from the config
         id: cfg
         run: |
-          for key in cluster namespace; do
+          for key in cluster namespace domain; do
             value=$(uv run --quiet python -c \
               "import yaml; print(yaml.safe_load(open('config/pipeline.yaml'))['k8s']['$key'])")
             echo "$key=$value"
@@ -362,13 +362,16 @@ jobs:
           kubectl -n "$NS" rollout status deployment/api-service --timeout=10m
           kubectl -n "$NS" rollout status deployment/web --timeout=5m
           kubectl -n "$NS" get deployments,pods -o wide
+      # The name people open: https through Google's certificate for k8s.domain, whose DNS
+      # record points at the Ingress's static IP.
       - name: Public address (the Ingress)
         id: address
         env:
           NS: ${{ steps.cfg.outputs.namespace }}
+          DOMAIN: ${{ steps.cfg.outputs.domain }}
         run: |
-          ip=$(kubectl -n "$NS" get ingress scriptcue -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
-          echo "url=http://$ip" | tee -a "$GITHUB_OUTPUT"
+          kubectl -n "$NS" get ingress/scriptcue managedcertificate/scriptcue-cert || true
+          echo "url=https://$DOMAIN" | tee -a "$GITHUB_OUTPUT"
       # tests/deployed against the live app: the configured model and scorer, one real
       # generate through the private model server (~1.5 cents), a 422, and the page served.
       # The load balancer may need a minute or two to send traffic to the new pods: a pod in a
